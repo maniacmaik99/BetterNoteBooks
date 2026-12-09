@@ -43,6 +43,17 @@ export class ZoomController {
 
 	private wheelDebounceTimer: number | null = null;
 
+	// Layout measurements, refreshed by updateLayout() and reused while zooming
+	private cachedBaseWidth = 0;
+	private cachedNaturalHeight = 0;
+
+	/**
+	 * Touchscreens fire both touch and pointer events. Gestures are handled via
+	 * touch events where available; the pointer path is only a fallback, otherwise
+	 * every pinch/pan step would be applied twice.
+	 */
+	private readonly usePointerGestureFallback = !('ontouchstart' in window);
+
 	// PointerEvents tracking fallback (for touchscreen laptops / Windows touch)
 	private activeTouchPointers = new Map<number, { clientX: number; clientY: number }>();
 	private pointerStartDistance = 1;
@@ -68,7 +79,7 @@ export class ZoomController {
 	}
 
 	public isGestureActive(): boolean {
-		return this.isPinching || Date.now() < this.pinchCooldownUntil;
+		return this.isPinching || this.wheelDebounceTimer !== null || Date.now() < this.pinchCooldownUntil;
 	}
 
 	public setZoom(targetZoom: number, pivotClientX?: number, pivotClientY?: number): void {
@@ -99,7 +110,7 @@ export class ZoomController {
 		const unscaledY = (sizerY - oldContentTop) / oldZoom;
 
 		this.zoom = newZoom;
-		this.updateLayout();
+		this.applyLayout();
 
 		const newContentLeft = parseFloat(this.zoomContentEl.style.left) || 0;
 		const newContentTop = parseFloat(this.zoomContentEl.style.top) || 0;
@@ -128,13 +139,10 @@ export class ZoomController {
 		this.options.onGestureEnd?.();
 	}
 
+	/** Re-measures the pages (call after pages were added, removed or resized). */
 	public updateLayout(maxPageWidth?: number): void {
 		if (!this.scrollContainerEl || !this.zoomSizerEl || !this.zoomContentEl) return;
 
-		const viewportW = this.scrollContainerEl.clientWidth;
-		const viewportH = this.scrollContainerEl.clientHeight;
-
-		// Find max page width if not supplied
 		let baseW = maxPageWidth || 0;
 		if (!baseW) {
 			const pageEls = this.zoomContentEl.querySelectorAll<HTMLElement>('.betternotebook-page');
@@ -143,15 +151,25 @@ export class ZoomController {
 				if (w > baseW) baseW = w;
 			});
 		}
-		if (!baseW) baseW = 794; // A4 standard fallback
+		this.cachedBaseWidth = baseW || 794; // A4 fallback
+		this.cachedNaturalHeight = this.zoomContentEl.scrollHeight || 1123;
+		this.applyLayout();
+	}
+
+	/** Applies the current zoom using cached measurements (no forced page layout). */
+	private applyLayout(): void {
+		if (!this.cachedBaseWidth) {
+			this.updateLayout();
+			return;
+		}
+		const viewportW = this.scrollContainerEl.clientWidth;
+		const viewportH = this.scrollContainerEl.clientHeight;
+		const baseW = this.cachedBaseWidth;
 
 		const scaledW = baseW * this.zoom;
 		const paddingX = 32;
 		const paddingY = 40;
-
-		// Determine natural unscaled height of content
-		const naturalH = this.zoomContentEl.scrollHeight || 1123;
-		const scaledH = naturalH * this.zoom;
+		const scaledH = this.cachedNaturalHeight * this.zoom;
 
 		const sizerW = Math.max(viewportW, Math.round(scaledW + paddingX * 2));
 		const sizerH = Math.max(viewportH, Math.round(scaledH + paddingY * 2 + 60));
@@ -210,15 +228,18 @@ export class ZoomController {
 			// Exponential scale factor for buttery-smooth trackpad pinch
 			const delta = -e.deltaY * 0.007;
 			const factor = Math.exp(delta);
-			this.setZoom(this.zoom * factor, e.clientX, e.clientY);
 
+			// Mark the gesture as running before zooming, so pages are only
+			// re-rendered at the new resolution once the wheel/pinch stops
 			if (this.wheelDebounceTimer !== null) {
 				window.clearTimeout(this.wheelDebounceTimer);
 			}
 			this.wheelDebounceTimer = window.setTimeout(() => {
-				this.options.onGestureEnd?.();
 				this.wheelDebounceTimer = null;
+				this.options.onGestureEnd?.();
 			}, 250);
+
+			this.setZoom(this.zoom * factor, e.clientX, e.clientY);
 		}
 	};
 
@@ -301,7 +322,7 @@ export class ZoomController {
 	};
 
 	private onPointerDown = (e: PointerEvent): void => {
-		if (e.pointerType === 'touch') {
+		if (e.pointerType === 'touch' && this.usePointerGestureFallback) {
 			this.activeTouchPointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
 
 			if (this.activeTouchPointers.size >= 2) {
@@ -326,7 +347,11 @@ export class ZoomController {
 	};
 
 	private onPointerMove = (e: PointerEvent): void => {
-		if (e.pointerType === 'touch' && this.activeTouchPointers.has(e.pointerId)) {
+		if (
+			e.pointerType === 'touch' &&
+			this.usePointerGestureFallback &&
+			this.activeTouchPointers.has(e.pointerId)
+		) {
 			this.activeTouchPointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
 
 			if (this.activeTouchPointers.size >= 2 && this.isPinching) {

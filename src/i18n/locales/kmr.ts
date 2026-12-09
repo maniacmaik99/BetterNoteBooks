@@ -1,6 +1,7 @@
 import { TranslationDict } from '../types';
 
-export const kmr: TranslationDict = {
+// Missing keys fall back to English (see t()).
+export const kmr: Partial<TranslationDict> = {
 	ribbon_open_betternotebooks: 'BetterNoteBooks veke',
 	command_open_drawing_view: 'Rûpela xêzkirinê veke',
 	command_create_new_notebook: 'Daftarek nû çêbike',

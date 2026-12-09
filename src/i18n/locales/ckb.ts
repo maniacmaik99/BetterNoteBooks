@@ -1,6 +1,7 @@
 import { TranslationDict } from '../types';
 
-export const ckb: TranslationDict = {
+// Missing keys fall back to English (see t()).
+export const ckb: Partial<TranslationDict> = {
 	ribbon_open_betternotebooks: 'کردنەوەی BetterNoteBooks',
 	command_open_drawing_view: 'کردنەوەی پەڕەی کێشان',
 	command_create_new_notebook: 'دروستکردنی دەفتەری نوێ',

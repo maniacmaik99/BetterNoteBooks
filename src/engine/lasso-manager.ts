@@ -22,11 +22,16 @@ import {
 	scaleSelectedItems,
 	duplicateSelectedItems,
 } from '../utils/lasso-geometry';
+import { invalidateStrokeCache, unionRect } from './stroke-renderer';
+import { cloneStroke, cloneImage } from '../utils/clone';
 
 export interface LassoManagerCallbacks {
-	redrawAll: () => void;
+	/** Redraw a region (CSS px) of the page, or the whole page when omitted. */
+	requestRedraw: (rect?: BoundingBox) => void;
 	renderImages: () => void;
-	onPageChanged: () => void;
+	/** Open/close an undo step; nested calls are merged into one step. */
+	beginEdit: () => void;
+	endEdit: () => void;
 	getColors: () => string[];
 	getCanvasPoint: (e: PointerEvent) => { x: number; y: number };
 }
@@ -40,6 +45,11 @@ export interface ActiveLassoSelection {
 export class LassoManager {
 	// Global clipboard shared across all pages and views
 	public static clipboard: { strokes: Stroke[]; images: PageImage[] } | null = null;
+
+	public static hasClipboardContent(): boolean {
+		const clip = LassoManager.clipboard;
+		return !!clip && (clip.strokes.length > 0 || clip.images.length > 0);
+	}
 
 	private pageEl: HTMLElement;
 	private page: NotebookPage;
@@ -93,19 +103,9 @@ export class LassoManager {
 		});
 
 		// SVG layer for drawing loop or rectangle preview
-		const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-		svg.setAttribute('class', 'betternotebook-lasso-svg');
-		this.overlayEl.appendChild(svg);
-		this.svgEl = svg;
-
-		const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-		path.setAttribute('class', 'betternotebook-lasso-path');
-		this.svgEl.appendChild(path);
-		this.svgPathEl = path;
-
-		const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-		rect.setAttribute('class', 'betternotebook-lasso-rect');
-		this.svgEl.appendChild(rect);
+		this.svgEl = this.overlayEl.createSvg('svg', { cls: 'betternotebook-lasso-svg' });
+		this.svgPathEl = this.svgEl.createSvg('path', { cls: 'betternotebook-lasso-path' });
+		const rect = this.svgEl.createSvg('rect', { cls: 'betternotebook-lasso-rect' });
 		this.svgRectEl = rect;
 	}
 
@@ -304,8 +304,33 @@ export class LassoManager {
 	// Drag & Scale Interaction Phase
 	// ----------------------------------------------------
 
+	/**
+	 * Swaps the selected items on the page for editable copies, so the undo
+	 * history keeps the untouched originals (copy-on-write).
+	 */
+	private detachSelection(): void {
+		const sel = this.activeSelection;
+		if (!sel) return;
+		sel.strokes = sel.strokes.map((s) => {
+			const idx = this.page.strokes.indexOf(s);
+			if (idx === -1) return s;
+			const copy = cloneStroke(s);
+			this.page.strokes[idx] = copy;
+			return copy;
+		});
+		sel.images = sel.images.map((img) => {
+			const idx = this.page.images.indexOf(img);
+			if (idx === -1) return img;
+			const copy = cloneImage(img);
+			this.page.images[idx] = copy;
+			return copy;
+		});
+	}
+
 	public startDragging(x: number, y: number): void {
 		if (!this.activeSelection) return;
+		this.callbacks.beginEdit();
+		this.detachSelection();
 		this.isDraggingSelection = true;
 		this.dragLastPt = { x, y };
 		if (this.selectionBoxEl) {
@@ -321,6 +346,7 @@ export class LassoManager {
 
 		if (dx === 0 && dy === 0) return;
 
+		const before = { ...this.activeSelection.bbox };
 		translateSelectedItems(
 			this.activeSelection.strokes,
 			this.activeSelection.images,
@@ -332,9 +358,10 @@ export class LassoManager {
 		this.activeSelection.bbox.maxX += dx;
 		this.activeSelection.bbox.minY += dy;
 		this.activeSelection.bbox.maxY += dy;
+		this.activeSelection.strokes.forEach(invalidateStrokeCache);
 
 		this.updateSelectionBoxPosition();
-		this.callbacks.redrawAll();
+		this.callbacks.requestRedraw(unionRect(before, this.activeSelection.bbox));
 		if (this.activeSelection.images.length > 0) {
 			this.callbacks.renderImages();
 		}
@@ -349,11 +376,13 @@ export class LassoManager {
 		}
 		this.recalculateBoundingBox();
 		this.updateSelectionBoxPosition();
-		this.callbacks.onPageChanged();
+		this.callbacks.endEdit();
 	}
 
 	public startScaling(handleRole: 'tl' | 'tr' | 'br' | 'bl'): void {
 		if (!this.activeSelection) return;
+		this.callbacks.beginEdit();
+		this.detachSelection();
 		this.isScalingSelection = true;
 		const b = this.activeSelection.bbox;
 
@@ -408,6 +437,7 @@ export class LassoManager {
 		if (!this.isScalingSelection || !this.scaleState || !this.activeSelection || !this.scaleSnapshot) return;
 
 		const { anchor, initialWidth, initialHeight } = this.scaleState;
+		const before = { ...this.activeSelection.bbox };
 		const currentDistX = Math.abs(x - anchor.x);
 		const currentDistY = Math.abs(y - anchor.y);
 
@@ -457,9 +487,10 @@ export class LassoManager {
 		if (newBbox) {
 			this.activeSelection.bbox = newBbox;
 		}
+		this.activeSelection.strokes.forEach(invalidateStrokeCache);
 
 		this.updateSelectionBoxPosition();
-		this.callbacks.redrawAll();
+		this.callbacks.requestRedraw(unionRect(before, this.activeSelection.bbox));
 		if (this.activeSelection.images.length > 0) {
 			this.callbacks.renderImages();
 		}
@@ -472,7 +503,7 @@ export class LassoManager {
 		this.scaleSnapshot = null;
 		this.recalculateBoundingBox();
 		this.updateSelectionBoxPosition();
-		this.callbacks.onPageChanged();
+		this.callbacks.endEdit();
 	}
 
 	private recalculateBoundingBox(): void {
@@ -492,6 +523,10 @@ export class LassoManager {
 	// ----------------------------------------------------
 
 	public clearSelection(): void {
+		// Never leave an undo step open when the selection goes away mid-gesture
+		if (this.isDraggingSelection || this.isScalingSelection) {
+			this.callbacks.endEdit();
+		}
 		this.clearSelectionBoxDOM();
 		this.activeSelection = null;
 		this.isDraggingSelection = false;
@@ -760,10 +795,12 @@ export class LassoManager {
 			cls: 'betternotebook-lasso-color-popup',
 		});
 
+		// The overlay is scaled with the zoom level: convert screen px to page px
 		const rect = anchorEl.getBoundingClientRect();
 		const overlayRect = this.overlayEl.getBoundingClientRect();
-		popup.style.top = `${rect.bottom - overlayRect.top + 6}px`;
-		popup.style.left = `${rect.left - overlayRect.left}px`;
+		const zoom = overlayRect.width / (this.overlayEl.offsetWidth || overlayRect.width || 1) || 1;
+		popup.style.top = `${(rect.bottom - overlayRect.top) / zoom + 6}px`;
+		popup.style.left = `${(rect.left - overlayRect.left) / zoom}px`;
 
 		colors.forEach((color) => {
 			const swatch = popup.createEl('button', {
@@ -782,14 +819,17 @@ export class LassoManager {
 		const onOutside = (e: MouseEvent) => {
 			if (!popup.contains(e.target as Node)) {
 				popup.remove();
-				window.removeEventListener('pointerdown', onOutside, true);
+				win.removeEventListener('pointerdown', onOutside, true);
 			}
 		};
-		window.addEventListener('pointerdown', onOutside, true);
+		const win = this.pageEl.ownerDocument.defaultView ?? window;
+		win.addEventListener('pointerdown', onOutside, true);
 	}
 
 	private applyColorToSelection(color: string): void {
 		if (!this.activeSelection) return;
+		this.callbacks.beginEdit();
+		this.detachSelection();
 
 		for (const stroke of this.activeSelection.strokes) {
 			stroke.style.color = color;
@@ -800,8 +840,8 @@ export class LassoManager {
 			}
 		}
 
-		this.callbacks.redrawAll();
-		this.callbacks.onPageChanged();
+		this.callbacks.requestRedraw(this.activeSelection.bbox);
+		this.callbacks.endEdit();
 		new Notice(t('lasso_color_applied'), 1500);
 	}
 
@@ -815,12 +855,12 @@ export class LassoManager {
 			30,
 		);
 
+		this.callbacks.beginEdit();
 		this.page.strokes.push(...duplicatedStrokes);
 		this.page.images.push(...duplicatedImages);
+		this.callbacks.endEdit();
 
 		this.callbacks.renderImages();
-		this.callbacks.redrawAll();
-		this.callbacks.onPageChanged();
 
 		// Switch selection to new duplicates
 		const newBbox = computeCombinedBoundingBox(
@@ -829,6 +869,7 @@ export class LassoManager {
 			8,
 		);
 		if (newBbox) {
+			this.callbacks.requestRedraw(newBbox);
 			this.activeSelection = {
 				strokes: duplicatedStrokes,
 				images: duplicatedImages,
@@ -876,13 +917,16 @@ export class LassoManager {
 		const strokeIds = new Set(this.activeSelection.strokes.map((s) => s.id));
 		const imageIds = new Set(this.activeSelection.images.map((i) => i.id));
 
+		const bounds = { ...this.activeSelection.bbox };
+
+		this.callbacks.beginEdit();
 		this.page.strokes = this.page.strokes.filter((s) => !strokeIds.has(s.id));
 		this.page.images = this.page.images.filter((i) => !imageIds.has(i.id));
+		this.callbacks.endEdit();
 
 		this.clearSelection();
 		this.callbacks.renderImages();
-		this.callbacks.redrawAll();
-		this.callbacks.onPageChanged();
+		this.callbacks.requestRedraw(bounds);
 		new Notice(t('lasso_deleted_notice'), 1500);
 	}
 
@@ -914,12 +958,12 @@ export class LassoManager {
 			offsetY,
 		);
 
+		this.callbacks.beginEdit();
 		this.page.strokes.push(...duplicatedStrokes);
 		this.page.images.push(...duplicatedImages);
+		this.callbacks.endEdit();
 
 		this.callbacks.renderImages();
-		this.callbacks.redrawAll();
-		this.callbacks.onPageChanged();
 
 		const newBbox = computeCombinedBoundingBox(
 			duplicatedStrokes,
@@ -927,6 +971,7 @@ export class LassoManager {
 			8,
 		);
 		if (newBbox) {
+			this.callbacks.requestRedraw(newBbox);
 			this.activeSelection = {
 				strokes: duplicatedStrokes,
 				images: duplicatedImages,

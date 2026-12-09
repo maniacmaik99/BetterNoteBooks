@@ -1,6 +1,7 @@
 import { TranslationDict } from '../types';
 
-export const fr: TranslationDict = {
+// Missing keys fall back to English (see t()).
+export const fr: Partial<TranslationDict> = {
 	ribbon_open_betternotebooks: 'Ouvrir BetterNoteBooks',
 	command_open_drawing_view: 'Ouvrir la zone de dessin',
 	command_create_new_notebook: 'Créer un nouveau carnet',

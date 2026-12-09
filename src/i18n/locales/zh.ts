@@ -1,6 +1,7 @@
 import { TranslationDict } from '../types';
 
-export const zh: TranslationDict = {
+// Missing keys fall back to English (see t()).
+export const zh: Partial<TranslationDict> = {
 	ribbon_open_betternotebooks: '打开 BetterNoteBooks',
 	command_open_drawing_view: '打开绘图画布',
 	command_create_new_notebook: '创建新笔记本',

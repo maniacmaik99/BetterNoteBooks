@@ -17,7 +17,7 @@ import { sdh } from './locales/sdh';
 
 export * from './types';
 
-const TRANSLATIONS: Record<string, TranslationDict> = {
+const TRANSLATIONS: Record<string, Partial<TranslationDict>> = {
 	de,
 	en,
 	zh,
@@ -126,19 +126,5 @@ export function isRtl(): boolean {
 }
 
 export function t(key: keyof TranslationDict): string {
-	const currentDict = TRANSLATIONS[effectiveLanguage];
-	if (currentDict && key in currentDict) {
-		return currentDict[key];
-	}
-
-	// Fallback to German or English
-	if (TRANSLATIONS.de && key in TRANSLATIONS.de) {
-		return TRANSLATIONS.de[key];
-	}
-
-	if (TRANSLATIONS.en && key in TRANSLATIONS.en) {
-		return TRANSLATIONS.en[key];
-	}
-
-	return key;
+	return TRANSLATIONS[effectiveLanguage]?.[key] ?? en[key] ?? de[key] ?? key;
 }

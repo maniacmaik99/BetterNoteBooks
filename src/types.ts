@@ -37,6 +37,9 @@ export interface Point {
 }
 
 export type EraserMode = 'stroke' | 'precision';
+
+/** Canvas resolution cap; lower = faster on machines without a GPU. */
+export type RenderQuality = 'performance' | 'balanced' | 'quality';
 export type DashStyle = 'solid' | 'dashed' | 'dotted';
 
 export interface StrokeStyle {
@@ -44,6 +47,8 @@ export interface StrokeStyle {
 	width: number;
 	tool: DrawingTool;
 	smoothing: number;
+	/** Set on pen strokes drawn with a pressure-capable stylus: width varies with pressure. */
+	pressureSensitivity?: number;
 	eraserMode?: EraserMode;
 	eraserRadius?: number;
 	dashStyle?: DashStyle;
@@ -166,6 +171,7 @@ export interface BetterNotebookSettings {
 	eraserRadiusSlots: [number, number];
 	eraserActiveSlotIndex: number;
 	language: string;
+	renderQuality: RenderQuality;
 }
 
 export const DEFAULT_PALETTE_COLORS = [
@@ -209,4 +215,5 @@ export const DEFAULT_SETTINGS: BetterNotebookSettings = {
 	eraserRadiusSlots: [12, 28],
 	eraserActiveSlotIndex: 0,
 	language: 'auto',
+	renderQuality: 'balanced',
 };

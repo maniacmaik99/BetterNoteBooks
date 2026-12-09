@@ -135,7 +135,7 @@ export default class BetterNotebookPlugin extends Plugin {
 				const details = results
 					.map((r) => `• ${r.name}: ${r.durationMs}ms (${r.opsPerSec.toLocaleString()} ops/s)`)
 					.join('\n');
-				new Notice(`⚡ Benchmark-Ergebnisse:\n${details}`, 8000);
+				new Notice(`⚡ Benchmark:\n${details}`, 8000);
 			},
 		});
 
@@ -183,6 +183,15 @@ export default class BetterNotebookPlugin extends Plugin {
 
 	async saveSettings(): Promise<void> {
 		await this.saveData(this.settings);
+	}
+
+	/** Re-renders open notebooks after a display setting changed. */
+	public refreshAllViews(): void {
+		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_DRAWING)) {
+			if (leaf.view instanceof DrawingView) {
+				leaf.view.refreshRendering();
+			}
+		}
 	}
 
 	public notifyLanguageChanged(): void {
