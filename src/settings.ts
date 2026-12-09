@@ -1,4 +1,4 @@
-import { App, PluginSettingTab, Setting } from 'obsidian';
+import { App, ButtonComponent, Notice, PluginSettingTab, Setting } from 'obsidian';
 import type BetterNotebookPlugin from './main';
 import { PageFormat, PageOrientation, PageBackground, RenderQuality, PenButtonAction } from './types';
 import { SUPPORTED_LANGUAGES, setLanguage, t } from './i18n';
@@ -226,16 +226,17 @@ export class BetterNotebookSettingTab extends PluginSettingTab {
 			.setName(t('settings_pen_detect'))
 			.setDesc(t('settings_pen_detect_desc'));
 		let detected: DetectedPenButton | null = null;
+		const assignButtons: ButtonComponent[] = [];
 		const assignBtn = (action: PenButtonAction, label: string) =>
 			detectSetting.addButton((btn) => {
+				assignButtons.push(btn);
 				btn.setButtonText(label).setDisabled(true);
-				btn.buttonEl.addClass('betternotebook-pen-detect-assign');
-				btn.buttonEl.dataset.action = action;
 				btn.onClick(async () => {
 					if (!detected || detected === 'tip') return;
 					const key = detected === 'eraser' ? 'penEraserAction' : 'penBarrelAction';
 					this.plugin.settings[key] = action;
 					await this.plugin.saveSettings();
+					new Notice(t('pen_detect_saved'));
 					this.display();
 				});
 			});
@@ -243,9 +244,8 @@ export class BetterNotebookSettingTab extends PluginSettingTab {
 		assignBtn('eraser', t('pen_detect_assign_eraser'));
 		const detectorPad = createPenButtonDetector(containerEl, (button) => {
 			detected = button;
-			detectSetting.settingEl
-				.querySelectorAll<HTMLButtonElement>('.betternotebook-pen-detect-assign')
-				.forEach((el) => (el.disabled = button === 'tip'));
+			// Obsidian's ButtonComponent tracks its own disabled state
+			for (const btn of assignButtons) btn.setDisabled(button === 'tip');
 		});
 		// Keep the test pad directly below its setting
 		detectSetting.settingEl.insertAdjacentElement('afterend', detectorPad);

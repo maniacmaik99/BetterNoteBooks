@@ -282,4 +282,5 @@ export const de: TranslationDict = {
 	pen_detect_result_tip: 'Nur die Stiftspitze erkannt – halte die Taste beim Antippen gedrückt.',
 	pen_detect_assign_radial: 'Taste öffnet Menü',
 	pen_detect_assign_eraser: 'Taste radiert',
+	pen_detect_saved: 'Stifttaste gespeichert',
 };

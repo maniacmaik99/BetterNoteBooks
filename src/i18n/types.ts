@@ -314,4 +314,5 @@ export interface TranslationDict {
 	pen_detect_result_tip: string;
 	pen_detect_assign_radial: string;
 	pen_detect_assign_eraser: string;
+	pen_detect_saved: string;
 }

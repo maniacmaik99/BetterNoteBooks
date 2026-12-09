@@ -282,4 +282,5 @@ export const en: TranslationDict = {
 	pen_detect_result_tip: 'Only the pen tip was detected – hold the button while tapping.',
 	pen_detect_assign_radial: 'Button opens menu',
 	pen_detect_assign_eraser: 'Button erases',
+	pen_detect_saved: 'Pen button saved',
 };
