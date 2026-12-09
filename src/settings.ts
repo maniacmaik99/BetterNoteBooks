@@ -251,6 +251,27 @@ export class BetterNotebookSettingTab extends PluginSettingTab {
 		detectSetting.settingEl.insertAdjacentElement('afterend', detectorPad);
 
 		new Setting(containerEl)
+			.setName(t('settings_page_thumbnails'))
+			.setDesc(t('settings_page_thumbnails_desc'))
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.showPageThumbnails).onChange(async (val) => {
+					this.plugin.settings.showPageThumbnails = val;
+					await this.plugin.saveSettings();
+					this.plugin.refreshAllViews();
+				}),
+			);
+
+		new Setting(containerEl)
+			.setName(t('settings_images_as_files'))
+			.setDesc(t('settings_images_as_files_desc'))
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.storeImagesAsFiles).onChange(async (val) => {
+					this.plugin.settings.storeImagesAsFiles = val;
+					await this.plugin.saveSettings();
+				}),
+			);
+
+		new Setting(containerEl)
 			.setName(t('settings_radial_long_press'))
 			.setDesc(t('settings_radial_long_press_desc'))
 			.addToggle((toggle) =>

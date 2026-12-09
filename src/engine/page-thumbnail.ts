@@ -1,0 +1,213 @@
+import { NotebookPage, PageImage, Stroke } from '../types';
+import { getPageDimensions } from '../utils/geometry';
+import { applyStrokeStyle, drawBackgroundPattern, drawGeometricShape } from './stroke-renderer';
+
+/** Thumbnail width in CSS pixels. */
+export const THUMB_WIDTH = 56;
+
+/**
+ * Small page previews for the sidebar, made to be cheap on CPU-only machines:
+ * a thumbnail is only drawn while visible, during idle time, one per idle
+ * slice, and redrawn only after its page changed.
+ */
+export class PageThumbnails {
+	private canvases = new Map<string, HTMLCanvasElement>();
+	private dirty = new Set<string>();
+	private visible = new Set<string>();
+	private queue: string[] = [];
+	private idleHandle: number | null = null;
+	private images = new Map<string, HTMLImageElement>();
+	private observer: IntersectionObserver | null = null;
+
+	constructor(private getPage: (pageId: string) => NotebookPage | undefined) {}
+
+	/** Returns the (possibly not yet drawn) thumbnail canvas for a page. */
+	public get(pageId: string): HTMLCanvasElement {
+		let canvas = this.canvases.get(pageId);
+		if (!canvas) {
+			canvas = createEl('canvas', { cls: 'betternotebook-page-thumb' });
+			canvas.dataset.pageId = pageId;
+			this.canvases.set(pageId, canvas);
+			this.dirty.add(pageId);
+		}
+		this.observe(canvas);
+		return canvas;
+	}
+
+	/** Marks a page as changed; it is redrawn when visible and the CPU is idle. */
+	public invalidate(pageId: string): void {
+		if (!this.canvases.has(pageId)) return;
+		this.dirty.add(pageId);
+		if (this.visible.has(pageId)) this.enqueue(pageId);
+	}
+
+	public invalidateAll(): void {
+		for (const id of this.canvases.keys()) this.invalidate(id);
+	}
+
+	/** Drops thumbnails of pages that no longer exist. */
+	public prune(existingIds: Set<string>): void {
+		for (const [id, canvas] of this.canvases) {
+			if (existingIds.has(id)) continue;
+			this.observer?.unobserve(canvas);
+			canvas.width = 0;
+			canvas.height = 0;
+			this.canvases.delete(id);
+			this.dirty.delete(id);
+			this.visible.delete(id);
+		}
+	}
+
+	public destroy(): void {
+		this.observer?.disconnect();
+		this.observer = null;
+		if (this.idleHandle !== null) cancelIdle(this.idleHandle);
+		this.idleHandle = null;
+		for (const canvas of this.canvases.values()) {
+			canvas.width = 0;
+			canvas.height = 0;
+		}
+		this.canvases.clear();
+		this.images.clear();
+		this.queue = [];
+	}
+
+	private observe(canvas: HTMLCanvasElement): void {
+		if (typeof IntersectionObserver === 'undefined') {
+			// No observer support: treat everything as visible
+			const id = canvas.dataset.pageId!;
+			this.visible.add(id);
+			if (this.dirty.has(id)) this.enqueue(id);
+			return;
+		}
+		this.observer ??= new IntersectionObserver(
+			(entries) => {
+				for (const entry of entries) {
+					const id = (entry.target as HTMLElement).dataset.pageId;
+					if (!id) continue;
+					if (entry.isIntersecting) {
+						this.visible.add(id);
+						if (this.dirty.has(id)) this.enqueue(id);
+					} else {
+						this.visible.delete(id);
+					}
+				}
+			},
+			{ rootMargin: '200px 0px' },
+		);
+		this.observer.observe(canvas);
+	}
+
+	private enqueue(pageId: string): void {
+		if (!this.queue.includes(pageId)) this.queue.push(pageId);
+		if (this.idleHandle === null) this.idleHandle = requestIdle(this.work);
+	}
+
+	private work = (): void => {
+		this.idleHandle = null;
+		// One thumbnail per idle slice keeps input latency untouched
+		while (this.queue.length > 0) {
+			const id = this.queue.shift()!;
+			if (!this.dirty.has(id) || !this.visible.has(id)) continue;
+			this.render(id);
+			break;
+		}
+		if (this.queue.length > 0) this.idleHandle = requestIdle(this.work);
+	};
+
+	private render(pageId: string): void {
+		const page = this.getPage(pageId);
+		const canvas = this.canvases.get(pageId);
+		if (!page || !canvas) return;
+		this.dirty.delete(pageId);
+
+		const dims = getPageDimensions(page.format, page.orientation);
+		const cssW = THUMB_WIDTH;
+		const cssH = Math.round((THUMB_WIDTH * dims.height) / dims.width);
+		const dpr = Math.min(2, canvas.ownerDocument.defaultView?.devicePixelRatio ?? 1);
+		const w = Math.round(cssW * dpr);
+		const h = Math.round(cssH * dpr);
+		if (canvas.width !== w || canvas.height !== h) {
+			canvas.width = w;
+			canvas.height = h;
+			canvas.style.width = `${cssW}px`;
+			canvas.style.height = `${cssH}px`;
+		}
+		const ctx = canvas.getContext('2d');
+		if (!ctx) return;
+
+		const s = w / dims.width;
+		ctx.setTransform(1, 0, 0, 1, 0, 0);
+		ctx.globalAlpha = 1;
+		ctx.globalCompositeOperation = 'source-over';
+		ctx.fillStyle = '#ffffff';
+		ctx.fillRect(0, 0, w, h);
+		ctx.setTransform(s, 0, 0, s, 0, 0);
+		const all = { minX: 0, minY: 0, maxX: dims.width, maxY: dims.height };
+		drawBackgroundPattern(ctx, page.background, dims.width, dims.height, all);
+
+		for (const img of page.images) {
+			const el = this.image(img, pageId);
+			if (el?.complete && el.naturalWidth > 0) ctx.drawImage(el, img.x, img.y, img.width, img.height);
+		}
+		// At this scale real stroke widths fall below one pixel and break up:
+		// draw plain polylines at least one device pixel wide instead
+		const minWidth = 1 / s;
+		for (const st of page.strokes) if (st.style.tool === 'highlighter') drawThumbStroke(ctx, st, minWidth);
+		for (const st of page.strokes) if (st.style.tool !== 'highlighter') drawThumbStroke(ctx, st, minWidth);
+		ctx.setTransform(1, 0, 0, 1, 0, 0);
+		ctx.globalAlpha = 1;
+		ctx.globalCompositeOperation = 'source-over';
+	}
+
+	/** Image elements shared across thumbnails; a late load redraws the page. */
+	private image(img: PageImage, pageId: string): HTMLImageElement | null {
+		if (!img.src) return null;
+		let el = this.images.get(img.src);
+		if (!el) {
+			el = new Image();
+			el.onload = () => this.invalidate(pageId);
+			el.src = img.src;
+			this.images.set(img.src, el);
+		} else if (!el.complete) {
+			el.addEventListener('load', () => this.invalidate(pageId), { once: true });
+		}
+		return el;
+	}
+}
+
+function drawThumbStroke(ctx: CanvasRenderingContext2D, stroke: Stroke, minWidth: number): void {
+	const style = { ...stroke.style, width: Math.max(stroke.style.width, minWidth) };
+	if (stroke.shape) {
+		drawGeometricShape(ctx, stroke.shape, style);
+		return;
+	}
+	const pts = stroke.points;
+	if (pts.length === 0) return;
+	applyStrokeStyle(ctx, style);
+	ctx.setLineDash([]);
+	ctx.lineWidth = style.width;
+	ctx.beginPath();
+	ctx.moveTo(pts[0]!.x, pts[0]!.y);
+	// Every other point is plenty at thumbnail size
+	for (let i = 1; i < pts.length; i += 2) ctx.lineTo(pts[i]!.x, pts[i]!.y);
+	const last = pts[pts.length - 1]!;
+	ctx.lineTo(last.x, last.y + (pts.length === 1 ? 0.01 : 0));
+	ctx.stroke();
+}
+
+type IdleWindow = Window & {
+	requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+	cancelIdleCallback?: (handle: number) => void;
+};
+
+function requestIdle(cb: () => void): number {
+	const w = window as IdleWindow;
+	return w.requestIdleCallback ? w.requestIdleCallback(cb, { timeout: 1000 }) : window.setTimeout(cb, 50);
+}
+
+function cancelIdle(handle: number): void {
+	const w = window as IdleWindow;
+	if (w.cancelIdleCallback) w.cancelIdleCallback(handle);
+	else window.clearTimeout(handle);
+}

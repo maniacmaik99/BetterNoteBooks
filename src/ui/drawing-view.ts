@@ -23,6 +23,7 @@ import { PageSettingsModal } from './page-settings-modal';
 import { DefaultPageSettingsModal } from './default-page-settings-modal';
 import { ColorPickerModal } from './color-picker-modal';
 import { VaultImageModal } from './vault-image-modal';
+import { ImageFiles, downscaleImage, mimeForExtension } from '../storage/image-files';
 import { ZoomController } from './zoom-controller';
 import { PromptModal } from './prompt-modal';
 import { LassoPopover } from './lasso-popover';
@@ -77,6 +78,7 @@ export class DrawingView extends TextFileView {
 
 	// Radial menu & hideable toolbar
 	private radialMenu: RadialMenu | null = null;
+	private imageFiles = new ImageFiles(this.app);
 	private selectToolFn: ((tool: DrawingTool) => void) | null = null;
 	private floatingControlsEl: HTMLElement | null = null;
 	private scrollFrame: number | null = null;
@@ -162,7 +164,29 @@ export class DrawingView extends TextFileView {
 	}
 
 	public getViewData(): string {
-		return this.engine.serialize();
+		return this.engine.serialize(false, this.imageFiles.replacer());
+	}
+
+	/** Moves embedded images into vault files before the notebook is written. */
+	private async externalizeImages(): Promise<void> {
+		if (!this.plugin.settings?.storeImagesAsFiles || !this.file) return;
+		try {
+			await this.imageFiles.externalize(this.engine.getDocument(), this.file.path, this.file.basename);
+		} catch (err) {
+			console.error('BetterNoteBooks: storing images as files failed', err);
+		}
+	}
+
+	/** Loads images stored as files, then redraws the pages that show them. */
+	private async loadImageFiles(): Promise<void> {
+		const engine = this.engine;
+		const sourcePath = this.file?.path ?? '';
+		const changed = await this.imageFiles.loadDocument(engine.getDocument(), sourcePath);
+		if (engine !== this.engine) return; // another notebook was opened meanwhile
+		for (const pageId of changed) {
+			this.pageCanvases.get(pageId)?.refresh();
+			this.sidebar?.invalidatePage(pageId);
+		}
 	}
 
 	public setViewData(data: string, clear: boolean): void {
@@ -194,6 +218,8 @@ export class DrawingView extends TextFileView {
 			this.plugin.settings.lastActiveNotebookPath = this.file.path;
 			void this.plugin.saveSettings();
 		}
+
+		void this.loadImageFiles();
 
 		if (this.rootContainerEl) {
 			this.sidebar?.setEngine(this.engine);
@@ -251,6 +277,7 @@ export class DrawingView extends TextFileView {
 				onFormatChangeRequested: (pageId) => this.openPageSettings(pageId),
 			},
 		);
+		this.sidebar.setShowThumbnails(this.plugin.settings?.showPageThumbnails ?? true);
 
 		// Vertical Multi-Page Scroll View
 		this.scrollContainerEl = this.mainContentEl.createDiv({
@@ -1290,7 +1317,8 @@ export class DrawingView extends TextFileView {
 				commitPageEdit: (snap) => {
 					this.engine.commitPageEdit(snap);
 				},
-				onPageChanged: () => {
+				onPageChanged: (pageId: string) => {
+					this.sidebar?.invalidatePage(pageId);
 					this.scheduleSave();
 				},
 				isGestureActive: () => {
@@ -2042,6 +2070,7 @@ export class DrawingView extends TextFileView {
 		if (!action) return;
 		if (action.type === 'page_edit') {
 			this.pageCanvases.get(action.pageId)?.refresh();
+			this.sidebar?.invalidatePage(action.pageId);
 		} else {
 			// A page was added or removed: rebuild the page list
 			const scrollTop = this.scrollContainerEl.scrollTop;
@@ -2134,22 +2163,11 @@ export class DrawingView extends TextFileView {
 	private async insertVaultImageToActivePage(file: TFile): Promise<void> {
 		try {
 			const buffer = await this.app.vault.readBinary(file);
-			const ext = file.extension.toLowerCase();
-			const mimeType =
-				ext === 'svg'
-					? 'image/svg+xml'
-					: ext === 'jpg' || ext === 'jpeg'
-						? 'image/jpeg'
-						: ext === 'webp'
-							? 'image/webp'
-							: ext === 'gif'
-								? 'image/gif'
-								: 'image/png';
-			const blob = new Blob([buffer], { type: mimeType });
+			const blob = new Blob([buffer], { type: mimeForExtension(file.extension) });
 			const reader = new FileReader();
 			reader.onload = () => {
-				const dataUrl = reader.result as string;
-				this.insertImageToActivePage(dataUrl);
+				// The picked file itself backs the image: no copy is written
+				this.insertImageToActivePage(reader.result as string, file.path);
 			};
 			reader.readAsDataURL(blob);
 		} catch (err) {
@@ -2181,7 +2199,7 @@ export class DrawingView extends TextFileView {
 		}
 	}
 
-	private insertImageToActivePage(dataUrl: string): void {
+	private insertImageToActivePage(dataUrl: string, vaultPath?: string): void {
 		const targetPageId =
 			this.activePageId ?? this.engine.getPages()[0]?.id;
 		if (!targetPageId) return;
@@ -2207,12 +2225,14 @@ export class DrawingView extends TextFileView {
 			const pageImg: PageImage = {
 				id: `img_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
 				src: downscaleImage(img, dataUrl),
+				vaultPath,
 				x: posX,
 				y: posY,
 				width: w,
 				height: h,
 			};
 
+			if (vaultPath) this.imageFiles.register(vaultPath, pageImg.src);
 			pc.addImage(pageImg);
 			new Notice(t('img_inserted'));
 		};
@@ -2390,6 +2410,7 @@ export class DrawingView extends TextFileView {
 		this.hasUnsavedChanges = false;
 		this.updateSaveStatus('saving');
 		try {
+			await this.externalizeImages();
 			await super.save(clear);
 			this.updateSaveStatus(this.hasUnsavedChanges ? 'dirty' : 'saved');
 		} catch (err) {
@@ -2427,6 +2448,7 @@ export class DrawingView extends TextFileView {
 	/** Applies changed display settings (e.g. rendering quality) to all pages. */
 	public refreshRendering(): void {
 		this.pageCanvases.forEach((pc) => pc.updateResolution(true));
+		this.sidebar?.setShowThumbnails(this.plugin.settings?.showPageThumbnails ?? true);
 	}
 
 	public cancelActiveStrokes(): void {
@@ -2462,35 +2484,11 @@ export class DrawingView extends TextFileView {
 			this.scrollFrame = null;
 		}
 		this.radialMenu?.close();
+		this.sidebar?.destroy();
+		this.imageFiles.dispose();
 
 		await super.onClose();
 	}
 }
 
 /** Longest side of an inserted image. Larger photos only bloat the notebook file. */
-const MAX_IMAGE_SIDE = 1600;
-
-/**
- * Re-encodes very large images at a smaller size so the notebook stays small and
- * fast to save, decode and draw on machines without a GPU.
- */
-function downscaleImage(img: HTMLImageElement, dataUrl: string): string {
-	const w = img.naturalWidth;
-	const h = img.naturalHeight;
-	if (!w || !h || Math.max(w, h) <= MAX_IMAGE_SIDE || dataUrl.startsWith('data:image/svg')) {
-		return dataUrl;
-	}
-	const ratio = MAX_IMAGE_SIDE / Math.max(w, h);
-	const canvas = createEl('canvas');
-	canvas.width = Math.round(w * ratio);
-	canvas.height = Math.round(h * ratio);
-	const ctx = canvas.getContext('2d');
-	if (!ctx) return dataUrl;
-	ctx.imageSmoothingQuality = 'high';
-	ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-	const type = dataUrl.startsWith('data:image/png') || dataUrl.startsWith('data:image/gif') ? 'image/png' : 'image/jpeg';
-	const result = canvas.toDataURL(type, 0.9);
-	canvas.width = 0;
-	canvas.height = 0;
-	return result.length < dataUrl.length ? result : dataUrl;
-}

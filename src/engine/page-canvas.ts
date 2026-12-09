@@ -2270,8 +2270,14 @@ export class PageCanvas {
 			if (!live) return;
 			this.imageElements.delete(id);
 			this.editImage(live, (i) => {
-				if (!i.originalSrc) i.originalSrc = i.src;
+				if (!i.originalSrc) {
+					i.originalSrc = i.src;
+					i.originalVaultPath = i.vaultPath;
+				}
 				i.src = result.croppedDataUrl;
+				// The crop is new image data: it gets its own file on save.
+				// Resetting to the original points back to the original's file.
+				i.vaultPath = i.src === i.originalSrc ? i.originalVaultPath : undefined;
 				i.width = result.newWidth;
 				i.height = result.newHeight;
 			});

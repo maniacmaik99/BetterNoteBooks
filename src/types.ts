@@ -101,7 +101,10 @@ export interface PageImage {
 	id: string;
 	src: string;
 	originalSrc?: string;
+	/** Vault file holding the image (src is then only a runtime URL) */
 	vaultPath?: string;
+	/** Vault file holding the uncropped original */
+	originalVaultPath?: string;
 	x: number;
 	y: number;
 	width: number;
@@ -179,6 +182,8 @@ export interface BetterNotebookSettings {
 	penEraserAction: PenButtonAction;
 	radialLongPress: boolean;
 	toolbarHidden: boolean;
+	showPageThumbnails: boolean;
+	storeImagesAsFiles: boolean;
 }
 
 export const DEFAULT_PALETTE_COLORS = [
@@ -227,4 +232,6 @@ export const DEFAULT_SETTINGS: BetterNotebookSettings = {
 	penEraserAction: 'eraser',
 	radialLongPress: true,
 	toolbarHidden: false,
+	showPageThumbnails: true,
+	storeImagesAsFiles: true,
 };

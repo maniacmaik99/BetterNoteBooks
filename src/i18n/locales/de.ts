@@ -283,4 +283,8 @@ export const de: TranslationDict = {
 	pen_detect_assign_radial: 'Taste öffnet Menü',
 	pen_detect_assign_eraser: 'Taste radiert',
 	pen_detect_saved: 'Stifttaste gespeichert',
+	settings_page_thumbnails: 'Seitenvorschau',
+	settings_page_thumbnails_desc: 'Zeigt in der Seitenleiste eine kleine Vorschau jeder Seite.',
+	settings_images_as_files: 'Bilder als Dateien speichern',
+	settings_images_as_files_desc: 'Eingefügte Bilder werden im Anhangsordner gespeichert statt im Notizbuch. Hält Notizbücher klein und synchronisiert schneller. Bestehende Notizbücher werden beim nächsten Speichern umgestellt.',
 };

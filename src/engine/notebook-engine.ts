@@ -376,10 +376,8 @@ export class NotebookEngine {
 		};
 	}
 
-	public serialize(pretty = false): string {
-		return pretty
-			? JSON.stringify(this.document, null, 2)
-			: JSON.stringify(this.document);
+	public serialize(pretty = false, replacer?: (this: unknown, key: string, value: unknown) => unknown): string {
+		return JSON.stringify(this.document, replacer, pretty ? 2 : undefined);
 	}
 
 	public static deserialize(rawJson: string): NotebookDocument {
@@ -399,6 +397,8 @@ export class NotebookEngine {
 			if (!p.background) p.background = 'ruled';
 			if (!p.strokes) p.strokes = [];
 			if (!p.images) p.images = [];
+			// Images stored as files get their src at runtime
+			for (const img of p.images) if (typeof img.src !== 'string') img.src = '';
 			if (!p.pageNumber) p.pageNumber = i + 1;
 		}
 		return parsed;
