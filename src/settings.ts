@@ -2,6 +2,7 @@ import { App, PluginSettingTab, Setting } from 'obsidian';
 import type BetterNotebookPlugin from './main';
 import { PageFormat, PageOrientation, PageBackground, RenderQuality, PenButtonAction } from './types';
 import { SUPPORTED_LANGUAGES, setLanguage, t } from './i18n';
+import { createPenButtonDetector, DetectedPenButton } from './ui/pen-button-detector';
 
 export class BetterNotebookSettingTab extends PluginSettingTab {
 	private plugin: BetterNotebookPlugin;
@@ -219,6 +220,35 @@ export class BetterNotebookSettingTab extends PluginSettingTab {
 			new Setting(containerEl).setName(t('settings_pen_eraser')).setDesc(t('settings_pen_eraser_desc')),
 			'penEraserAction',
 		);
+
+		// Detect how this pen's buttons arrive, then map one with a single click
+		const detectSetting = new Setting(containerEl)
+			.setName(t('settings_pen_detect'))
+			.setDesc(t('settings_pen_detect_desc'));
+		let detected: DetectedPenButton | null = null;
+		const assignBtn = (action: PenButtonAction, label: string) =>
+			detectSetting.addButton((btn) => {
+				btn.setButtonText(label).setDisabled(true);
+				btn.buttonEl.addClass('betternotebook-pen-detect-assign');
+				btn.buttonEl.dataset.action = action;
+				btn.onClick(async () => {
+					if (!detected || detected === 'tip') return;
+					const key = detected === 'eraser' ? 'penEraserAction' : 'penBarrelAction';
+					this.plugin.settings[key] = action;
+					await this.plugin.saveSettings();
+					this.display();
+				});
+			});
+		assignBtn('radial', t('pen_detect_assign_radial'));
+		assignBtn('eraser', t('pen_detect_assign_eraser'));
+		const detectorPad = createPenButtonDetector(containerEl, (button) => {
+			detected = button;
+			detectSetting.settingEl
+				.querySelectorAll<HTMLButtonElement>('.betternotebook-pen-detect-assign')
+				.forEach((el) => (el.disabled = button === 'tip'));
+		});
+		// Keep the test pad directly below its setting
+		detectSetting.settingEl.insertAdjacentElement('afterend', detectorPad);
 
 		new Setting(containerEl)
 			.setName(t('settings_radial_long_press'))

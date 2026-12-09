@@ -2510,3 +2510,26 @@ input.betternotebook-hidden-input,
 	color: var(--text-muted);
 	line-height: 1.45;
 }
+
+/* Pen button detector (settings) */
+.betternotebook-pen-detector {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	height: 96px;
+	margin: 4px 0 18px;
+	border: 1.5px dashed var(--background-modifier-border);
+	border-radius: 10px;
+	color: var(--text-muted);
+	font-size: 13px;
+	text-align: center;
+	touch-action: none;
+	user-select: none;
+	cursor: crosshair;
+}
+
+.betternotebook-pen-detector.is-detected {
+	border-style: solid;
+	border-color: var(--interactive-accent);
+	color: var(--text-normal);
+}

@@ -306,4 +306,12 @@ export interface TranslationDict {
 	pen_action_lasso: string;
 	pen_action_none: string;
 	command_pen_diagnostics: string;
+	settings_pen_detect: string;
+	settings_pen_detect_desc: string;
+	pen_detect_hint: string;
+	pen_detect_result_eraser: string;
+	pen_detect_result_barrel: string;
+	pen_detect_result_tip: string;
+	pen_detect_assign_radial: string;
+	pen_detect_assign_eraser: string;
 }
