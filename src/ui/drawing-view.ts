@@ -398,8 +398,14 @@ export class DrawingView extends TextFileView {
 	private renderToolbar(): void {
 		this.toolbarEl.empty();
 
+		// Three zones: navigation (start), the pen case (center), page/view (end).
+		// On narrow panes the center zone moves to its own row (see styles.css).
+		const startZone = this.toolbarEl.createDiv({ cls: 'betternotebook-toolbar-zone is-start' });
+		const centerZone = this.toolbarEl.createDiv({ cls: 'betternotebook-toolbar-zone is-center' });
+		const endZone = this.toolbarEl.createDiv({ cls: 'betternotebook-toolbar-zone is-end' });
+
 		// Sidebar Toggle
-		const sidebarToggleBtn = this.toolbarEl.createEl('button', {
+		const sidebarToggleBtn = startZone.createEl('button', {
 			cls: `betternotebook-tool-btn ${this.sidebarVisible ? 'is-active' : ''}`,
 			title: t('toolbar_toggle_sidebar'),
 		});
@@ -414,10 +420,33 @@ export class DrawingView extends TextFileView {
 		});
 
 		// Notebook Selector Dropdown
-		this.renderNotebookSelector();
+		this.renderNotebookSelector(startZone);
+
+		// Undo & Redo (next to the notebook, like in most note apps)
+		const historyGroup = startZone.createDiv({
+			cls: 'betternotebook-toolbar-group history',
+		});
+
+		const undoBtn = historyGroup.createEl('button', {
+			cls: 'betternotebook-action-btn is-directional',
+			title: t('toolbar_undo'),
+		});
+		setIcon(undoBtn, 'undo-2');
+		undoBtn.addEventListener('click', () => {
+			this.applyHistory(this.engine.undo());
+		});
+
+		const redoBtn = historyGroup.createEl('button', {
+			cls: 'betternotebook-action-btn is-directional',
+			title: t('toolbar_redo'),
+		});
+		setIcon(redoBtn, 'redo-2');
+		redoBtn.addEventListener('click', () => {
+			this.applyHistory(this.engine.redo());
+		});
 
 		// Tools Group (Pen, Highlighter, Eraser, Shapes)
-		const toolsGroup = this.toolbarEl.createDiv({
+		const toolsGroup = centerZone.createDiv({
 			cls: 'betternotebook-toolbar-group tools',
 		});
 
@@ -638,7 +667,7 @@ export class DrawingView extends TextFileView {
 		});
 
 		// Colors Group (Horizontal Scrollable Carousel / Slider)
-		const colorsGroup = this.toolbarEl.createDiv({
+		const colorsGroup = centerZone.createDiv({
 			cls: 'betternotebook-toolbar-group colors',
 		});
 
@@ -680,13 +709,13 @@ export class DrawingView extends TextFileView {
 		this.renderColorPalette();
 
 		// Dynamic Size Slots Group (Stroke / Eraser)
-		this.sizeSlotsGroupEl = this.toolbarEl.createDiv({
+		this.sizeSlotsGroupEl = centerZone.createDiv({
 			cls: 'betternotebook-toolbar-group stroke-widths',
 		});
 		this.renderSizeSlots();
 
 		// Insert Image & Documents
-		const insertGroup = this.toolbarEl.createDiv({
+		const insertGroup = centerZone.createDiv({
 			cls: 'betternotebook-toolbar-group insert',
 		});
 
@@ -713,12 +742,12 @@ export class DrawingView extends TextFileView {
 		});
 
 		// Page Management & Navigation Group
-		const pageGroup = this.toolbarEl.createDiv({
+		const pageGroup = endZone.createDiv({
 			cls: 'betternotebook-toolbar-group page-controls',
 		});
 
 		this.prevPageBtn = pageGroup.createEl('button', {
-			cls: 'betternotebook-action-btn',
+			cls: 'betternotebook-action-btn is-directional',
 			title: t('toolbar_prev_page'),
 		});
 		setIcon(this.prevPageBtn, 'chevron-left');
@@ -735,7 +764,7 @@ export class DrawingView extends TextFileView {
 		});
 
 		this.nextPageBtn = pageGroup.createEl('button', {
-			cls: 'betternotebook-action-btn',
+			cls: 'betternotebook-action-btn is-directional',
 			title: t('toolbar_next_page'),
 		});
 		setIcon(this.nextPageBtn, 'chevron-right');
@@ -754,11 +783,10 @@ export class DrawingView extends TextFileView {
 		const curBgLabel = bgLabels[curBg] || curBg;
 
 		const addPageBtn = pageGroup.createEl('button', {
-			cls: 'betternotebook-action-btn with-text',
+			cls: 'betternotebook-action-btn',
 			title: `${t('sidebar_new_page')} (${curFormat} • ${curBgLabel})`,
 		});
 		setIcon(addPageBtn, 'file-plus');
-		addPageBtn.createSpan({ text: t('toolbar_add_page') });
 		addPageBtn.addEventListener('click', () => {
 			this.addNewPage();
 		});
@@ -898,31 +926,8 @@ export class DrawingView extends TextFileView {
 
 		this.updatePageIndicator();
 
-		// Undo & Redo Group
-		const historyGroup = this.toolbarEl.createDiv({
-			cls: 'betternotebook-toolbar-group history',
-		});
-
-		const undoBtn = historyGroup.createEl('button', {
-			cls: 'betternotebook-action-btn',
-			title: t('toolbar_undo'),
-		});
-		setIcon(undoBtn, 'undo-2');
-		undoBtn.addEventListener('click', () => {
-			this.applyHistory(this.engine.undo());
-		});
-
-		const redoBtn = historyGroup.createEl('button', {
-			cls: 'betternotebook-action-btn',
-			title: t('toolbar_redo'),
-		});
-		setIcon(redoBtn, 'redo-2');
-		redoBtn.addEventListener('click', () => {
-			this.applyHistory(this.engine.redo());
-		});
-
 		// Zoom Controls Group
-		const zoomGroup = this.toolbarEl.createDiv({
+		const zoomGroup = endZone.createDiv({
 			cls: 'betternotebook-toolbar-group zoom-controls',
 		});
 
@@ -954,7 +959,7 @@ export class DrawingView extends TextFileView {
 		});
 
 		// Save / Storage Group
-		const saveGroup = this.toolbarEl.createDiv({
+		const saveGroup = endZone.createDiv({
 			cls: 'betternotebook-toolbar-group save-controls',
 		});
 
@@ -2115,8 +2120,8 @@ export class DrawingView extends TextFileView {
 	// ----------------------------------------------------
 
 
-	private renderNotebookSelector(): void {
-		const notebookBtn = this.toolbarEl.createEl('button', {
+	private renderNotebookSelector(host: HTMLElement): void {
+		const notebookBtn = host.createEl('button', {
 			cls: 'betternotebook-notebook-selector-btn',
 			title: t('menu_manage_notebooks'),
 		});

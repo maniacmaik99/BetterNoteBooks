@@ -4,7 +4,7 @@ import {
 	EraserMode,
 	DashStyle,
 } from '../types';
-import { t } from '../i18n';
+import { t, isRtl } from '../i18n';
 
 export class BaseToolPopover {
 	protected popoverEl: HTMLElement | null = null;
@@ -24,6 +24,7 @@ export class BaseToolPopover {
 		const body = activeDocument?.body ?? document.body;
 		this.popoverEl = body.createDiv({
 			cls: `betternotebook-tool-popover ${extraClass || ''}`,
+			attr: { dir: isRtl() ? 'rtl' : 'ltr' },
 		});
 
 		window.addEventListener('pointerdown', this.onWindowPointerDown, true);
@@ -129,7 +130,7 @@ export class BaseToolPopover {
 		});
 		styleHeader.createSpan({
 			cls: 'betternotebook-lasso-section-label',
-			text: t('popover_line_style').toUpperCase(),
+			text: t('popover_line_style'),
 		});
 
 		const styleSegmented = this.popoverEl.createDiv({
@@ -234,7 +235,7 @@ export class PenPopover extends BaseToolPopover {
 		});
 		section.createSpan({
 			cls: 'betternotebook-lasso-section-label',
-			text: t('popover_pen_smoothing').toUpperCase(),
+			text: t('popover_pen_smoothing'),
 		});
 
 		const segmented = this.popoverEl.createDiv({
@@ -359,7 +360,7 @@ export class HighlighterPopover extends BaseToolPopover {
 		});
 		opHeader.createSpan({
 			cls: 'betternotebook-lasso-section-label',
-			text: t('popover_line_opacity').toUpperCase(),
+			text: t('popover_line_opacity'),
 		});
 
 		const opSegmented = this.popoverEl.createDiv({
@@ -391,7 +392,7 @@ export class HighlighterPopover extends BaseToolPopover {
 			cls: 'betternotebook-popover-hint',
 		});
 		note.createSpan({
-			text: 'Textmarker legt sich automatisch harmonisch hinter Vektorformen und Handschrift.',
+			text: t('popover_highlighter_hint'),
 		});
 	}
 }
@@ -438,7 +439,7 @@ export class EraserPopover extends BaseToolPopover {
 		});
 		modeHeader.createSpan({
 			cls: 'betternotebook-lasso-section-label',
-			text: t('popover_eraser_mode').toUpperCase(),
+			text: t('popover_eraser_mode'),
 		});
 
 		const modeSegmented = this.popoverEl.createDiv({
@@ -480,7 +481,7 @@ export class EraserPopover extends BaseToolPopover {
 		});
 		sizeHeader.createSpan({
 			cls: 'betternotebook-lasso-section-label',
-			text: t('popover_eraser_size').toUpperCase(),
+			text: t('popover_eraser_size'),
 		});
 
 		const sizeSegmented = this.popoverEl.createDiv({
@@ -585,7 +586,7 @@ export class ShapePopover extends BaseToolPopover {
 		});
 		opHeader.createSpan({
 			cls: 'betternotebook-lasso-section-label',
-			text: t('popover_line_opacity').toUpperCase(),
+			text: t('popover_line_opacity'),
 		});
 
 		const opSegmented = this.popoverEl.createDiv({

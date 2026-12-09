@@ -254,4 +254,5 @@ export const en: TranslationDict = {
 	crop_invalid: 'Invalid crop area',
 	crop_no_context: 'Canvas context not available',
 	crop_restored: 'Original image restored',
+	popover_highlighter_hint: 'The highlighter always sits behind handwriting and shapes.',
 };

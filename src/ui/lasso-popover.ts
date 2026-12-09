@@ -6,7 +6,7 @@ import {
 	DEFAULT_LASSO_FILTER,
 } from '../types';
 import { LassoManager } from '../engine/lasso-manager';
-import { t } from '../i18n';
+import { t, isRtl } from '../i18n';
 
 export interface LassoPopoverOptions {
 	anchorEl: HTMLElement;
@@ -42,6 +42,7 @@ export class LassoPopover {
 		const body = activeDocument?.body ?? document.body;
 		this.popoverEl = body.createDiv({
 			cls: 'betternotebook-lasso-popover',
+			attr: { dir: isRtl() ? 'rtl' : 'ltr' },
 		});
 
 		this.render();
@@ -172,7 +173,7 @@ export class LassoPopover {
 		});
 		filterHeader.createSpan({
 			cls: 'betternotebook-lasso-section-label',
-			text: t('lasso_select_elements').toUpperCase(),
+			text: t('lasso_select_elements'),
 		});
 
 		const allBtn = filterHeader.createEl('button', {

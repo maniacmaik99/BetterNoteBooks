@@ -254,4 +254,5 @@ export const de: TranslationDict = {
 	crop_invalid: 'Ungültiger Zuschnittbereich',
 	crop_no_context: 'Canvas-Kontext nicht verfügbar',
 	crop_restored: 'Originalbild wiederhergestellt',
+	popover_highlighter_hint: 'Der Textmarker liegt immer hinter Handschrift und Formen.',
 };

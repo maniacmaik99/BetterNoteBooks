@@ -1,4 +1,23 @@
-/* betterNotebook Palette styles */
+/* BetterNoteBooks
+ *
+ * Design notes: the UI follows the active Obsidian theme (colors, accent, radii)
+ * instead of bringing its own palette. The accent is used sparingly: active tool,
+ * focus and selection. Everything uses logical properties (inline-start/end) so
+ * right-to-left languages mirror correctly.
+ */
+
+.betternotebook-view-root,
+.betternotebook-tool-popover,
+.betternotebook-lasso-popover {
+	--bn-btn: 30px;
+	--bn-radius: 8px;
+	--bn-radius-sm: 6px;
+	--bn-hover: var(--background-modifier-hover);
+	--bn-border: var(--background-modifier-border);
+	--bn-active-bg: color-mix(in srgb, var(--interactive-accent) 16%, transparent);
+	--bn-active-fg: var(--text-accent, var(--interactive-accent));
+	--bn-pop-shadow: 0 1px 2px rgba(0, 0, 0, 0.1), 0 8px 28px rgba(0, 0, 0, 0.22);
+}
 
 .betternotebook-view-root {
 	display: flex;
@@ -8,61 +27,129 @@
 	overflow: hidden;
 	background-color: var(--background-primary);
 	user-select: none;
+	container: bn-root / inline-size;
+}
+
+/* Obsidian styles every <button> as a raised control; ours are flat icons */
+.betternotebook-view-root button,
+.betternotebook-tool-popover button,
+.betternotebook-lasso-popover button {
+	box-shadow: none;
+	font: inherit;
 }
 
 /* ----------------------------------------------------
-   Toolbar
+   Toolbar: start (notebook) · center (pen case) · end (pages & view)
 ---------------------------------------------------- */
 .betternotebook-toolbar {
-	display: flex;
-	flex-wrap: nowrap;
-	overflow-x: auto;
-	overflow-y: hidden;
+	display: grid;
+	grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+	grid-template-areas: 'start center end';
 	align-items: center;
-	gap: 12px;
-	padding: 6px 14px;
-	background-color: var(--background-secondary);
-	border-bottom: 1px solid var(--background-modifier-border);
-	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+	column-gap: 12px;
+	row-gap: 6px;
+	padding: 6px 10px;
+	background-color: var(--background-primary);
+	border-bottom: 1px solid var(--bn-border);
 	z-index: 20;
-	scrollbar-width: thin;
+}
+
+.betternotebook-toolbar-zone {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	min-width: 0;
+}
+
+.betternotebook-toolbar-zone.is-start {
+	grid-area: start;
+	justify-content: flex-start;
+}
+
+.betternotebook-toolbar-zone.is-center {
+	grid-area: center;
+	justify-content: center;
+}
+
+.betternotebook-toolbar-zone.is-end {
+	grid-area: end;
+	justify-content: flex-end;
+}
+
+/* Narrow panes: the pen case gets its own row instead of a scrollbar */
+@container bn-root (max-width: 1440px) {
+	.betternotebook-toolbar {
+		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-areas:
+			'start end'
+			'center center';
+		padding-bottom: 0;
+	}
+
+	.betternotebook-toolbar-zone.is-center {
+		justify-content: safe center;
+		overflow-x: auto;
+		scrollbar-width: none;
+		margin-inline: -10px;
+		padding: 5px 10px;
+		border-top: 1px solid var(--bn-border);
+	}
+
+	.betternotebook-toolbar-zone.is-center::-webkit-scrollbar {
+		display: none;
+	}
+}
+
+@container bn-root (max-width: 720px) {
+	.betternotebook-save-status > span:not(.betternotebook-save-icon),
+	.betternotebook-toolbar-group.zoom-controls .betternotebook-action-btn {
+		display: none;
+	}
+
+	.betternotebook-notebook-title {
+		max-width: 90px;
+	}
 }
 
 .betternotebook-toolbar-group {
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: 2px;
 	flex-shrink: 0;
 }
 
-.betternotebook-toolbar-group.tools,
-.betternotebook-toolbar-group.colors,
-.betternotebook-toolbar-group.stroke-widths,
-.betternotebook-toolbar-group.insert,
-.betternotebook-toolbar-group.page-controls,
-.betternotebook-toolbar-group.history {
-	border-right: 1px solid var(--background-modifier-border);
-	padding-right: 10px;
+/* Thin divider between neighbouring groups */
+.betternotebook-toolbar-zone > .betternotebook-toolbar-group:not(:first-child)::before {
+	content: '';
+	align-self: center;
+	width: 1px;
+	height: 18px;
+	margin-inline: 6px;
+	background-color: var(--bn-border);
+	flex-shrink: 0;
+}
+
+.betternotebook-toolbar-group.is-hidden {
+	display: none;
 }
 
 .betternotebook-tool-btn,
 .betternotebook-action-btn {
+	position: relative;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	width: 32px;
-	height: 32px;
-	min-width: 32px;
-	min-height: 32px;
+	width: var(--bn-btn);
+	height: var(--bn-btn);
+	min-width: var(--bn-btn);
 	padding: 0;
-	border-radius: var(--radius-m);
+	border: 0;
+	border-radius: var(--bn-radius);
 	background: transparent;
-	border: 1px solid transparent;
 	color: var(--text-muted);
 	cursor: pointer;
 	flex-shrink: 0;
-	box-sizing: border-box;
-	transition: background-color 0.15s ease, color 0.15s ease;
+	transition: background-color 0.12s ease, color 0.12s ease;
 }
 
 .betternotebook-tool-btn svg,
@@ -72,22 +159,28 @@
 	display: block;
 }
 
-.betternotebook-action-btn.with-text {
-	width: auto;
-	min-width: auto;
-	padding: 0 10px;
-	gap: 6px;
-	font-size: 12px;
-	font-weight: 500;
+.betternotebook-tool-btn:hover,
+.betternotebook-action-btn:hover {
+	background-color: var(--bn-hover);
+	color: var(--text-normal);
+}
+
+.betternotebook-tool-btn:focus-visible,
+.betternotebook-action-btn:focus-visible,
+.betternotebook-tool-caret-btn:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: -2px;
+}
+
+/* Sidebar toggle */
+.betternotebook-toolbar-zone.is-start > .betternotebook-tool-btn.is-active {
 	color: var(--text-normal);
 }
 
 .betternotebook-action-btn.small-caret {
-	width: 22px;
-	min-width: 22px;
-	height: 32px;
-	padding: 0;
-	margin-left: -4px;
+	width: 18px;
+	min-width: 18px;
+	margin-inline-start: -2px;
 }
 
 .betternotebook-action-btn.small-caret svg {
@@ -95,32 +188,29 @@
 	height: 14px;
 }
 
-.betternotebook-tool-btn:hover,
-.betternotebook-action-btn:hover {
-	background-color: var(--background-modifier-hover);
-	color: var(--text-normal);
+.betternotebook-action-btn.is-disabled,
+.betternotebook-action-btn:disabled {
+	opacity: 0.35;
+	cursor: default;
+	pointer-events: none;
 }
 
-.betternotebook-tool-btn.is-active {
-	background-color: var(--interactive-accent);
-	color: var(--text-on-accent);
-}
-
-/* Tool Dropdown Button Group (Icon + Caret Dropdown) */
+/* Tool = icon + small options chevron, one pill */
 .betternotebook-tool-dropdown-wrapper {
 	display: inline-flex;
 	align-items: center;
-	border-radius: var(--radius-m);
-	background: transparent;
+	border-radius: var(--bn-radius);
 	flex-shrink: 0;
-	position: relative;
-	transition: background-color 0.15s ease;
+	transition: background-color 0.12s ease;
 }
 
-.betternotebook-tool-dropdown-wrapper .betternotebook-tool-btn {
-	border-top-right-radius: 0;
-	border-bottom-right-radius: 0;
-	border-right: none;
+.betternotebook-tool-dropdown-wrapper:hover {
+	background-color: var(--bn-hover);
+}
+
+.betternotebook-tool-dropdown-wrapper .betternotebook-tool-btn,
+.betternotebook-tool-dropdown-wrapper .betternotebook-tool-btn:hover {
+	background: transparent;
 }
 
 .betternotebook-tool-caret-btn {
@@ -129,84 +219,78 @@
 	justify-content: center;
 	width: 14px;
 	min-width: 14px;
-	height: 32px;
-	min-height: 32px;
-	padding: 0 1px;
-	border-top-left-radius: 0;
-	border-bottom-left-radius: 0;
-	border-top-right-radius: var(--radius-m);
-	border-bottom-right-radius: var(--radius-m);
+	height: var(--bn-btn);
+	padding: 0;
+	margin-inline-start: -4px;
+	margin-inline-end: 2px;
+	border: 0;
+	border-radius: var(--bn-radius-sm);
 	background: transparent;
-	border: 1px solid transparent;
-	border-left: none;
-	color: var(--text-muted);
+	color: var(--text-faint, var(--text-muted));
 	cursor: pointer;
-	flex-shrink: 0;
-	box-sizing: border-box;
-	transition: background-color 0.15s ease, color 0.15s ease;
+	transition: color 0.12s ease;
 }
 
 .betternotebook-tool-caret-btn:hover {
-	background-color: var(--background-modifier-hover);
 	color: var(--text-normal);
-}
-
-.betternotebook-tool-caret-btn.is-active {
-	background-color: var(--interactive-accent);
-	color: var(--text-on-accent);
+	background: transparent;
 }
 
 .betternotebook-tool-caret-btn svg {
-	width: 10px;
-	height: 10px;
+	width: 12px;
+	height: 12px;
 	display: block;
 }
 
-.betternotebook-tool-dropdown-wrapper.is-active .betternotebook-tool-caret-btn.is-active {
-	border-left: 1px solid rgba(255, 255, 255, 0.2);
+.betternotebook-tool-dropdown-wrapper.is-active,
+.betternotebook-tool-dropdown-wrapper.is-active:hover {
+	background-color: var(--bn-active-bg);
 }
 
-.betternotebook-toolbar-separator {
-	display: inline-block;
-	width: 1px;
-	height: 18px;
-	background-color: var(--background-modifier-border);
-	margin: 0 3px;
-	flex-shrink: 0;
+.betternotebook-tool-dropdown-wrapper.is-active .betternotebook-tool-btn,
+.betternotebook-tool-dropdown-wrapper.is-active .betternotebook-tool-caret-btn {
+	color: var(--bn-active-fg);
 }
 
+/* Pen in stylus-only mode: small marker */
 .betternotebook-tool-btn.has-stylus-mode::after {
 	content: '';
 	position: absolute;
-	bottom: 3px;
-	right: 3px;
-	width: 5px;
-	height: 5px;
+	bottom: 4px;
+	inset-inline-end: 4px;
+	width: 4px;
+	height: 4px;
 	border-radius: 50%;
-	background-color: var(--interactive-accent);
+	background-color: currentColor;
 }
 
-/* Color Palette & Horizontal Slider Viewport */
+.betternotebook-toolbar-separator {
+	width: 1px;
+	height: 18px;
+	margin-inline: 6px;
+	background-color: var(--bn-border);
+	flex-shrink: 0;
+}
+
+/* ---- Colors ---- */
 .betternotebook-toolbar-group.colors {
-	gap: 4px;
-	height: 36px;
-	align-items: center;
+	/* swatch order is not text: keep it stable in RTL */
+	direction: ltr;
+	gap: 0;
 }
 
 .betternotebook-color-slider-viewport {
-	width: 148px;
-	max-width: 154px;
-	height: 36px;
-	max-height: 36px;
+	/* offset parent for the "scroll active color into view" math */
+	position: relative;
+	width: 146px;
+	height: var(--bn-btn);
 	overflow-x: auto;
 	overflow-y: hidden;
 	scroll-behavior: smooth;
 	scrollbar-width: none;
-	-ms-overflow-style: none;
 	display: flex;
 	align-items: center;
-	padding: 0 6px;
-	box-sizing: border-box;
+	padding: 0;
 	cursor: grab;
 	touch-action: pan-x;
 	user-select: none;
@@ -224,50 +308,37 @@
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	height: 100%;
-	padding: 0 2px;
+	padding: 0 7px;
 	flex-shrink: 0;
 }
 
-.betternotebook-toolbar button.betternotebook-color-nav-btn,
 button.betternotebook-color-nav-btn {
-	-webkit-appearance: none;
-	appearance: none;
-	background: transparent !important;
-	background-color: transparent !important;
-	border: none !important;
-	box-shadow: none !important;
-	outline: none !important;
-	cursor: pointer;
-	padding: 0 !important;
-	margin: 0 !important;
-	width: 18px;
-	min-width: 18px;
-	height: 28px;
-	min-height: 28px;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	border-radius: var(--radius-s);
-	color: var(--text-muted);
-	transition: background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+	width: 18px;
+	min-width: 18px;
+	height: 26px;
+	padding: 0;
+	margin: 0;
+	border: 0;
+	border-radius: var(--bn-radius-sm);
+	background: transparent;
+	color: var(--text-faint, var(--text-muted));
+	cursor: pointer;
 	flex-shrink: 0;
 }
 
-.betternotebook-toolbar button.betternotebook-color-nav-btn:hover:not(.is-disabled),
 button.betternotebook-color-nav-btn:hover:not(.is-disabled) {
-	background-color: var(--background-modifier-hover) !important;
+	background-color: var(--bn-hover);
 	color: var(--text-normal);
 }
 
-.betternotebook-toolbar button.betternotebook-color-nav-btn.is-disabled,
 button.betternotebook-color-nav-btn.is-disabled {
-	opacity: 0.18;
+	opacity: 0;
 	pointer-events: none;
-	cursor: default;
 }
 
-.betternotebook-toolbar button.betternotebook-color-nav-btn svg,
 button.betternotebook-color-nav-btn svg {
 	width: 14px;
 	height: 14px;
@@ -277,103 +348,65 @@ button.betternotebook-color-nav-btn svg {
 .betternotebook-color-nav-divider {
 	width: 1px;
 	height: 18px;
-	background-color: var(--background-modifier-border);
-	margin: 0 3px;
+	margin: 0 6px;
+	background-color: var(--bn-border);
 	flex-shrink: 0;
 }
 
-.betternotebook-toolbar button.betternotebook-color-btn,
 button.betternotebook-color-btn {
-	-webkit-appearance: none;
-	appearance: none;
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	width: 22px;
-	height: 22px;
-	min-width: 22px;
-	min-height: 22px;
-	max-width: 22px;
-	max-height: 22px;
+	display: inline-block;
+	width: 20px;
+	height: 20px;
+	min-width: 20px;
 	padding: 0;
 	margin: 0;
-	aspect-ratio: 1 / 1;
+	border: 0;
 	border-radius: 50%;
-	border: 2px solid var(--background-secondary);
-	outline: none;
+	/* inner hairline keeps white/very light colors visible */
+	box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
 	cursor: pointer;
 	flex-shrink: 0;
-	align-self: center;
-	box-sizing: border-box;
-	box-shadow: 0 0 0 1px var(--background-modifier-border);
-	transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.15s ease, border-color 0.15s ease;
-	line-height: 1;
-	position: relative;
+	transition: box-shadow 0.12s ease;
 }
 
-.betternotebook-toolbar button.betternotebook-color-btn:hover,
 button.betternotebook-color-btn:hover {
-	transform: scale(1.08);
-	box-shadow: 0 0 0 1px var(--background-modifier-border), 0 0 0 2px var(--interactive-accent);
+	box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18), 0 0 0 2px var(--background-primary), 0 0 0 3.5px var(--bn-border);
 }
 
-.betternotebook-toolbar button.betternotebook-color-btn.is-active,
 button.betternotebook-color-btn.is-active {
-	transform: scale(1.05);
-	border: 2px solid var(--background-secondary);
-	box-shadow: 0 0 0 1px var(--background-secondary), 0 0 0 3px var(--interactive-accent);
-	z-index: 2;
+	box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18), 0 0 0 2px var(--background-primary), 0 0 0 3.5px var(--text-normal);
 }
 
-.betternotebook-toolbar button.betternotebook-add-color-btn,
 button.betternotebook-add-color-btn {
-	-webkit-appearance: none;
-	appearance: none;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	width: 22px;
-	height: 22px;
-	min-width: 22px;
-	min-height: 22px;
-	max-width: 22px;
-	max-height: 22px;
+	width: 20px;
+	height: 20px;
+	min-width: 20px;
 	padding: 0;
 	margin: 0;
-	aspect-ratio: 1 / 1;
+	border: 1px dashed var(--text-faint, var(--text-muted));
 	border-radius: 50%;
-	border: 1.5px dashed var(--interactive-accent);
-	background: transparent !important;
-	background-color: transparent !important;
-	box-shadow: none !important;
-	color: var(--interactive-accent);
+	background: transparent;
+	color: var(--text-muted);
 	cursor: pointer;
-	outline: none;
 	flex-shrink: 0;
-	align-self: center;
-	box-sizing: border-box;
-	transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.15s ease;
-	line-height: 1;
 }
 
-.betternotebook-toolbar button.betternotebook-add-color-btn:hover,
 button.betternotebook-add-color-btn:hover {
-	background-color: var(--background-modifier-hover) !important;
-	transform: scale(1.08);
+	border-style: solid;
+	color: var(--text-normal);
+	background: var(--bn-hover);
 }
 
-.betternotebook-toolbar button.betternotebook-add-color-btn svg,
 button.betternotebook-add-color-btn svg {
 	width: 12px;
 	height: 12px;
 	display: block;
 }
 
-/* Dynamic Size Slots (Stroke / Eraser) */
-.betternotebook-toolbar-group.stroke-widths.is-hidden {
-	display: none !important;
-}
-
+/* ---- Stroke / eraser size slots ---- */
 .betternotebook-width-btn {
 	display: inline-flex;
 	align-items: center;
@@ -381,103 +414,161 @@ button.betternotebook-add-color-btn svg {
 	width: 28px;
 	height: 28px;
 	min-width: 28px;
-	min-height: 28px;
 	padding: 0;
-	border-radius: var(--radius-m);
+	border: 0;
+	border-radius: 50%;
 	background: transparent;
-	border: 1px solid transparent;
 	cursor: pointer;
 	flex-shrink: 0;
-	box-sizing: border-box;
-	transition: background-color 0.15s ease, border-color 0.15s ease;
-	position: relative;
+	transition: background-color 0.12s ease;
 }
 
 .betternotebook-width-btn:hover {
-	background-color: var(--background-modifier-hover);
+	background-color: var(--bn-hover);
 }
 
 .betternotebook-width-btn.is-active {
-	background-color: var(--background-modifier-active-hover);
-	border-color: var(--interactive-accent);
+	background-color: var(--bn-active-bg);
 }
 
 .betternotebook-width-dot {
 	background-color: var(--text-normal);
 	border-radius: 50%;
-	transition: width 0.15s ease, height 0.15s ease, background-color 0.15s ease, border 0.15s ease;
+	/* stays visible when the ink color matches the theme background */
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-normal) 35%, transparent);
 }
 
 .betternotebook-width-dot.is-eraser {
-	border: 1.5px solid var(--text-muted, #4b5563);
-	background-color: rgba(55, 65, 81, 0.25);
+	background-color: transparent;
+	border: 1.5px solid var(--text-muted);
 }
 
-/* Line Style Toolbar Group (Solid, Dashed, Dotted quick toggle) */
-.betternotebook-toolbar-group.line-styles {
-	gap: 2px;
-	height: 36px;
-	align-items: center;
-	display: inline-flex;
-}
-
-.betternotebook-toolbar-group.line-styles.is-hidden {
-	display: none !important;
-}
-
+/* ---- Line style buttons (used in popovers) ---- */
 .betternotebook-line-style-btn {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
 	height: 28px;
-	min-height: 28px;
 	padding: 0 7px;
-	border-radius: var(--radius-m);
+	border: 0;
+	border-radius: var(--bn-radius-sm);
 	background: transparent;
-	border: 1px solid transparent;
 	color: var(--text-muted);
 	cursor: pointer;
-	font-size: 13px;
-	font-weight: 600;
-	letter-spacing: -0.5px;
-	transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-	user-select: none;
 }
 
-.betternotebook-line-style-btn:hover {
-	background-color: var(--background-modifier-hover);
+.betternotebook-line-style-btn svg {
+	width: 38px;
+	height: 12px;
+	display: block;
+	pointer-events: none;
+}
+
+/* ---- Notebook selector ---- */
+.betternotebook-notebook-selector-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: var(--bn-btn);
+	max-width: 220px;
+	padding: 0 8px;
+	margin-inline-start: 2px;
+	border: 0;
+	border-radius: var(--bn-radius);
+	background: transparent;
 	color: var(--text-normal);
+	font-size: var(--font-ui-small, 13px);
+	font-weight: 600;
+	cursor: pointer;
+	flex-shrink: 1;
+	min-width: 0;
 }
 
-.betternotebook-line-style-btn.is-active {
-	background-color: var(--background-modifier-active-hover);
-	color: var(--interactive-accent);
-	border-color: var(--interactive-accent);
+.betternotebook-notebook-selector-btn:hover {
+	background: var(--bn-hover);
 }
 
-.betternotebook-line-style-btn.small-caret {
-	padding: 0 4px;
-	margin-left: -1px;
+.betternotebook-notebook-icon,
+.betternotebook-notebook-chevron {
+	display: flex;
+	color: var(--text-muted);
+	flex-shrink: 0;
 }
 
-.betternotebook-line-style-btn.small-caret svg {
+.betternotebook-notebook-icon svg {
+	width: 16px;
+	height: 16px;
+}
+
+.betternotebook-notebook-chevron svg {
 	width: 14px;
 	height: 14px;
 }
 
-/* Size Adjustment Popover (Card / GoodNotes style) */
-.betternotebook-size-popover {
-	position: fixed;
-	width: 240px;
-	background-color: var(--background-primary);
-	border: 1px solid var(--background-modifier-border);
-	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28), 0 2px 8px rgba(0, 0, 0, 0.12);
-	border-radius: 12px;
-	padding: 12px;
-	z-index: 1000;
+.betternotebook-notebook-title {
+	min-width: 0;
+	max-width: 160px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* ---- Page navigation, zoom, save state ---- */
+.betternotebook-page-counter-badge,
+.betternotebook-zoom-badge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	height: 26px;
+	padding: 0 8px;
+	border-radius: var(--bn-radius-sm);
+	color: var(--text-muted);
+	font-size: 12px;
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	cursor: pointer;
 	user-select: none;
-	animation: lassoPopIn 0.15s cubic-bezier(0.16, 1, 0.3, 1);
-	box-sizing: border-box;
+	transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.betternotebook-zoom-badge {
+	min-width: 48px;
+}
+
+.betternotebook-page-counter-badge:hover,
+.betternotebook-zoom-badge:hover {
+	background-color: var(--bn-hover);
+	color: var(--text-normal);
+}
+
+.betternotebook-save-status {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 0 6px;
+	color: var(--text-faint, var(--text-muted));
+	font-size: 12px;
+	white-space: nowrap;
+	user-select: none;
+}
+
+.betternotebook-save-status .betternotebook-save-icon {
+	display: flex;
+}
+
+.betternotebook-save-status .betternotebook-save-icon svg {
+	width: 14px;
+	height: 14px;
+}
+
+.betternotebook-save-status.is-saving {
+	color: var(--text-muted);
+}
+
+/* ---- Size popover (stroke / eraser width) ---- */
+.betternotebook-size-popover {
+	width: 240px;
 }
 
 .betternotebook-size-preview-row {
@@ -485,9 +576,9 @@ button.betternotebook-add-color-btn svg {
 	align-items: center;
 	justify-content: space-between;
 	padding: 8px 12px;
-	background-color: var(--background-secondary);
-	border-radius: 8px;
 	margin-bottom: 12px;
+	border-radius: var(--bn-radius);
+	background-color: var(--background-secondary);
 }
 
 .betternotebook-size-preview-circle-wrap {
@@ -499,22 +590,20 @@ button.betternotebook-add-color-btn svg {
 }
 
 .betternotebook-size-preview-circle {
-	border-radius: 50%;
-	background-color: var(--text-normal);
-	transition: width 0.05s ease, height 0.05s ease;
 	max-width: 36px;
 	max-height: 36px;
+	border-radius: 50%;
+	background-color: var(--text-normal);
 }
 
 .betternotebook-size-preview-circle.is-eraser {
-	border: 1.5px solid var(--text-muted, #4b5563);
-	background-color: rgba(55, 65, 81, 0.25);
+	background-color: transparent;
+	border: 1.5px solid var(--text-muted);
 }
 
 .betternotebook-size-value-badge {
 	font-size: 13px;
 	font-weight: 600;
-	color: var(--text-normal);
 	font-variant-numeric: tabular-nums;
 }
 
@@ -528,50 +617,47 @@ button.betternotebook-add-color-btn svg {
 .betternotebook-size-slider-wrap input[type='range'] {
 	flex: 1;
 	accent-color: var(--interactive-accent);
-	cursor: pointer;
 }
 
 .betternotebook-size-presets {
 	display: flex;
-	gap: 5px;
+	gap: 4px;
 	margin-top: 6px;
 }
 
 .betternotebook-size-preset-btn {
 	flex: 1;
-	border: 1px solid var(--background-modifier-border);
+	height: 26px;
+	padding: 0;
+	border: 1px solid var(--bn-border);
+	border-radius: var(--bn-radius-sm);
 	background: transparent;
 	color: var(--text-muted);
 	font-size: 11px;
-	font-weight: 500;
-	padding: 4px 0;
-	border-radius: 6px;
+	font-variant-numeric: tabular-nums;
 	cursor: pointer;
-	text-align: center;
-	transition: all 0.15s ease;
 }
 
 .betternotebook-size-preset-btn:hover {
-	background-color: var(--background-modifier-hover);
+	background-color: var(--bn-hover);
 	color: var(--text-normal);
 }
 
 .betternotebook-size-preset-btn.is-active {
-	border-color: var(--interactive-accent);
-	background-color: var(--interactive-accent);
-	color: var(--text-on-accent, #ffffff);
+	border-color: transparent;
+	background-color: var(--bn-active-bg);
+	color: var(--bn-active-fg);
+	font-weight: 600;
 }
 
 /* ----------------------------------------------------
-   Workspace Layout (Sidebar + Multi-Page View)
+   Workspace (sidebar + pages)
 ---------------------------------------------------- */
 .betternotebook-workspace {
 	display: flex;
 	flex: 1;
 	min-width: 0;
 	min-height: 0;
-	width: 100%;
-	height: 100%;
 	overflow: hidden;
 	position: relative;
 }
@@ -581,30 +667,40 @@ button.betternotebook-add-color-btn svg {
 }
 
 /* ----------------------------------------------------
-   Sidebar (Topics & Page Groups)
+   Sidebar (topics & pages)
 ---------------------------------------------------- */
 .betternotebook-sidebar {
-	width: 270px;
-	min-width: 250px;
-	max-width: 320px;
+	flex: 0 0 260px;
+	width: 260px;
 	height: 100%;
 	display: flex;
 	flex-direction: column;
 	background-color: var(--background-secondary);
-	border-right: 1px solid var(--background-modifier-border);
+	border-inline-end: 1px solid var(--bn-border);
 	z-index: 15;
+}
+
+@container bn-root (max-width: 640px) {
+	.betternotebook-sidebar {
+		position: absolute;
+		inset-block: 0;
+		inset-inline-start: 0;
+		box-shadow: var(--bn-pop-shadow);
+	}
 }
 
 .betternotebook-sidebar-header {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	padding: 10px 14px;
-	border-bottom: 1px solid var(--background-modifier-border);
+	gap: 8px;
+	padding: 12px 10px 8px 14px;
+	padding-inline: 14px 10px;
 }
 
 .betternotebook-sidebar-title {
-	font-size: 13px;
+	min-width: 0;
+	font-size: var(--font-ui-small, 13px);
 	font-weight: 600;
 	color: var(--text-normal);
 	overflow: hidden;
@@ -613,30 +709,30 @@ button.betternotebook-add-color-btn svg {
 }
 
 .betternotebook-sidebar-icon-btn {
-	width: 26px;
-	height: 26px;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
+	width: 26px;
+	height: 26px;
 	padding: 0;
-	border-radius: var(--radius-s);
+	border: 0;
+	border-radius: var(--bn-radius-sm);
 	background: transparent;
-	border: none;
 	color: var(--text-muted);
 	cursor: pointer;
+	flex-shrink: 0;
 }
 
 .betternotebook-sidebar-icon-btn:hover {
-	background-color: var(--background-modifier-hover);
+	background-color: var(--bn-hover);
 	color: var(--text-normal);
 }
 
 .betternotebook-sidebar-filters {
-	padding: 10px 12px;
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
-	border-bottom: 1px solid var(--background-modifier-border);
+	padding: 0 10px 10px;
 }
 
 .betternotebook-search-container {
@@ -644,35 +740,38 @@ button.betternotebook-add-color-btn svg {
 	width: 100%;
 }
 
-.betternotebook-search-input {
-	width: 100%;
-	padding: 6px 10px;
-	font-size: 12px;
-	border-radius: var(--radius-s);
-	border: 1px solid var(--background-modifier-border);
-	background-color: var(--background-primary);
-	color: var(--text-normal);
+.betternotebook-view-root input.betternotebook-search-input {
 	box-sizing: border-box;
+	width: 100%;
+	height: 30px;
+	padding: 0 10px;
+	font-size: 12.5px;
+	border-radius: var(--bn-radius-sm);
+	border: 1px solid transparent;
+	background-color: var(--background-modifier-form-field);
+	color: var(--text-normal);
+	box-shadow: none;
 }
 
-.betternotebook-search-input:focus {
+.betternotebook-view-root input.betternotebook-search-input:focus {
 	border-color: var(--interactive-accent);
+	box-shadow: none;
 	outline: none;
 }
 
 .betternotebook-group-suggestions-dropdown {
 	position: absolute;
 	top: calc(100% + 4px);
-	left: 0;
-	right: 0;
-	background-color: var(--background-secondary);
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-m);
-	box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
-	z-index: 50;
+	inset-inline: 0;
+	display: none;
 	max-height: 220px;
 	overflow-y: auto;
-	display: none;
+	padding: 4px;
+	background-color: var(--background-primary);
+	border: 1px solid var(--bn-border);
+	border-radius: var(--bn-radius);
+	box-shadow: var(--bn-pop-shadow);
+	z-index: 50;
 }
 
 .betternotebook-group-suggestions-dropdown.is-open {
@@ -680,46 +779,49 @@ button.betternotebook-add-color-btn svg {
 }
 
 .betternotebook-suggestions-header {
-	padding: 6px 10px;
+	padding: 4px 8px 6px;
 	font-size: 11px;
 	font-weight: 600;
-	color: var(--text-muted);
-	border-bottom: 1px solid var(--background-modifier-border);
+	color: var(--text-faint, var(--text-muted));
 }
 
 .betternotebook-suggestion-item {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	padding: 6px 10px;
-	font-size: 12px;
+	gap: 8px;
+	padding: 5px 8px;
+	border-radius: var(--bn-radius-sm);
+	font-size: 12.5px;
 	color: var(--text-normal);
 	cursor: pointer;
-	transition: background-color 0.1s ease;
+}
+
+.betternotebook-suggestion-item > span:first-child {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .betternotebook-suggestion-item:hover {
-	background-color: var(--background-modifier-hover);
+	background-color: var(--bn-hover);
 }
 
 .betternotebook-suggestion-item.is-active {
-	background-color: var(--background-modifier-active-hover);
-	color: var(--interactive-accent);
-	font-weight: 600;
+	background-color: var(--bn-active-bg);
+	color: var(--bn-active-fg);
 }
 
 .betternotebook-suggestion-item.new-group-action {
-	border-top: 1px solid var(--background-modifier-border);
-	color: var(--interactive-accent);
-	font-weight: 500;
+	margin-top: 4px;
+	color: var(--text-muted);
 }
 
 .betternotebook-suggestion-count {
 	font-size: 11px;
-	color: var(--text-muted);
-	background-color: var(--background-primary);
-	padding: 1px 6px;
-	border-radius: 10px;
+	color: var(--text-faint, var(--text-muted));
+	font-variant-numeric: tabular-nums;
 }
 
 .betternotebook-active-filter-row {
@@ -732,43 +834,32 @@ button.betternotebook-add-color-btn svg {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
-	padding: 2px 8px;
-	font-size: 11px;
-	background-color: var(--interactive-accent);
-	color: var(--text-on-accent);
-	border-radius: 12px;
+	padding: 2px 4px 2px 8px;
+	padding-inline: 8px 4px;
+	font-size: 11.5px;
 	font-weight: 500;
+	background-color: var(--bn-active-bg);
+	color: var(--bn-active-fg);
+	border-radius: 999px;
 }
 
 .betternotebook-clear-filter-btn {
+	padding: 0 4px;
+	border-radius: 999px;
 	cursor: pointer;
-	font-weight: bold;
-	padding: 0 2px;
-	opacity: 0.85;
+	opacity: 0.7;
 }
 
 .betternotebook-clear-filter-btn:hover {
 	opacity: 1;
 }
 
-.betternotebook-badge.add-group {
-	border-style: dashed;
-	cursor: pointer;
-	color: var(--text-muted);
-	background: transparent;
-}
-
-.betternotebook-badge.add-group:hover {
-	color: var(--interactive-accent);
-	border-color: var(--interactive-accent);
-}
-
 .betternotebook-group-suggestions-chips {
-	margin-top: 8px;
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 6px;
+	margin-top: 8px;
 }
 
 .betternotebook-suggestions-label {
@@ -777,135 +868,169 @@ button.betternotebook-add-color-btn svg {
 }
 
 .betternotebook-chip {
-	font-size: 11px;
-	padding: 3px 8px;
-	border-radius: 12px;
-	background-color: var(--background-primary);
-	border: 1px solid var(--background-modifier-border);
+	padding: 3px 9px;
+	font-size: 11.5px;
+	border-radius: 999px;
+	border: 1px solid var(--bn-border);
+	background: transparent;
 	color: var(--text-muted);
 	cursor: pointer;
-	transition: all 0.15s ease;
 }
 
 .betternotebook-chip:hover {
-	border-color: var(--text-muted);
 	color: var(--text-normal);
+	background: var(--bn-hover);
 }
 
 .betternotebook-chip.is-active {
-	background-color: var(--interactive-accent);
-	border-color: var(--interactive-accent);
-	color: var(--text-on-accent);
+	border-color: transparent;
+	background-color: var(--bn-active-bg);
+	color: var(--bn-active-fg);
 }
 
 .betternotebook-sidebar-page-list {
 	flex: 1;
-	overflow-y: auto;
-	padding: 8px;
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
+	gap: 1px;
+	overflow-y: auto;
+	padding: 2px 6px 12px;
 }
 
 .betternotebook-empty-state {
-	padding: 20px 10px;
+	padding: 24px 12px;
 	text-align: center;
 	font-size: 12px;
-	color: var(--text-muted);
+	color: var(--text-faint, var(--text-muted));
 }
 
 .betternotebook-page-card {
 	display: flex;
-	justify-content: space-between;
 	align-items: center;
-	padding: 8px 10px;
-	background-color: var(--background-primary);
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-m);
+	justify-content: space-between;
+	gap: 8px;
+	padding: 7px 8px;
+	border-radius: var(--bn-radius-sm);
 	cursor: pointer;
-	transition: border-color 0.15s ease, box-shadow 0.15s ease;
+	transition: background-color 0.1s ease;
 }
 
 .betternotebook-page-card:hover {
-	border-color: var(--interactive-accent);
-	box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
+	background-color: var(--bn-hover);
 }
 
 .betternotebook-page-card.is-active {
-	border-color: var(--interactive-accent);
-	background-color: var(--background-modifier-active-hover);
-	box-shadow: inset 3px 0 0 var(--interactive-accent);
+	background-color: var(--nav-item-background-active, var(--bn-hover));
 }
 
 .betternotebook-page-card-info {
 	display: flex;
 	flex-direction: column;
-	gap: 4px;
-	overflow: hidden;
+	gap: 3px;
+	min-width: 0;
 }
 
 .betternotebook-page-card-title {
-	font-size: 12px;
-	font-weight: 500;
+	font-size: 13px;
 	color: var(--text-normal);
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
 
+.betternotebook-page-card.is-active .betternotebook-page-card-title {
+	font-weight: 600;
+}
+
 .betternotebook-page-card-badges {
 	display: flex;
-	gap: 4px;
 	align-items: center;
+	gap: 6px;
+	min-width: 0;
 }
 
 .betternotebook-badge {
-	font-size: 10px;
-	padding: 1px 6px;
-	border-radius: 4px;
-	font-weight: 500;
+	font-size: 10.5px;
+	line-height: 16px;
+	white-space: nowrap;
 }
 
 .betternotebook-badge.format {
-	background-color: var(--background-secondary);
-	color: var(--text-muted);
-	border: 1px solid var(--background-modifier-border);
+	color: var(--text-faint, var(--text-muted));
+	font-variant-numeric: tabular-nums;
 }
 
 .betternotebook-badge.group {
-	background-color: rgba(33, 85, 205, 0.12);
-	color: var(--interactive-accent);
+	padding: 0 6px;
+	border-radius: 999px;
+	background-color: var(--bn-active-bg);
+	color: var(--bn-active-fg);
+	cursor: pointer;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.betternotebook-badge.add-group {
+	padding: 0 6px;
+	border: 1px dashed var(--bn-border);
+	border-radius: 999px;
+	color: var(--text-faint, var(--text-muted));
 	cursor: pointer;
 }
 
+.betternotebook-badge.add-group:hover {
+	color: var(--text-normal);
+}
+
+/* Actions appear on hover/focus; always visible on touch devices */
 .betternotebook-page-card-actions {
 	display: flex;
-	gap: 3px;
 	align-items: center;
+	gap: 0;
+	flex-shrink: 0;
+	opacity: 0;
+	transition: opacity 0.1s ease;
+}
+
+.betternotebook-page-card:hover .betternotebook-page-card-actions,
+.betternotebook-page-card:focus-within .betternotebook-page-card-actions {
+	opacity: 1;
+}
+
+@media (hover: none) {
+	.betternotebook-page-card-actions {
+		opacity: 1;
+	}
 }
 
 .betternotebook-card-btn {
-	width: 24px;
-	height: 24px;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
+	width: 24px;
+	height: 24px;
 	padding: 0;
-	border: none;
+	border: 0;
+	border-radius: var(--bn-radius-sm);
 	background: transparent;
 	color: var(--text-muted);
-	border-radius: var(--radius-s);
 	cursor: pointer;
 }
 
+.betternotebook-card-btn svg {
+	width: 15px;
+	height: 15px;
+}
+
 .betternotebook-card-btn:hover {
-	background-color: var(--background-modifier-hover);
+	background-color: var(--bn-hover);
 	color: var(--text-normal);
 }
 
 .betternotebook-card-btn.delete:hover {
-	color: #ef4444;
+	color: var(--text-error);
 }
+
 
 /* ----------------------------------------------------
    Vertical Multi-Page Scroll View
@@ -922,6 +1047,8 @@ button.betternotebook-add-color-btn svg {
 	-webkit-overflow-scrolling: touch;
 	position: relative;
 	touch-action: pan-x pan-y pinch-zoom;
+	/* zoom & scroll math assumes LTR scroll offsets, also in RTL languages */
+	direction: ltr;
 }
 
 .theme-dark .betternotebook-scroll-container {
@@ -946,32 +1073,6 @@ button.betternotebook-add-color-btn svg {
 	transform-origin: 0 0;
 }
 
-/* Zoom Toolbar Controls */
-.betternotebook-toolbar-group.zoom-controls {
-	display: flex;
-	align-items: center;
-	gap: 2px;
-}
-
-.betternotebook-zoom-badge {
-	font-size: 11px;
-	font-weight: 600;
-	padding: 2px 7px;
-	min-width: 44px;
-	text-align: center;
-	border-radius: var(--radius-s);
-	background-color: var(--background-modifier-hover);
-	color: var(--text-muted);
-	cursor: pointer;
-	user-select: none;
-	transition: all 0.15s ease;
-	line-height: 20px;
-}
-
-.betternotebook-zoom-badge:hover {
-	background-color: var(--background-modifier-active-hover);
-	color: var(--text-normal);
-}
 
 .betternotebook-bottom-add-container {
 	display: flex;
@@ -1006,14 +1107,13 @@ button.betternotebook-add-color-btn svg {
 	border-color: var(--interactive-accent);
 	color: var(--interactive-accent);
 	background-color: var(--background-modifier-hover);
-	transform: translateY(-1px);
 }
 
 .betternotebook-page {
 	position: relative;
 	background-color: #ffffff;
-	box-shadow: 0 8px 30px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08);
-	border-radius: 3px;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 6px 20px rgba(0, 0, 0, 0.08);
+	border-radius: 2px;
 	flex-shrink: 0;
 }
 
@@ -1150,8 +1250,8 @@ button.betternotebook-add-color-btn svg {
 	background-color: var(--background-primary);
 	border: 1px solid var(--background-modifier-border);
 	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
-	border-radius: 20px;
-	padding: 3px 6px;
+	border-radius: 10px;
+	padding: 3px;
 	pointer-events: auto;
 	z-index: 25;
 	white-space: nowrap;
@@ -1548,37 +1648,6 @@ button.betternotebook-add-color-btn svg {
 	pointer-events: none;
 }
 
-/* ----------------------------------------------------
-   Page Counter & Navigation Badge
----------------------------------------------------- */
-.betternotebook-page-counter-badge {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	padding: 4px 10px;
-	font-size: 12px;
-	font-weight: 600;
-	color: var(--text-normal);
-	background-color: var(--background-modifier-form-field);
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-m);
-	cursor: pointer;
-	user-select: none;
-	white-space: nowrap;
-	transition: background-color 0.15s ease, border-color 0.15s ease;
-}
-
-.betternotebook-page-counter-badge:hover {
-	background-color: var(--background-modifier-hover);
-	border-color: var(--interactive-accent);
-}
-
-.betternotebook-action-btn.is-disabled,
-.betternotebook-action-btn:disabled {
-	opacity: 0.35;
-	cursor: not-allowed;
-	pointer-events: none;
-}
 
 /* ----------------------------------------------------
    Color Picker Modal Styling
@@ -1669,66 +1738,6 @@ input.betternotebook-hidden-input,
 	display: none;
 }
 
-/* ----------------------------------------------------
-   Notebook Selector & Autosave Status
----------------------------------------------------- */
-.betternotebook-notebook-selector-btn {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	height: 32px;
-	padding: 0 10px;
-	border-radius: var(--radius-m);
-	background: var(--background-primary);
-	border: 1px solid var(--background-modifier-border);
-	color: var(--text-normal);
-	font-size: 13px;
-	font-weight: 600;
-	cursor: pointer;
-	max-width: 200px;
-	flex-shrink: 0;
-	box-sizing: border-box;
-	transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.betternotebook-notebook-selector-btn:hover {
-	background: var(--background-modifier-hover);
-	border-color: var(--interactive-accent);
-}
-
-.betternotebook-notebook-title {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	max-width: 140px;
-}
-
-.betternotebook-save-status {
-	display: inline-flex;
-	align-items: center;
-	gap: 5px;
-	font-size: 11px;
-	font-weight: 500;
-	color: var(--text-muted);
-	padding: 2px 8px;
-	border-radius: var(--radius-s);
-	background: var(--background-primary);
-	border: 1px solid var(--background-modifier-border);
-	white-space: nowrap;
-	user-select: none;
-	transition: color 0.2s ease, border-color 0.2s ease;
-}
-
-.betternotebook-save-status.is-saving {
-	color: var(--text-accent);
-	border-color: var(--interactive-accent);
-}
-
-.betternotebook-save-status .betternotebook-save-icon svg {
-	width: 13px;
-	height: 13px;
-	display: block;
-}
 
 /* ----------------------------------------------------
    Lasso Tool & Selection
@@ -1832,8 +1841,8 @@ input.betternotebook-hidden-input,
 	background-color: var(--background-primary);
 	border: 1px solid var(--background-modifier-border);
 	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
-	border-radius: 20px;
-	padding: 3px 6px;
+	border-radius: 10px;
+	padding: 3px;
 	pointer-events: auto;
 	z-index: 25;
 	white-space: nowrap;
@@ -1905,73 +1914,49 @@ input.betternotebook-hidden-input,
 	box-shadow: 0 0 0 2px var(--interactive-accent);
 }
 
+
 /* ----------------------------------------------------
-   Lasso & Tool Popovers (GoodNotes Style)
+   Tool & lasso popovers
 ---------------------------------------------------- */
 .betternotebook-lasso-popover,
 .betternotebook-tool-popover {
 	position: fixed;
-	width: 290px;
+	width: 280px;
 	max-width: calc(100vw - 24px);
-	background-color: var(--background-primary);
-	border: 1px solid var(--background-modifier-border);
-	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28), 0 2px 8px rgba(0, 0, 0, 0.12);
-	border-radius: 12px;
 	padding: 12px;
+	background-color: var(--background-primary);
+	border: 1px solid var(--bn-border);
+	border-radius: 10px;
+	box-shadow: var(--bn-pop-shadow);
+	color: var(--text-normal);
+	font-size: 13px;
 	z-index: 1000;
 	user-select: none;
-	animation: lassoPopIn 0.15s cubic-bezier(0.16, 1, 0.3, 1);
 	box-sizing: border-box;
+	animation: bn-pop-in 0.12s ease-out;
 }
 
-.betternotebook-popover-hint {
-	font-size: 11px;
-	color: var(--text-muted);
-	margin-top: 6px;
-	line-height: 1.35;
-	padding: 0 2px;
+.betternotebook-tool-popover.betternotebook-size-popover {
+	width: 240px;
 }
 
-.betternotebook-tool-action-btn {
-	width: 100%;
-	padding: 7px 10px;
-	border: 1px solid var(--background-modifier-border);
-	border-radius: 8px;
-	background: transparent;
-	color: var(--text-normal);
-	font-weight: 500;
-	font-size: 12px;
-	cursor: pointer;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	gap: 6px;
-	transition: all 0.15s ease;
-}
-
-.betternotebook-tool-action-btn:hover {
-	background-color: var(--background-modifier-hover);
-}
-
-.betternotebook-tool-action-btn.is-danger {
-	color: var(--text-error, #e53935);
-	border-color: rgba(229, 57, 53, 0.35);
-	background: rgba(229, 57, 53, 0.06);
-}
-
-.betternotebook-tool-action-btn.is-danger:hover {
-	background: rgba(229, 57, 53, 0.15);
-	border-color: var(--text-error, #e53935);
-}
-
-@keyframes lassoPopIn {
+@keyframes bn-pop-in {
 	from {
 		opacity: 0;
-		transform: scale(0.96) translateY(-4px);
+		transform: translateY(-3px);
 	}
 	to {
 		opacity: 1;
-		transform: scale(1) translateY(0);
+		transform: none;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.betternotebook-lasso-popover,
+	.betternotebook-tool-popover,
+	.betternotebook-lasso-path,
+	.betternotebook-lasso-rect {
+		animation: none;
 	}
 }
 
@@ -1979,19 +1964,20 @@ input.betternotebook-hidden-input,
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	margin-bottom: 10px;
+	gap: 8px;
+	margin-bottom: 12px;
 }
 
 .betternotebook-lasso-popover-title-row {
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: 8px;
+	min-width: 0;
 }
 
 .betternotebook-lasso-popover-header-icon {
-	color: var(--interactive-accent);
 	display: flex;
-	align-items: center;
+	color: var(--text-muted);
 }
 
 .betternotebook-lasso-popover-header-icon svg {
@@ -2002,24 +1988,28 @@ input.betternotebook-hidden-input,
 .betternotebook-lasso-popover-title {
 	font-size: 13px;
 	font-weight: 600;
-	color: var(--text-normal);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .betternotebook-lasso-popover-close {
-	background: transparent;
-	border: none;
-	cursor: pointer;
-	padding: 3px;
-	border-radius: 6px;
-	color: var(--text-muted);
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	transition: background-color 0.15s ease, color 0.15s ease;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: 0;
+	border-radius: var(--bn-radius-sm);
+	background: transparent;
+	color: var(--text-muted);
+	cursor: pointer;
+	flex-shrink: 0;
 }
 
 .betternotebook-lasso-popover-close:hover {
-	background-color: var(--background-modifier-hover);
+	background-color: var(--bn-hover);
 	color: var(--text-normal);
 }
 
@@ -2028,44 +2018,48 @@ input.betternotebook-hidden-input,
 	height: 14px;
 }
 
-/* Mode Switcher Segmented Control */
+/* Segmented control */
 .betternotebook-lasso-segmented {
 	display: flex;
+	gap: 2px;
 	width: 100%;
+	padding: 2px;
+	margin-bottom: 4px;
+	border-radius: var(--bn-radius);
+	background-color: var(--background-modifier-form-field, var(--background-secondary));
 	box-sizing: border-box;
-	background-color: var(--background-secondary);
-	border-radius: 8px;
-	padding: 3px;
-	gap: 3px;
-	margin-bottom: 6px;
-	overflow: hidden;
 }
 
 .betternotebook-lasso-seg-btn {
 	flex: 1 1 0;
 	min-width: 0;
-	box-sizing: border-box;
-	border: none;
-	background: transparent;
-	color: var(--text-muted);
-	font-size: 11.5px;
-	font-weight: 500;
-	padding: 6px 4px;
-	border-radius: 6px;
-	cursor: pointer;
+	height: 28px;
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	gap: 4px;
+	gap: 5px;
+	padding: 0 6px;
+	border: 0;
+	border-radius: var(--bn-radius-sm);
+	background: transparent;
+	color: var(--text-muted);
+	font-size: 12px;
+	font-weight: 500;
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
-	transition: all 0.15s ease;
+	cursor: pointer;
+	transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.betternotebook-lasso-seg-btn span:not(.seg-icon) {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .betternotebook-lasso-seg-btn .seg-icon {
 	display: flex;
-	align-items: center;
 }
 
 .betternotebook-lasso-seg-btn .seg-icon svg {
@@ -2079,124 +2073,111 @@ input.betternotebook-hidden-input,
 
 .betternotebook-lasso-seg-btn.is-active {
 	background-color: var(--background-primary);
-	color: var(--interactive-accent);
-	box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
-	font-weight: 600;
+	color: var(--text-normal);
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
 }
 
 .betternotebook-lasso-seg-btn.betternotebook-line-style-btn {
-	padding: 7px 4px;
-	height: 32px;
-}
-
-.betternotebook-line-style-btn svg {
-	width: 38px;
-	height: 12px;
-	display: block;
-	pointer-events: none;
+	height: 30px;
 }
 
 .betternotebook-lasso-popover-divider {
 	height: 1px;
-	background-color: var(--background-modifier-border);
-	margin: 9px 0;
+	margin: 12px 0;
+	background-color: var(--bn-border);
 }
 
-/* Filter Header */
 .betternotebook-lasso-filter-header {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
 	margin-bottom: 6px;
-	padding: 0 2px;
 }
 
 .betternotebook-lasso-section-label {
-	font-size: 10px;
-	font-weight: 600;
-	text-transform: uppercase;
-	letter-spacing: 0.5px;
+	display: block;
+	margin-bottom: 6px;
+	font-size: 12px;
+	font-weight: 500;
 	color: var(--text-muted);
+}
+
+.betternotebook-lasso-filter-header .betternotebook-lasso-section-label {
+	margin-bottom: 0;
 }
 
 .betternotebook-lasso-all-btn {
-	border: 1px solid var(--background-modifier-border);
+	height: 22px;
+	padding: 0 8px;
+	border: 0;
+	border-radius: 999px;
 	background: transparent;
-	font-size: 10px;
-	font-weight: 500;
-	padding: 1px 6px;
-	border-radius: 10px;
 	color: var(--text-muted);
+	font-size: 11.5px;
 	cursor: pointer;
-	transition: all 0.12s ease;
 }
 
 .betternotebook-lasso-all-btn:hover {
+	background: var(--bn-hover);
 	color: var(--text-normal);
-	border-color: var(--interactive-accent);
 }
 
 .betternotebook-lasso-all-btn.is-active {
-	background-color: rgba(var(--interactive-accent-rgb, 60, 130, 246), 0.15);
-	color: var(--interactive-accent);
-	border-color: var(--interactive-accent);
-	font-weight: 600;
+	background-color: var(--bn-active-bg);
+	color: var(--bn-active-fg);
 }
 
-/* Filter Rows */
 .betternotebook-lasso-filter-list {
 	display: flex;
 	flex-direction: column;
-	gap: 2px;
+	gap: 1px;
 }
 
 .betternotebook-lasso-filter-row {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	padding: 6px 8px;
-	border-radius: 8px;
+	gap: 8px;
+	padding: 6px 6px;
+	border-radius: var(--bn-radius-sm);
 	cursor: pointer;
-	transition: background-color 0.12s ease;
 }
 
 .betternotebook-lasso-filter-row:hover {
-	background-color: var(--background-modifier-hover);
+	background-color: var(--bn-hover);
 }
 
 .betternotebook-lasso-filter-row-left {
 	display: flex;
 	align-items: center;
 	gap: 8px;
+	min-width: 0;
 }
 
 .betternotebook-lasso-filter-icon {
-	color: var(--text-muted);
 	display: flex;
-	align-items: center;
+	color: var(--text-muted);
 }
 
 .betternotebook-lasso-filter-icon svg {
-	width: 14px;
-	height: 14px;
+	width: 15px;
+	height: 15px;
 }
 
 .betternotebook-lasso-filter-label {
-	font-size: 12px;
-	font-weight: 500;
-	color: var(--text-normal);
+	font-size: 13px;
 }
 
-/* iOS Style Switch */
+/* Switch */
 .betternotebook-switch {
-	width: 34px;
-	height: 19px;
-	background-color: var(--background-modifier-border);
-	border-radius: 12px;
 	position: relative;
-	transition: background-color 0.2s ease;
+	width: 32px;
+	height: 18px;
 	flex-shrink: 0;
+	border-radius: 999px;
+	background-color: var(--background-modifier-border-hover, var(--bn-border));
 	cursor: pointer;
+	transition: background-color 0.15s ease;
 }
 
 .betternotebook-switch.is-checked {
@@ -2204,209 +2185,91 @@ input.betternotebook-hidden-input,
 }
 
 .betternotebook-switch-thumb {
-	width: 15px;
-	height: 15px;
-	background-color: #ffffff;
-	border-radius: 50%;
 	position: absolute;
 	top: 2px;
-	left: 2px;
-	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-	transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+	inset-inline-start: 2px;
+	width: 14px;
+	height: 14px;
+	border-radius: 50%;
+	background-color: #ffffff;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+	transition: transform 0.15s ease;
 }
 
 .betternotebook-switch.is-checked .betternotebook-switch-thumb {
-	transform: translateX(15px);
+	transform: translateX(14px);
 }
 
-/* Footer & Paste */
-.betternotebook-lasso-popover-footer {
-	margin-top: 2px;
+[dir='rtl'] .betternotebook-switch.is-checked .betternotebook-switch-thumb {
+	transform: translateX(-14px);
 }
 
+.betternotebook-popover-hint {
+	margin-top: 10px;
+	font-size: 12px;
+	line-height: 1.4;
+	color: var(--text-faint, var(--text-muted));
+}
+
+.betternotebook-tool-action-btn,
 .betternotebook-lasso-paste-pop-btn {
 	width: 100%;
-	padding: 7px 10px;
-	border: 1px solid var(--interactive-accent);
-	border-radius: 8px;
-	background: rgba(var(--interactive-accent-rgb, 60, 130, 246), 0.1);
-	color: var(--interactive-accent);
-	font-weight: 500;
-	font-size: 12px;
-	cursor: pointer;
+	height: 30px;
 	display: flex;
 	align-items: center;
 	justify-content: center;
 	gap: 6px;
-	transition: all 0.15s ease;
+	padding: 0 10px;
+	border: 1px solid var(--bn-border);
+	border-radius: var(--bn-radius-sm);
+	background: transparent;
+	color: var(--text-normal);
+	font-size: 12.5px;
+	font-weight: 500;
+	cursor: pointer;
 }
 
+.betternotebook-tool-action-btn:hover,
 .betternotebook-lasso-paste-pop-btn:hover {
-	background: var(--interactive-accent);
-	color: var(--text-on-accent, #ffffff);
+	background-color: var(--bn-hover);
 }
 
-.betternotebook-lasso-paste-pop-btn .paste-icon {
+.betternotebook-tool-action-btn.is-danger {
+	color: var(--text-error);
+}
+
+.betternotebook-tool-action-btn.is-danger:hover {
+	background-color: color-mix(in srgb, var(--text-error) 12%, transparent);
+	border-color: transparent;
+}
+
+.betternotebook-lasso-popover-footer {
+	margin-top: 4px;
+}
+
+.betternotebook-lasso-paste-pop-btn .paste-icon,
+.betternotebook-tool-action-btn .btn-icon {
 	display: flex;
-	align-items: center;
 }
 
-.betternotebook-lasso-paste-pop-btn .paste-icon svg {
+.betternotebook-lasso-paste-pop-btn .paste-icon svg,
+.betternotebook-tool-action-btn .btn-icon svg {
 	width: 14px;
 	height: 14px;
 }
 
-/* ====================================================
-   Text Overflow & Reading-Direction Marquee Animation
-   ==================================================== */
-
-@keyframes betternotebook-marquee-ltr {
-	0%, 25% {
-		transform: translateX(0);
-	}
-	75%, 100% {
-		transform: translateX(min(0px, calc(-100% + 75px)));
-	}
+/* ----------------------------------------------------
+   Right-to-left languages
+   Flex and grid already mirror through dir="rtl"; only icons that point in a
+   reading direction need flipping. Pages themselves are drawings, not text,
+   so the canvas area always keeps a left-to-right coordinate system.
+---------------------------------------------------- */
+[dir='rtl'] .is-directional svg {
+	transform: scaleX(-1);
 }
 
-@keyframes betternotebook-marquee-rtl {
-	0%, 25% {
-		transform: translateX(0);
-	}
-	75%, 100% {
-		transform: translateX(max(0px, calc(100% - 75px)));
-	}
-}
-
-/* Notebook selector title */
-.betternotebook-notebook-selector-btn {
-	max-width: 220px;
-}
-
-.betternotebook-notebook-title {
-	max-width: 150px;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	display: inline-block;
-	vertical-align: middle;
-}
-
-.betternotebook-notebook-selector-btn:hover .betternotebook-notebook-title {
-	text-overflow: clip;
-	animation: betternotebook-marquee-ltr 4s ease-in-out infinite alternate;
-}
-
-.betternotebook-view-root[dir="rtl"] .betternotebook-notebook-selector-btn:hover .betternotebook-notebook-title {
-	animation: betternotebook-marquee-rtl 4s ease-in-out infinite alternate;
-}
-
-/* Page Card Title */
-.betternotebook-page-card-title {
-	max-width: 170px;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.betternotebook-page-card:hover .betternotebook-page-card-title span {
-	display: inline-block;
-	text-overflow: clip;
-	animation: betternotebook-marquee-ltr 4s ease-in-out infinite alternate;
-}
-
-.betternotebook-view-root[dir="rtl"] .betternotebook-page-card:hover .betternotebook-page-card-title span {
-	animation: betternotebook-marquee-rtl 4s ease-in-out infinite alternate;
-}
-
-/* Segmented Buttons and Dropdown Items */
-.betternotebook-lasso-seg-btn {
-	min-width: 0;
-	max-width: 100%;
-}
-
-.betternotebook-lasso-seg-btn span:not(.seg-icon) {
-	display: inline-block;
-	max-width: 100%;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	vertical-align: middle;
-}
-
-.betternotebook-lasso-seg-btn:hover span:not(.seg-icon) {
-	text-overflow: clip;
-	animation: betternotebook-marquee-ltr 3.5s ease-in-out infinite alternate;
-}
-
-.betternotebook-view-root[dir="rtl"] .betternotebook-lasso-seg-btn:hover span:not(.seg-icon) {
-	animation: betternotebook-marquee-rtl 3.5s ease-in-out infinite alternate;
-}
-
-/* Group suggestions dropdown items */
-.betternotebook-suggestion-item span:first-child {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	max-width: 190px;
-	display: inline-block;
-}
-
-.betternotebook-suggestion-item:hover span:first-child {
-	text-overflow: clip;
-	animation: betternotebook-marquee-ltr 4s ease-in-out infinite alternate;
-}
-
-.betternotebook-view-root[dir="rtl"] .betternotebook-suggestion-item:hover span:first-child {
-	animation: betternotebook-marquee-rtl 4s ease-in-out infinite alternate;
-}
-
-/* Toolbar buttons with text */
-.betternotebook-action-btn.with-text {
-	max-width: 110px;
-}
-
-.betternotebook-action-btn.with-text span {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	display: inline-block;
-}
-
-.betternotebook-action-btn.with-text:hover span {
-	text-overflow: clip;
-	animation: betternotebook-marquee-ltr 3.5s ease-in-out infinite alternate;
-}
-
-.betternotebook-view-root[dir="rtl"] .betternotebook-action-btn.with-text:hover span {
-	animation: betternotebook-marquee-rtl 3.5s ease-in-out infinite alternate;
-}
-
-/* RTL layout polish */
-.betternotebook-view-root[dir="rtl"] .betternotebook-toolbar {
-	flex-direction: row-reverse;
-}
-
-.betternotebook-view-root[dir="rtl"] .betternotebook-workspace {
-	flex-direction: row-reverse;
-}
-
-.betternotebook-view-root[dir="rtl"] .betternotebook-sidebar {
-	border-right: none;
-	border-left: 1px solid var(--background-modifier-border);
-}
-
-.betternotebook-view-root[dir="rtl"] .betternotebook-page-header {
+.betternotebook-view-root[dir='rtl'] .betternotebook-page-header {
 	left: auto;
-	right: 18px;
+	right: 4px;
+	direction: rtl;
 }
-
-.betternotebook-view-root[dir="rtl"] .betternotebook-action-btn.small-caret {
-	margin-left: 0;
-	margin-right: -4px;
-}
-
-
-
-
-

@@ -286,4 +286,5 @@ export interface TranslationDict {
 	crop_invalid: string;
 	crop_no_context: string;
 	crop_restored: string;
+	popover_highlighter_hint: string;
 }
