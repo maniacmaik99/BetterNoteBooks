@@ -105,15 +105,22 @@ export class RadialMenu {
 		this.menuEl.style.width = `${size}px`;
 		this.menuEl.style.height = `${size}px`;
 
-		this.buildSegments();
-		this.render(size);
-
+		// Listeners first: the full-window backdrop must always be closable
 		win.addEventListener('pointermove', this.onPointerMove, true);
 		win.addEventListener('pointerup', this.onPointerUp, true);
 		win.addEventListener('pointercancel', this.onPointerCancel, true);
 		win.addEventListener('keydown', this.onKeyDown, true);
 		this.backdropEl.addEventListener('pointerdown', this.onPointerDown);
 		this.backdropEl.addEventListener('contextmenu', (e) => e.preventDefault());
+
+		try {
+			this.buildSegments();
+			this.render(size);
+		} catch (err) {
+			// Never leave an invisible overlay that swallows all input
+			console.error('BetterNoteBooks: radial menu failed to open', err);
+			this.close();
+		}
 	}
 
 	public close(): void {
@@ -190,7 +197,8 @@ export class RadialMenu {
 		for (const seg of this.segments) {
 			const [rIn, rOut] = seg.ring === 0 ? [R_INNER_IN, R_INNER_OUT] : [R_OUTER_IN, R_OUTER_OUT];
 			const path = svg.createSvg('path', {
-				cls: `betternotebook-radial-seg ${seg.ring === 0 ? 'is-tool' : 'is-color'}`,
+				// createSvg adds classes one by one: pass a list, never a space-separated string
+				cls: ['betternotebook-radial-seg', seg.ring === 0 ? 'is-tool' : 'is-color'],
 				attr: { d: sectorPath(seg.a0, seg.a1, rIn, rOut) },
 			});
 			if (seg.color) path.style.fill = seg.color;
