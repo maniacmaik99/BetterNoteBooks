@@ -1363,7 +1363,7 @@ export class PageCanvas {
 		if (hitImage) {
 			e.preventDefault();
 			e.stopPropagation();
-			this.buildImageMenu(hitImage).showAtMouseEvent(e);
+			this.buildImageMenu(hitImage.id).showAtMouseEvent(e);
 			return;
 		}
 
@@ -1952,7 +1952,18 @@ export class PageCanvas {
 		this.requestRedraw(imageRect(img));
 	}
 
-	private deleteImage(img: PageImage): void {
+	/**
+	 * Looks up the image currently on the page. Copy-on-write edits (drag, crop,
+	 * undo) replace image objects, so UI callbacks must never keep the object they
+	 * were created with: they hold the id and resolve it when they run.
+	 */
+	private currentImage(id: string): PageImage | null {
+		return this.page.images.find((i) => i.id === id) ?? null;
+	}
+
+	private deleteImage(id: string): void {
+		const img = this.currentImage(id);
+		if (!img) return;
 		this.beginEdit();
 		this.page.images = this.page.images.filter((i) => i !== img && i.id !== img.id);
 		this.endEdit();
@@ -1961,32 +1972,36 @@ export class PageCanvas {
 		this.requestRedraw(imageRect(img));
 	}
 
-	private setImageLocked(img: PageImage, locked: boolean): void {
+	private setImageLocked(id: string, locked: boolean): void {
+		const img = this.currentImage(id);
+		if (!img) return;
 		this.editImage(img, (i) => {
 			i.isLocked = locked;
 		});
 		new Notice(locked ? t('img_locked_notice') : t('img_unlocked_notice'));
 	}
 
-	private buildImageMenu(img: PageImage): Menu {
+	private buildImageMenu(id: string): Menu {
 		const menu = new Menu();
+		const img = this.currentImage(id);
+		if (!img) return menu;
 		menu.addItem((item) =>
 			item
 				.setTitle(img.isLocked ? t('canvas_unlock_position') : t('canvas_lock_position'))
 				.setIcon(img.isLocked ? 'unlock' : 'lock')
-				.onClick(() => this.setImageLocked(img, !img.isLocked)),
+				.onClick(() => this.setImageLocked(id, !img.isLocked)),
 		);
 		menu.addItem((item) =>
 			item
 				.setTitle(t('img_crop'))
 				.setIcon('crop')
-				.onClick(() => this.openCropModal(img)),
+				.onClick(() => this.openCropModal(id)),
 		);
 		menu.addItem((item) =>
 			item
 				.setTitle(t('img_delete'))
 				.setIcon('trash-2')
-				.onClick(() => this.deleteImage(img)),
+				.onClick(() => this.deleteImage(id)),
 		);
 		return menu;
 	}
@@ -2038,7 +2053,7 @@ export class PageCanvas {
 				lockBadge.addEventListener('pointerdown', (e) => e.stopPropagation());
 				lockBadge.addEventListener('click', (e) => {
 					e.stopPropagation();
-					this.setImageLocked(img, false);
+					this.setImageLocked(img.id, false);
 				});
 				lockBadge.addEventListener('pointerleave', (e: PointerEvent) => {
 					const pt = this.getCanvasPoint(e);
@@ -2049,19 +2064,19 @@ export class PageCanvas {
 
 			wrapper.addClass('is-unlocked');
 			this.addOverlayButton(wrapper, 'betternotebook-image-delete-btn', t('img_delete'), null, () =>
-				this.deleteImage(img),
+				this.deleteImage(img.id),
 			);
 			this.addOverlayButton(wrapper, 'betternotebook-image-lock-btn', t('canvas_lock_position'), 'unlock', () =>
-				this.setImageLocked(img, true),
+				this.setImageLocked(img.id, true),
 			);
 			this.addOverlayButton(wrapper, 'betternotebook-image-crop-btn', t('img_crop'), 'crop', () =>
-				this.openCropModal(img),
+				this.openCropModal(img.id),
 			);
 
 			wrapper.addEventListener('contextmenu', (e) => {
 				e.preventDefault();
 				e.stopPropagation();
-				this.buildImageMenu(img).showAtMouseEvent(e);
+				this.buildImageMenu(img.id).showAtMouseEvent(e);
 			});
 
 			const resizeHandle = wrapper.createDiv({
@@ -2072,12 +2087,15 @@ export class PageCanvas {
 		}
 	}
 
-	private openCropModal(img: PageImage): void {
+	private openCropModal(id: string): void {
 		const app = this.getApp();
-		if (!app) return;
+		const img = this.currentImage(id);
+		if (!app || !img) return;
 		new ImageCropModal(app, img, (result) => {
-			this.imageElements.delete(img.id);
-			this.editImage(img, (i) => {
+			const live = this.currentImage(id);
+			if (!live) return;
+			this.imageElements.delete(id);
+			this.editImage(live, (i) => {
 				if (!i.originalSrc) i.originalSrc = i.src;
 				i.src = result.croppedDataUrl;
 				i.width = result.newWidth;
@@ -2089,6 +2107,9 @@ export class PageCanvas {
 	private attachImageInteractions(wrapper: HTMLElement, img: PageImage, resizeHandle: HTMLElement): void {
 		let mode: 'none' | 'drag' | 'resize' = 'none';
 		let target = img;
+		// The edit (and the copy for undo) only starts once the image really moves,
+		// so a plain click does not create an empty undo step
+		let editing = false;
 		let startX = 0;
 		let startY = 0;
 		let initialLeft = 0;
@@ -2113,8 +2134,10 @@ export class PageCanvas {
 			}
 
 			e.stopPropagation();
-			this.beginEdit();
-			target = this.detachImage(target);
+			const live = this.currentImage(img.id);
+			if (!live) return;
+			target = live;
+			editing = false;
 			mode = isResize ? 'resize' : 'drag';
 			startX = e.clientX;
 			startY = e.clientY;
@@ -2133,6 +2156,12 @@ export class PageCanvas {
 
 		const onMove = (e: PointerEvent) => {
 			if (mode === 'none') return;
+			if (!editing) {
+				if (Math.hypot(e.clientX - startX, e.clientY - startY) < 2) return;
+				this.beginEdit();
+				target = this.detachImage(target);
+				editing = true;
+			}
 			const before = imageRect(target);
 			const dx = (e.clientX - startX) / screenScale;
 			if (mode === 'drag') {
@@ -2164,7 +2193,10 @@ export class PageCanvas {
 			}
 			if (mode === 'none') return;
 			mode = 'none';
-			this.endEdit();
+			if (editing) {
+				editing = false;
+				this.endEdit();
+			}
 		};
 		wrapper.addEventListener('pointerup', onEnd);
 		wrapper.addEventListener('pointercancel', onEnd);
