@@ -1,4 +1,5 @@
 import { App, Modal, Setting } from 'obsidian';
+import { t } from '../i18n';
 
 export class PromptModal extends Modal {
 	private titleText: string;
@@ -49,12 +50,12 @@ export class PromptModal extends Modal {
 		});
 
 		const footer = contentEl.createDiv({ cls: 'betternotebook-modal-footer' });
-		const cancelBtn = footer.createEl('button', { text: 'Abbrechen' });
+		const cancelBtn = footer.createEl('button', { text: t('btn_cancel') });
 		cancelBtn.addEventListener('click', () => this.close());
 
 		const confirmBtn = footer.createEl('button', {
 			cls: 'mod-cta',
-			text: 'Übernehmen',
+			text: t('btn_apply'),
 		});
 		confirmBtn.addEventListener('click', () => {
 			const trimmed = val.trim();

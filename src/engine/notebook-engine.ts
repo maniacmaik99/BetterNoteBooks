@@ -24,13 +24,29 @@ export function getPageDisplayName(page: NotebookPage): string {
 	return page.title;
 }
 
+/**
+ * Snapshot of a page's content. Arrays are shallow copies: history relies on
+ * strokes/images never being mutated in place once they are part of a page
+ * (callers clone an item before editing it — copy-on-write).
+ */
+export interface PageSnapshot {
+	pageId: string;
+	strokes: Stroke[];
+	images: PageImage[];
+}
+
 export type NotebookAction =
-	| { type: 'add_stroke'; pageId: string; stroke: Stroke }
-	| { type: 'erase_stroke'; pageId: string; stroke: Stroke }
+	| { type: 'page_edit'; pageId: string; before: PageSnapshot; after: PageSnapshot }
 	| { type: 'add_page'; page: NotebookPage; index: number }
-	| { type: 'delete_page'; page: NotebookPage; index: number }
-	| { type: 'add_image'; pageId: string; image: PageImage }
-	| { type: 'delete_image'; pageId: string; image: PageImage };
+	| { type: 'delete_page'; page: NotebookPage; index: number };
+
+function sameItems<T>(a: T[], b: T[]): boolean {
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i++) {
+		if (a[i] !== b[i]) return false;
+	}
+	return true;
+}
 
 export class NotebookEngine {
 	private document: NotebookDocument;
@@ -199,40 +215,49 @@ export class NotebookEngine {
 		}
 	}
 
+	/**
+	 * Captures the current content of a page. Pass the result to
+	 * commitPageEdit() after changing the page to record one undo step.
+	 */
+	public snapshotPage(pageId: string): PageSnapshot | null {
+		const page = this.getPage(pageId);
+		if (!page) return null;
+		return { pageId, strokes: page.strokes.slice(), images: page.images.slice() };
+	}
+
+	/** Records the change since `before` as one undo step. Returns false if nothing changed. */
+	public commitPageEdit(before: PageSnapshot): boolean {
+		const after = this.snapshotPage(before.pageId);
+		if (!after) return false;
+		if (sameItems(before.strokes, after.strokes) && sameItems(before.images, after.images)) {
+			return false;
+		}
+		this.pushAction({ type: 'page_edit', pageId: before.pageId, before, after });
+		this.touch();
+		return true;
+	}
+
+	/** Convenience for a stroke that was already appended to the page. */
 	public recordStrokeAdded(pageId: string, stroke: Stroke): void {
-		this.pushAction({
-			type: 'add_stroke',
-			pageId,
-			stroke,
-		});
-		this.touch();
+		const snap = this.snapshotPage(pageId);
+		if (!snap) return;
+		snap.strokes = snap.strokes.filter((s) => s !== stroke);
+		this.commitPageEdit(snap);
 	}
 
-	public recordStrokeErased(pageId: string, stroke: Stroke): void {
-		this.pushAction({
-			type: 'erase_stroke',
-			pageId,
-			stroke,
-		});
-		this.touch();
-	}
-
+	/** Convenience for an image that was already appended to the page. */
 	public recordImageAdded(pageId: string, image: PageImage): void {
-		this.pushAction({
-			type: 'add_image',
-			pageId,
-			image,
-		});
-		this.touch();
+		const snap = this.snapshotPage(pageId);
+		if (!snap) return;
+		snap.images = snap.images.filter((i) => i !== image);
+		this.commitPageEdit(snap);
 	}
 
-	public recordImageDeleted(pageId: string, image: PageImage): void {
-		this.pushAction({
-			type: 'delete_image',
-			pageId,
-			image,
-		});
-		this.touch();
+	private applySnapshot(snap: PageSnapshot): void {
+		const page = this.getPage(snap.pageId);
+		if (!page) return;
+		page.strokes = snap.strokes.slice();
+		page.images = snap.images.slice();
 	}
 
 	// ----------------------------------------------------
@@ -260,18 +285,8 @@ export class NotebookEngine {
 		if (!action) return null;
 
 		switch (action.type) {
-			case 'add_stroke': {
-				const page = this.getPage(action.pageId);
-				if (page) {
-					page.strokes = page.strokes.filter((s) => s.id !== action.stroke.id);
-				}
-				break;
-			}
-			case 'erase_stroke': {
-				const page = this.getPage(action.pageId);
-				if (page) {
-					page.strokes.push(action.stroke);
-				}
+			case 'page_edit': {
+				this.applySnapshot(action.before);
 				break;
 			}
 			case 'add_page': {
@@ -284,20 +299,6 @@ export class NotebookEngine {
 			case 'delete_page': {
 				this.document.pages.splice(action.index, 0, action.page);
 				this.reindexPages();
-				break;
-			}
-			case 'add_image': {
-				const page = this.getPage(action.pageId);
-				if (page) {
-					page.images = page.images.filter((i) => i.id !== action.image.id);
-				}
-				break;
-			}
-			case 'delete_image': {
-				const page = this.getPage(action.pageId);
-				if (page) {
-					page.images.push(action.image);
-				}
 				break;
 			}
 		}
@@ -312,18 +313,8 @@ export class NotebookEngine {
 		if (!action) return null;
 
 		switch (action.type) {
-			case 'add_stroke': {
-				const page = this.getPage(action.pageId);
-				if (page) {
-					page.strokes.push(action.stroke);
-				}
-				break;
-			}
-			case 'erase_stroke': {
-				const page = this.getPage(action.pageId);
-				if (page) {
-					page.strokes = page.strokes.filter((s) => s.id !== action.stroke.id);
-				}
+			case 'page_edit': {
+				this.applySnapshot(action.after);
 				break;
 			}
 			case 'add_page': {
@@ -336,20 +327,6 @@ export class NotebookEngine {
 					(p) => p.id !== action.page.id,
 				);
 				this.reindexPages();
-				break;
-			}
-			case 'add_image': {
-				const page = this.getPage(action.pageId);
-				if (page) {
-					page.images.push(action.image);
-				}
-				break;
-			}
-			case 'delete_image': {
-				const page = this.getPage(action.pageId);
-				if (page) {
-					page.images = page.images.filter((i) => i.id !== action.image.id);
-				}
 				break;
 			}
 		}

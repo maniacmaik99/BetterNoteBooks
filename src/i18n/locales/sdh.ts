@@ -1,6 +1,7 @@
 import { TranslationDict } from '../types';
 
-export const sdh: TranslationDict = {
+// Missing keys fall back to English (see t()).
+export const sdh: Partial<TranslationDict> = {
 	ribbon_open_betternotebooks: 'واکردن BetterNoteBooks',
 	command_open_drawing_view: 'واکردن پەڕەی کێشان',
 	command_create_new_notebook: 'درووس کردن دەفتەرچەی تازە',

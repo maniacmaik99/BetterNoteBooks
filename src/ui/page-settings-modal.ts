@@ -120,7 +120,7 @@ export class PageSettingsModal extends Modal {
 		});
 		const saveBtn = footer.createEl('button', {
 			cls: 'mod-cta',
-			text: 'Übernehmen',
+			text: t('btn_apply'),
 		});
 
 		saveBtn.addEventListener('click', () => {

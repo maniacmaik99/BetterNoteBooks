@@ -9,9 +9,10 @@ import {
 	ShapeHandle,
 	EraserMode,
 	DashStyle,
+	BoundingBox,
+	RenderQuality,
 } from '../types';
 import {
-	getMidPoint,
 	computeBoundingBox,
 	computeShapeBoundingBox,
 	isPointNearStroke,
@@ -19,20 +20,68 @@ import {
 	getPageDimensions,
 } from '../utils/geometry';
 import { recognizeShape } from '../utils/shape-recognizer';
+import { eraseFromStroke } from '../utils/eraser';
 import { ShapeOptionsModal } from '../ui/shape-options-modal';
 import { ImageCropModal } from '../ui/image-crop-modal';
 import { LassoManager } from './lasso-manager';
-import { getPageDisplayName } from './notebook-engine';
+import { getPageDisplayName, PageSnapshot } from './notebook-engine';
+import {
+	drawStroke,
+	drawGeometricShape,
+	drawBackgroundPattern,
+	rectsIntersect,
+	unionRect,
+	smoothPoint,
+	strokeBoundsPadding,
+	invalidateStrokeCache,
+} from './stroke-renderer';
+import { cloneStroke, cloneImage } from '../utils/clone';
 import { t } from '../i18n';
 
+/** Live ink settings, read on every stroke so settings changes apply immediately. */
+export interface InkSettings {
+	pressureSensitivity: number;
+	smoothing: number;
+	shapeRecognition: boolean;
+	shapeHoldMs: number;
+	renderQuality: RenderQuality;
+}
+
 export interface PageCanvasEvents {
-	onStrokeAdded?: (pageId: string, stroke: Stroke) => void;
-	onStrokeErased?: (pageId: string, strokeId: string) => void;
-	onImageModified?: (pageId: string, image: PageImage) => void;
-	onImageDeleted?: (pageId: string, image: PageImage) => void;
+	/** Captures the page content before an edit (for undo). */
+	snapshotPage?: () => PageSnapshot | null;
+	/** Records the edit since the snapshot as one undo step. */
+	commitPageEdit?: (snapshot: PageSnapshot) => void;
+	/** Page content changed: schedule a save. */
 	onPageChanged?: (pageId: string) => void;
 	isGestureActive?: () => boolean;
 	getCustomColors?: () => string[];
+	getInkSettings?: () => InkSettings;
+}
+
+/**
+ * Maximum backing-store pixels per page canvas. Without a GPU every pixel is
+ * filled by the CPU, so the canvas resolution is capped instead of growing
+ * with zoom × devicePixelRatio (which reached ~14 MP per A4 page before).
+ */
+const PIXEL_BUDGET: Record<RenderQuality, number> = {
+	performance: 2_500_000,
+	balanced: 5_000_000,
+	quality: 10_000_000,
+};
+
+const DEFAULT_INK: InkSettings = {
+	pressureSensitivity: 1,
+	smoothing: 0.35,
+	shapeRecognition: true,
+	shapeHoldMs: 450,
+	renderQuality: 'balanced',
+};
+
+type Rect = BoundingBox;
+
+function imageRect(img: PageImage): Rect {
+	return { minX: img.x, minY: img.y, maxX: img.x + img.width, maxY: img.y + img.height };
 }
 
 export class PageCanvas {
@@ -49,22 +98,38 @@ export class PageCanvas {
 	private events: PageCanvasEvents;
 	private app?: App;
 
-	// HiDPI & size state
-	private currentDpr = 1;
+	// Size & backing store
 	public cssWidth = 794;
 	public cssHeight = 1123;
-	private isVisible = true;
-	private isDirty = false;
+	private scale = 1;
+	private isVisible = false;
+	private needsFullRedraw = true;
+
+	// Redraw scheduling (one redraw per animation frame, limited to the dirty region)
+	private pendingRect: Rect | null = null;
+	private pendingFull = false;
+	private redrawFrame: number | null = null;
+
+	// Live layer for the stroke/shape that is being drawn
+	private liveCanvas: HTMLCanvasElement | null = null;
+	private liveCtx: CanvasRenderingContext2D | null = null;
+	private liveDrawnRect: Rect | null = null;
+	private liveFrame: number | null = null;
+
+	// Undo edit session (nestable)
+	private editDepth = 0;
+	private editSnapshot: PageSnapshot | null = null;
 
 	// Active drawing state
 	private isDrawing = false;
+	private isErasing = false;
+	private lastErasePoint: { x: number; y: number } | null = null;
 	private activePointerId: number | null = null;
 	private currentStroke: Stroke | null = null;
-	private currentPoints: Point[] = [];
-	private lastMidPoint: { x: number; y: number } | null = null;
-	private currentLineWidth = 2.5;
+	private lastRawPoint: Point | null = null;
+	private pointerRect: DOMRect | null = null;
 
-	// Draw and Hold state for Geometric Shapes
+	// Draw-and-hold shape recognition
 	private holdTimer: number | null = null;
 	private lastMovePoint: { x: number; y: number } | null = null;
 	private snappedShape: GeometricShape | null = null;
@@ -74,149 +139,96 @@ export class PageCanvas {
 		cx: number;
 		cy: number;
 		d0: number;
-		initialHandles: {
-			id: string;
-			x: number;
-			y: number;
-			role: ShapeHandle['role'];
-		}[];
+		initialHandles: { id: string; x: number; y: number; role: ShapeHandle['role'] }[];
 	} | null = null;
 
-	// Hold to Paste in Lasso mode
+	// Hold to paste in lasso mode
 	private lassoHoldTimer: number | null = null;
 	private lassoHoldStartPoint: { x: number; y: number } | null = null;
-	private lassoHoldClientPoint: { x: number; y: number } | null = null;
 	private isLassoHoldTriggered = false;
 
-	// Draft canvas for non-destructive live rendering (highlighter translucency & live dashed/dotted strokes)
-	private draftCanvas: HTMLCanvasElement | null = null;
-	private draftCtx: CanvasRenderingContext2D | null = null;
-	private isDraftActive = false;
-
 	private currentStyle: StrokeStyle;
-	private pressureSensitivity = 2.0;
 	private eraserMode: EraserMode = 'precision';
 	private eraserRadius = 16;
 	private currentZoom = 1.0;
 	private zoomAdaptive = true;
 	private stylusOnlyMode = false;
-	private eraserCursorEl!: HTMLElement;
+	private eraserCursorEl: HTMLElement;
+	private imageElements = new Map<string, HTMLImageElement>();
 
 	constructor(
 		parentContainer: HTMLElement,
 		page: NotebookPage,
 		initialStyle: StrokeStyle,
-		pressureSensitivity: number,
 		events: PageCanvasEvents,
 		app?: App,
 	) {
 		this.page = page;
 		this.currentStyle = { ...initialStyle };
-		this.pressureSensitivity = pressureSensitivity;
 		this.eraserMode = initialStyle.eraserMode || 'precision';
 		this.eraserRadius = initialStyle.eraserRadius || 16;
 		this.events = events;
 		this.app = app;
 
-		// 1. Create page container element
 		this.pageEl = parentContainer.createDiv({
 			cls: 'betternotebook-page',
 			attr: { 'data-page-id': page.id },
 		});
 
-		// Page header badge
-		const pageHeader = this.pageEl.createDiv({
-			cls: 'betternotebook-page-header',
-		});
-		const pageLabel = pageHeader.createSpan({
-			cls: 'betternotebook-page-label',
-			text: `${getPageDisplayName(page)}${page.group ? ` • ${page.group}` : ''}`,
-		});
-		pageLabel.title = getPageDisplayName(page);
-		this.pageLabelEl = pageLabel;
+		const pageHeader = this.pageEl.createDiv({ cls: 'betternotebook-page-header' });
+		this.pageLabelEl = pageHeader.createSpan({ cls: 'betternotebook-page-label' });
+		this.updateHeader();
 
-		// Page dimensions
 		const dims = getPageDimensions(page.format, page.orientation);
 		this.cssWidth = dims.width;
 		this.cssHeight = dims.height;
 		this.pageEl.style.width = `${this.cssWidth}px`;
 		this.pageEl.style.height = `${this.cssHeight}px`;
 
-		// 2. Create base canvas
-		this.canvas = this.pageEl.createEl('canvas', {
-			cls: 'betternotebook-canvas',
-		});
-
-		let context = this.canvas.getContext('2d');
-		if (!context) {
-			try {
-				context = this.canvas.getContext('2d', { desynchronized: false });
-			} catch {
-				// ignore
-			}
-		}
-
+		this.canvas = this.pageEl.createEl('canvas', { cls: 'betternotebook-canvas' });
+		// The page is opaque white, so the canvas needs no alpha channel (cheaper to composite)
+		const context = this.canvas.getContext('2d', { alpha: false }) ?? this.canvas.getContext('2d');
 		if (!context) {
 			throw new Error('Canvas 2D context creation failed');
 		}
 		this.ctx = context;
+		this.applyCssSize(this.canvas);
+		// No pixels are allocated until the page scrolls into view
+		this.canvas.width = 0;
+		this.canvas.height = 0;
 
-		// 3. Image overlay layer
-		this.imageOverlayEl = this.pageEl.createDiv({
-			cls: 'betternotebook-image-overlay',
-		});
+		this.imageOverlayEl = this.pageEl.createDiv({ cls: 'betternotebook-image-overlay' });
+		this.shapeOverlayEl = this.pageEl.createDiv({ cls: 'betternotebook-shape-overlay' });
+		this.shapeLockOverlayEl = this.pageEl.createDiv({ cls: 'betternotebook-shape-lock-overlay' });
+		this.eraserCursorEl = this.pageEl.createDiv({ cls: 'betternotebook-eraser-cursor' });
 
-		// 4. Shape handles overlay
-		this.shapeOverlayEl = this.pageEl.createDiv({
-			cls: 'betternotebook-shape-overlay',
-		});
-
-		// 4b. Shape lock badge overlay
-		this.shapeLockOverlayEl = this.pageEl.createDiv({
-			cls: 'betternotebook-shape-lock-overlay',
-		});
-
-		// 5. Visual eraser cursor overlay
-		this.eraserCursorEl = this.pageEl.createDiv({
-			cls: 'betternotebook-eraser-cursor',
-		});
-
-		this.initDprAndSize();
 		this.attachEvents();
 		this.renderImages();
-		this.redrawAll();
 		this.renderShapeLockBadges();
 
 		this.lassoManager = new LassoManager(this.pageEl, this.page, {
-			redrawAll: () => this.redrawAll(),
+			requestRedraw: (rect) => this.requestRedraw(rect),
 			renderImages: () => this.renderImages(),
-			onPageChanged: () => this.events.onPageChanged?.(this.page.id),
+			beginEdit: () => this.beginEdit(),
+			endEdit: () => this.endEdit(),
 			getColors: () => this.events.getCustomColors?.() ?? [],
 			getCanvasPoint: (e) => this.getCanvasPoint(e),
 		});
 	}
 
-	public setVisibility(visible: boolean): void {
-		const wasVisible = this.isVisible;
-		this.isVisible = visible;
-		if (visible && (!wasVisible || this.isDirty)) {
-			this.isDirty = false;
-			this.redrawAll();
-		}
+	// ----------------------------------------------------
+	// Settings & state setters
+	// ----------------------------------------------------
+
+	private ink(): InkSettings {
+		return this.events.getInkSettings?.() ?? DEFAULT_INK;
 	}
 
 	public setStyle(style: Partial<StrokeStyle>): void {
-		this.currentStyle = {
-			...this.currentStyle,
-			...style,
-		};
-		if (style.eraserMode) {
-			this.eraserMode = style.eraserMode;
-		}
-		if (style.eraserRadius) {
-			this.eraserRadius = style.eraserRadius;
-		}
-		if (this.currentStyle.tool !== 'eraser' && this.eraserCursorEl) {
+		this.currentStyle = { ...this.currentStyle, ...style };
+		if (style.eraserMode) this.eraserMode = style.eraserMode;
+		if (style.eraserRadius) this.eraserRadius = style.eraserRadius;
+		if (this.currentStyle.tool !== 'eraser') {
 			this.eraserCursorEl.removeClass('is-active');
 		}
 		if (style.tool && style.tool !== 'lasso') {
@@ -224,17 +236,11 @@ export class PageCanvas {
 		}
 	}
 
-	public setPressureSensitivity(val: number): void {
-		this.pressureSensitivity = val;
-	}
-
 	public setZoom(zoom: number): void {
 		this.currentZoom = Math.max(0.1, zoom);
-		if (this.floatingBarEl) {
-			this.updateFloatingBarPosition();
-		}
+		if (this.floatingBarEl) this.updateFloatingBarPosition();
 		if (!this.events.isGestureActive?.()) {
-			this.updateDprForZoom();
+			this.updateResolution();
 		}
 	}
 
@@ -246,32 +252,10 @@ export class PageCanvas {
 		this.stylusOnlyMode = enabled;
 	}
 
-	public updateDprForZoom(): void {
-		const baseDpr = this.getDpr();
-		const targetDpr = Math.min(4.0, Math.max(1.0, baseDpr * this.currentZoom));
-		if (Math.abs(targetDpr - this.currentDpr) > 0.05) {
-			this.currentDpr = targetDpr;
-			const w = Math.round(this.cssWidth * targetDpr);
-			const h = Math.round(this.cssHeight * targetDpr);
-
-			this.canvas.width = w;
-			this.canvas.height = h;
-			this.canvas.style.width = `${this.cssWidth}px`;
-			this.canvas.style.height = `${this.cssHeight}px`;
-			this.ctx.setTransform(targetDpr, 0, 0, targetDpr, 0, 0);
-			this.ctx.imageSmoothingEnabled = true;
-			this.ctx.imageSmoothingQuality = 'high';
-
-			this.redrawAll();
-		}
-	}
-
-	private ensureDprForZoom(): void {
-		const baseDpr = this.getDpr();
-		const expectedDpr = Math.min(4.0, Math.max(1.0, baseDpr * this.currentZoom));
-		if (Math.abs(expectedDpr - this.currentDpr) > 0.05) {
-			this.updateDprForZoom();
-		}
+	public updateHeader(): void {
+		const name = getPageDisplayName(this.page);
+		this.pageLabelEl.textContent = `${name}${this.page.group ? ` • ${this.page.group}` : ''}`;
+		this.pageLabelEl.title = name;
 	}
 
 	public updateDimensions(): void {
@@ -280,321 +264,691 @@ export class PageCanvas {
 		this.cssHeight = dims.height;
 		this.pageEl.style.width = `${this.cssWidth}px`;
 		this.pageEl.style.height = `${this.cssHeight}px`;
-		this.initDprAndSize();
-		this.redrawAll();
+		this.applyCssSize(this.canvas);
+		if (this.liveCanvas) this.applyCssSize(this.liveCanvas);
+		this.needsFullRedraw = true;
+		this.updateResolution(true);
 	}
 
-	public updateHeader(): void {
-		if (this.pageLabelEl) {
-			this.pageLabelEl.textContent = `${getPageDisplayName(this.page)}${this.page.group ? ` • ${this.page.group}` : ''}`;
-			this.pageLabelEl.title = getPageDisplayName(this.page);
-		}
+	// ----------------------------------------------------
+	// Backing store: allocate only while visible, capped resolution
+	// ----------------------------------------------------
+
+	private applyCssSize(el: HTMLCanvasElement): void {
+		el.style.width = `${this.cssWidth}px`;
+		el.style.height = `${this.cssHeight}px`;
 	}
 
 	private getDpr(): number {
-		const doc = this.canvas?.ownerDocument;
-		const win =
-			doc?.defaultView ||
-			(typeof window !== 'undefined' ? window : null);
-		return win?.devicePixelRatio || 1;
+		return this.canvas.ownerDocument?.defaultView?.devicePixelRatio || 1;
 	}
 
-	private initDprAndSize(): void {
-		const dpr = this.getDpr();
-		this.currentDpr = dpr;
-
-		const w = Math.round(this.cssWidth * dpr);
-		const h = Math.round(this.cssHeight * dpr);
-
-		this.canvas.width = w;
-		this.canvas.height = h;
-		this.canvas.style.width = `${this.cssWidth}px`;
-		this.canvas.style.height = `${this.cssHeight}px`;
-		this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+	private targetScale(): number {
+		const desired = this.getDpr() * this.currentZoom;
+		const budget = PIXEL_BUDGET[this.ink().renderQuality] ?? PIXEL_BUDGET.balanced;
+		const maxByBudget = Math.sqrt(budget / (this.cssWidth * this.cssHeight));
+		const scale = Math.max(0.5, Math.min(desired, maxByBudget, 4));
+		// Round to 1/8 steps so tiny zoom changes do not trigger reallocations
+		return Math.round(scale * 8) / 8;
 	}
+
+	public setVisibility(visible: boolean): void {
+		if (visible === this.isVisible) return;
+		this.isVisible = visible;
+		if (visible) {
+			this.updateResolution(true);
+		} else {
+			this.cancelRedraw();
+			this.releaseBackingStore();
+		}
+	}
+
+	/** Frees the pixel memory of an off-screen page. */
+	private releaseBackingStore(): void {
+		this.canvas.width = 0;
+		this.canvas.height = 0;
+		if (this.liveCanvas && !this.isDrawing) {
+			this.liveCanvas.remove();
+			this.liveCanvas = null;
+			this.liveCtx = null;
+			this.liveDrawnRect = null;
+		}
+		this.needsFullRedraw = true;
+	}
+
+	/** Re-allocates the canvas if the target resolution changed; redraws if needed. */
+	public updateResolution(force = false): void {
+		if (!this.isVisible) return;
+		const scale = this.targetScale();
+		const w = Math.max(1, Math.round(this.cssWidth * scale));
+		const h = Math.max(1, Math.round(this.cssHeight * scale));
+		if (this.canvas.width !== w || this.canvas.height !== h) {
+			this.scale = scale;
+			this.canvas.width = w;
+			this.canvas.height = h;
+			if (this.liveCanvas) {
+				this.liveCanvas.width = w;
+				this.liveCanvas.height = h;
+				this.liveDrawnRect = null;
+			}
+			this.needsFullRedraw = true;
+		}
+		if (this.needsFullRedraw || force) {
+			this.redrawNow(null);
+		}
+	}
+
+	// ----------------------------------------------------
+	// Redraw scheduling
+	// ----------------------------------------------------
+
+	private win(): Window {
+		return this.canvas.ownerDocument?.defaultView ?? window;
+	}
+
+	/** Schedules a redraw of `rect` (CSS px) or of the whole page, once per frame. */
+	public requestRedraw(rect?: Rect | null): void {
+		if (!this.isVisible) {
+			this.needsFullRedraw = true;
+			return;
+		}
+		if (rect) {
+			this.pendingRect = unionRect(this.pendingRect, rect);
+		} else {
+			this.pendingFull = true;
+		}
+		if (this.redrawFrame === null) {
+			this.redrawFrame = this.win().requestAnimationFrame(() => {
+				this.redrawFrame = null;
+				const full = this.pendingFull;
+				const r = this.pendingRect;
+				this.pendingFull = false;
+				this.pendingRect = null;
+				this.redrawNow(full ? null : r);
+			});
+		}
+	}
+
+	private cancelRedraw(): void {
+		if (this.redrawFrame !== null) {
+			this.win().cancelAnimationFrame(this.redrawFrame);
+			this.redrawFrame = null;
+		}
+		this.pendingFull = false;
+		this.pendingRect = null;
+	}
+
+	/** Full redraw (kept for callers outside the canvas, e.g. undo). */
+	public redrawAll(): void {
+		this.requestRedraw(null);
+	}
+
+	/** Redraws images, lock badges and ink after the page content was replaced (undo/redo). */
+	public refresh(): void {
+		this.clearActiveShape();
+		this.lassoManager.clearSelection();
+		this.renderImages();
+		this.renderShapeLockBadges();
+		this.requestRedraw(null);
+	}
+
+	private strokeBounds(stroke: Stroke): Rect {
+		if (!stroke.bbox) {
+			stroke.bbox = stroke.shape
+				? computeShapeBoundingBox(stroke.shape, stroke.style.width)
+				: computeBoundingBox(stroke.points, strokeBoundsPadding(stroke.style));
+		}
+		return stroke.bbox;
+	}
+
+	/** Draws `region` (CSS px) or the whole page immediately. */
+	private redrawNow(region: Rect | null): void {
+		if (!this.isVisible || this.canvas.width === 0) {
+			this.needsFullRedraw = true;
+			return;
+		}
+		if (region === null) {
+			this.needsFullRedraw = false;
+			this.cancelRedraw();
+		}
+
+		const ctx = this.ctx;
+		const s = this.scale;
+		const pad = 2;
+		const r: Rect = region
+			? {
+					minX: Math.max(0, region.minX - pad),
+					minY: Math.max(0, region.minY - pad),
+					maxX: Math.min(this.cssWidth, region.maxX + pad),
+					maxY: Math.min(this.cssHeight, region.maxY + pad),
+				}
+			: { minX: 0, minY: 0, maxX: this.cssWidth, maxY: this.cssHeight };
+		if (r.maxX <= r.minX || r.maxY <= r.minY) return;
+
+		// Snap to whole device pixels
+		const dx = Math.floor(r.minX * s);
+		const dy = Math.floor(r.minY * s);
+		const dw = Math.min(this.canvas.width, Math.ceil(r.maxX * s)) - dx;
+		const dh = Math.min(this.canvas.height, Math.ceil(r.maxY * s)) - dy;
+		const area: Rect = { minX: dx / s, minY: dy / s, maxX: (dx + dw) / s, maxY: (dy + dh) / s };
+
+		ctx.save();
+		ctx.setTransform(1, 0, 0, 1, 0, 0);
+		if (region) {
+			ctx.beginPath();
+			ctx.rect(dx, dy, dw, dh);
+			ctx.clip();
+		}
+		ctx.globalAlpha = 1;
+		ctx.globalCompositeOperation = 'source-over';
+		ctx.fillStyle = '#ffffff';
+		ctx.fillRect(dx, dy, dw, dh);
+		ctx.setTransform(s, 0, 0, s, 0, 0);
+
+		drawBackgroundPattern(ctx, this.page.background, this.cssWidth, this.cssHeight, area);
+
+		for (const img of this.page.images) {
+			if (!rectsIntersect(imageRect(img), area)) continue;
+			const el = this.getImageElement(img);
+			if (el.complete && el.naturalWidth > 0) {
+				ctx.drawImage(el, img.x, img.y, img.width, img.height);
+			}
+		}
+
+		// Highlighters are layered underneath pen strokes (GoodNotes behaviour)
+		const strokes = this.page.strokes;
+		for (let i = 0; i < strokes.length; i++) {
+			const st = strokes[i]!;
+			if (st.style.tool === 'highlighter' && rectsIntersect(this.strokeBounds(st), area)) {
+				drawStroke(ctx, st);
+			}
+		}
+		for (let i = 0; i < strokes.length; i++) {
+			const st = strokes[i]!;
+			if (st.style.tool !== 'highlighter' && rectsIntersect(this.strokeBounds(st), area)) {
+				drawStroke(ctx, st);
+			}
+		}
+		ctx.restore();
+	}
+
+	private getImageElement(img: PageImage): HTMLImageElement {
+		let el = this.imageElements.get(img.id);
+		if (!el || el.dataset.src !== img.src) {
+			const created = new Image();
+			created.dataset.src = img.src;
+			created.onload = () => {
+				if (this.imageElements.get(img.id) === created) {
+					this.requestRedraw(imageRect(img));
+				}
+			};
+			created.src = img.src;
+			this.imageElements.set(img.id, created);
+			el = created;
+		}
+		return el;
+	}
+
+	// ----------------------------------------------------
+	// Live layer (in-progress stroke / snapped shape)
+	// ----------------------------------------------------
+
+	private ensureLiveLayer(): CanvasRenderingContext2D | null {
+		if (!this.liveCanvas) {
+			const live = createEl('canvas', { cls: 'betternotebook-live-canvas' });
+			this.canvas.insertAdjacentElement('afterend', live);
+			this.applyCssSize(live);
+			this.liveCanvas = live;
+			this.liveCtx = live.getContext('2d');
+		}
+		if (this.liveCanvas.width !== this.canvas.width || this.liveCanvas.height !== this.canvas.height) {
+			this.liveCanvas.width = this.canvas.width;
+			this.liveCanvas.height = this.canvas.height;
+			this.liveDrawnRect = null;
+		}
+		return this.liveCtx;
+	}
+
+	private clearLiveLayer(): void {
+		if (this.liveFrame !== null) {
+			this.win().cancelAnimationFrame(this.liveFrame);
+			this.liveFrame = null;
+		}
+		const ctx = this.liveCtx;
+		if (ctx && this.liveDrawnRect) {
+			const s = this.scale;
+			const r = this.liveDrawnRect;
+			ctx.setTransform(1, 0, 0, 1, 0, 0);
+			ctx.clearRect(
+				Math.floor(r.minX * s) - 2,
+				Math.floor(r.minY * s) - 2,
+				Math.ceil((r.maxX - r.minX) * s) + 4,
+				Math.ceil((r.maxY - r.minY) * s) + 4,
+			);
+		}
+		this.liveDrawnRect = null;
+		this.liveCanvas?.removeClass('is-highlighter');
+	}
+
+	private scheduleLiveRender(): void {
+		if (this.liveFrame !== null) return;
+		this.liveFrame = this.win().requestAnimationFrame(() => {
+			this.liveFrame = null;
+			this.renderLiveNow();
+		});
+	}
+
+	private renderLiveNow(): void {
+		const stroke = this.currentStroke;
+		if (!stroke) return;
+		const ctx = this.ensureLiveLayer();
+		if (!ctx) return;
+		this.clearLiveLayer();
+		this.liveCanvas?.toggleClass('is-highlighter', stroke.style.tool === 'highlighter');
+
+		ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
+		if (this.snappedShape) {
+			drawGeometricShape(ctx, this.snappedShape, stroke.style, true);
+			this.liveDrawnRect = computeShapeBoundingBox(this.snappedShape, stroke.style.width + 4);
+		} else {
+			invalidateStrokeCache(stroke);
+			drawStroke(ctx, stroke, true);
+			this.liveDrawnRect = computeBoundingBox(stroke.points, strokeBoundsPadding(stroke.style) + 2);
+		}
+	}
+
+	// ----------------------------------------------------
+	// Undo edit sessions
+	// ----------------------------------------------------
+
+	/** Starts (or nests into) an edit; the matching endEdit() records one undo step. */
+	private beginEdit(): void {
+		if (this.editDepth++ === 0) {
+			this.editSnapshot = this.events.snapshotPage?.() ?? null;
+		}
+	}
+
+	private endEdit(): void {
+		if (this.editDepth === 0) return;
+		this.editDepth--;
+		if (this.editDepth > 0) return;
+		const snap = this.editSnapshot;
+		this.editSnapshot = null;
+		if (snap) this.events.commitPageEdit?.(snap);
+		this.renderShapeLockBadges();
+		this.events.onPageChanged?.(this.page.id);
+	}
+
+	/** Replaces `stroke` on the page with an editable copy (history keeps the original). */
+	private detachStroke(stroke: Stroke): Stroke {
+		const idx = this.page.strokes.indexOf(stroke);
+		if (idx === -1) return stroke;
+		const copy = cloneStroke(stroke);
+		this.page.strokes[idx] = copy;
+		if (this.activeShapeStroke === stroke) this.activeShapeStroke = copy;
+		return copy;
+	}
+
+	private detachImage(img: PageImage): PageImage {
+		const idx = this.page.images.indexOf(img);
+		if (idx === -1) return img;
+		const copy = cloneImage(img);
+		this.page.images[idx] = copy;
+		return copy;
+	}
+
+	private editStroke(stroke: Stroke, mutate: (s: Stroke) => void): Stroke {
+		this.beginEdit();
+		const before = this.strokeBounds(stroke);
+		const live = this.detachStroke(stroke);
+		mutate(live);
+		live.bbox = undefined;
+		invalidateStrokeCache(live);
+		this.requestRedraw(unionRect(before, this.strokeBounds(live)));
+		this.endEdit();
+		return live;
+	}
+
+	private editImage(img: PageImage, mutate: (i: PageImage) => void): PageImage {
+		this.beginEdit();
+		const before = imageRect(img);
+		const live = this.detachImage(img);
+		mutate(live);
+		this.requestRedraw(unionRect(before, imageRect(live)));
+		this.endEdit();
+		this.renderImages();
+		return live;
+	}
+
+	// ----------------------------------------------------
+	// Events
+	// ----------------------------------------------------
 
 	private attachEvents(): void {
 		this.canvas.addEventListener('pointerdown', this.onPointerDown);
 		this.canvas.addEventListener('pointermove', this.onPointerMove);
 		this.canvas.addEventListener('pointerup', this.onPointerUp);
-		this.canvas.addEventListener('pointercancel', this.onPointerCancel);
-		this.canvas.addEventListener('lostpointercapture', this.onLostPointerCapture);
+		this.canvas.addEventListener('pointercancel', this.onPointerUp);
+		this.canvas.addEventListener('lostpointercapture', this.onPointerUp);
 		this.canvas.addEventListener('pointerleave', this.onPointerLeave);
 		this.canvas.addEventListener('contextmenu', this.onContextMenu);
-		window.addEventListener('blur', this.onWindowBlur);
+		this.win().addEventListener('blur', this.onWindowBlur);
 	}
 
 	public destroy(): void {
 		this.clearHoldTimer();
 		this.clearLassoHoldTimer();
+		this.cancelRedraw();
+		this.clearLiveLayer();
 		this.safeReleasePointerCapture();
+		// Close any open edit so nothing is lost from history
+		while (this.editDepth > 0) this.endEdit();
 		this.lassoManager.destroy();
 		this.canvas.removeEventListener('pointerdown', this.onPointerDown);
 		this.canvas.removeEventListener('pointermove', this.onPointerMove);
 		this.canvas.removeEventListener('pointerup', this.onPointerUp);
-		this.canvas.removeEventListener('pointercancel', this.onPointerCancel);
-		this.canvas.removeEventListener('lostpointercapture', this.onLostPointerCapture);
+		this.canvas.removeEventListener('pointercancel', this.onPointerUp);
+		this.canvas.removeEventListener('lostpointercapture', this.onPointerUp);
 		this.canvas.removeEventListener('pointerleave', this.onPointerLeave);
 		this.canvas.removeEventListener('contextmenu', this.onContextMenu);
-		window.removeEventListener('blur', this.onWindowBlur);
-		this.draftCanvas = null;
-		this.draftCtx = null;
-		this.canvas.remove();
+		this.win().removeEventListener('blur', this.onWindowBlur);
+		this.imageElements.clear();
+		this.canvas.width = 0;
+		this.canvas.height = 0;
 		this.pageEl.remove();
 	}
 
-	private ensureDraftCanvas(): void {
-		if (!this.draftCanvas) {
-			this.draftCanvas = createEl('canvas');
-		}
-		if (
-			this.draftCanvas.width !== this.canvas.width ||
-			this.draftCanvas.height !== this.canvas.height
-		) {
-			this.draftCanvas.width = this.canvas.width;
-			this.draftCanvas.height = this.canvas.height;
-		}
-		if (!this.draftCtx) {
-			this.draftCtx = this.draftCanvas.getContext('2d');
-		}
+	private getCanvasPoint(e: { clientX: number; clientY: number }, rect?: DOMRect): { x: number; y: number } {
+		const r = rect ?? this.canvas.getBoundingClientRect();
+		const scaleX = this.cssWidth / (r.width || this.cssWidth);
+		const scaleY = this.cssHeight / (r.height || this.cssHeight);
+		return {
+			x: (e.clientX - r.left) * scaleX,
+			y: (e.clientY - r.top) * scaleY,
+		};
 	}
 
-	private snapshotToDraft(): void {
-		this.ensureDraftCanvas();
-		if (this.draftCtx) {
-			this.draftCtx.save();
-			this.draftCtx.setTransform(1, 0, 0, 1, 0, 0);
-			this.draftCtx.globalCompositeOperation = 'copy';
-			this.draftCtx.drawImage(this.canvas, 0, 0);
-			this.draftCtx.restore();
-		}
-	}
-
-	private restoreFromDraft(): void {
-		if (this.draftCanvas) {
-			this.ctx.save();
-			this.ctx.setTransform(1, 0, 0, 1, 0, 0);
-			this.ctx.globalCompositeOperation = 'copy';
-			this.ctx.drawImage(this.draftCanvas, 0, 0);
-			this.ctx.restore();
-			this.ctx.setTransform(
-				this.currentDpr,
-				0,
-				0,
-				this.currentDpr,
-				0,
-				0,
-			);
-		}
-	}
-
-	private onContextMenu = (e: MouseEvent): void => {
-		const { x, y } = this.getCanvasPoint(e as unknown as PointerEvent);
-
-		// Check if right-clicking an image (locked or unlocked)
-		const hitImage = this.page.images
-			.slice()
-			.reverse()
-			.find(
-				(img) =>
-					x >= img.x &&
-					x <= img.x + img.width &&
-					y >= img.y &&
-					y <= img.y + img.height,
-			);
-		if (hitImage) {
-			e.preventDefault();
-			e.stopPropagation();
-			const menu = new Menu();
-			menu.addItem((item) =>
-				item
-					.setTitle(
-						hitImage.isLocked
-							? 'Position entsperren'
-							: 'Position sperren (Fixieren)',
-					)
-					.setIcon(hitImage.isLocked ? 'unlock' : 'lock')
-					.onClick(() => {
-						hitImage.isLocked = !hitImage.isLocked;
-						this.renderImages();
-						this.events.onImageModified?.(this.page.id, hitImage);
-						this.events.onPageChanged?.(this.page.id);
-						new Notice(
-							hitImage.isLocked
-								? 'Bildposition gesperrt (kann jetzt beschrieben werden)'
-								: 'Bildposition entsperrt',
-						);
-					}),
-			);
-			menu.addItem((item) =>
-				item
-					.setTitle('Bild zuschneiden...')
-					.setIcon('crop')
-					.onClick(() => {
-						this.openCropModal(hitImage);
-					}),
-			);
-			menu.addItem((item) =>
-				item
-					.setTitle('Bild löschen')
-					.setIcon('trash-2')
-					.onClick(() => {
-						this.page.images = this.page.images.filter(
-							(i) => i.id !== hitImage.id,
-						);
-						this.renderImages();
-						this.redrawAll();
-						this.events.onImageDeleted?.(this.page.id, hitImage);
-						this.events.onPageChanged?.(this.page.id);
-					}),
-			);
-			menu.showAtMouseEvent(e);
-			return;
-		}
-
-		const hitShape = this.page.strokes
-			.slice()
-			.reverse()
-			.find((s) => s.shape && isPointInsideOrNearShape(s, x, y, 16));
-		if (hitShape) {
-			e.preventDefault();
-			e.stopPropagation();
-			const isLocked = !!(hitShape.isLocked || hitShape.shape?.isLocked);
-			const menu = new Menu();
-			menu.addItem((item) =>
-				item
-					.setTitle(
-						isLocked
-							? 'Position entsperren'
-							: 'Position sperren (Fixieren)',
-					)
-					.setIcon(isLocked ? 'unlock' : 'lock')
-					.onClick(() => {
-						const nextLocked = !isLocked;
-						hitShape.isLocked = nextLocked;
-						if (hitShape.shape) hitShape.shape.isLocked = nextLocked;
-						if (nextLocked) {
-							this.clearActiveShape();
-						} else {
-							this.showShapeHandles(hitShape);
-						}
-						this.renderShapeLockBadges();
-						this.redrawAll();
-						this.events.onPageChanged?.(this.page.id);
-						new Notice(
-							nextLocked
-								? 'Form gesperrt (kann jetzt beschrieben werden)'
-								: 'Form entsperrt',
-						);
-					}),
-			);
-			menu.addItem((item) =>
-				item
-					.setTitle('Form anpassen...')
-					.setIcon('sliders')
-					.onClick(() => {
-						this.showShapeHandles(hitShape);
-						this.openShapeOptions(hitShape);
-					}),
-			);
-			menu.addItem((item) =>
-				item
-					.setTitle('Form löschen')
-					.setIcon('trash-2')
-					.onClick(() => {
-						this.deleteShapeStroke(hitShape);
-					}),
-			);
-			menu.showAtMouseEvent(e);
-			return;
-		}
-
-		// Check if right-clicking active lasso selection
-		if (
-			this.lassoManager.hasActiveSelection() &&
-			this.lassoManager.isPointInsideSelection(x, y)
-		) {
-			e.preventDefault();
-			e.stopPropagation();
-			const menu = new Menu();
-			menu.addItem((item) =>
-				item
-					.setTitle('In Zwischenablage kopieren')
-					.setIcon('clipboard')
-					.onClick(() => {
-						this.lassoManager.copySelectionToClipboard();
-					}),
-			);
-			menu.addItem((item) =>
-				item
-					.setTitle('Auswahl duplizieren')
-					.setIcon('copy')
-					.onClick(() => {
-						this.lassoManager.duplicateSelection();
-					}),
-			);
-			if (
-				LassoManager.clipboard &&
-				(LassoManager.clipboard.strokes.length > 0 ||
-					LassoManager.clipboard.images.length > 0)
-			) {
-				const count =
-					LassoManager.clipboard.strokes.length +
-					LassoManager.clipboard.images.length;
-				menu.addItem((item) =>
-					item
-						.setTitle(
-							`${t('lasso_paste')} (${count} ${t('lasso_elements')})`,
-						)
-						.setIcon('clipboard-paste')
-						.onClick(() => {
-							this.lassoManager.pasteClipboard({ x, y });
-							this.events.onPageChanged?.(this.page.id);
-						}),
-				);
+	private safeReleasePointerCapture(pointerId?: number): void {
+		for (const id of [pointerId, this.activePointerId]) {
+			if (id === undefined || id === null) continue;
+			try {
+				if (this.canvas.hasPointerCapture(id)) this.canvas.releasePointerCapture(id);
+			} catch {
+				// Ignore release errors
 			}
-			menu.addItem((item) =>
-				item
-					.setTitle(t('lasso_delete'))
-					.setIcon('trash-2')
-					.onClick(() => {
-						this.lassoManager.deleteSelection();
-					}),
-			);
-			menu.showAtMouseEvent(e);
+		}
+	}
+
+	private capturePointer(e: PointerEvent): void {
+		this.activePointerId = e.pointerId;
+		try {
+			this.canvas.setPointerCapture(e.pointerId);
+		} catch {
+			// Unsupported pointer capture
+		}
+	}
+
+	private zoomFactor(): number {
+		return this.zoomAdaptive ? Math.max(0.1, this.currentZoom) : 1.0;
+	}
+
+	private onPointerDown = (e: PointerEvent): void => {
+		if (e.button !== 0 && e.pointerType === 'mouse') return;
+		if (this.events.isGestureActive?.()) return;
+		if (this.isDrawing || this.isErasing) return; // second finger/pen while drawing
+
+		this.updateResolution();
+
+		const { x, y } = this.getCanvasPoint(e);
+		this.lastMovePoint = { x, y };
+
+		// 0. Active lasso selection: scale/drag or dismiss
+		if (this.lassoManager.hasActiveSelection()) {
+			const cornerRole = this.lassoManager.hitTestCornerHandle(x, y, 16);
+			if (cornerRole) {
+				this.lassoManager.startScaling(cornerRole);
+				this.capturePointer(e);
+				return;
+			}
+			if (this.lassoManager.isPointInsideSelection(x, y)) {
+				this.lassoManager.startDragging(x, y);
+				this.capturePointer(e);
+				return;
+			}
+			this.lassoManager.clearSelection();
+			if (e.pointerType === 'touch' && this.currentStyle.tool !== 'lasso') return;
+		}
+
+		// 0b. Lasso tool
+		if (this.currentStyle.tool === 'lasso') {
+			if (this.stylusOnlyMode && e.pointerType === 'touch') return;
+			this.deselectAllImages();
+			if (this.activeShapeStroke) this.clearActiveShape();
+			this.capturePointer(e);
+			this.lassoManager.startDrawing(x, y);
+
+			if (LassoManager.hasClipboardContent()) {
+				this.clearLassoHoldTimer();
+				this.lassoHoldStartPoint = { x, y };
+				this.isLassoHoldTriggered = false;
+				const clientX = e.clientX;
+				const clientY = e.clientY;
+				this.lassoHoldTimer = this.win().setTimeout(() => {
+					this.triggerLassoHoldPaste(x, y, clientX, clientY);
+				}, 420);
+			}
 			return;
 		}
 
-		// Right click on canvas when clipboard has elements: Paste option
-		if (
-			LassoManager.clipboard &&
-			(LassoManager.clipboard.strokes.length > 0 ||
-				LassoManager.clipboard.images.length > 0)
-		) {
-			e.preventDefault();
-			e.stopPropagation();
-			const count =
-				LassoManager.clipboard.strokes.length +
-				LassoManager.clipboard.images.length;
-			const menu = new Menu();
-			menu.addItem((item) =>
-				item
-					.setTitle(
-						`${t('lasso_paste')} (${count} ${t('lasso_elements')})`,
-					)
-					.setIcon('clipboard-paste')
-					.onClick(() => {
-						this.lassoManager.pasteClipboard({ x, y });
-						this.events.onPageChanged?.(this.page.id);
-					}),
-			);
-			menu.showAtMouseEvent(e);
+		// 1. Tapping outside the selected shape dismisses it
+		if (this.activeShapeStroke && !isPointInsideOrNearShape(this.activeShapeStroke, x, y, 16)) {
+			this.clearActiveShape();
+			if (e.pointerType === 'touch') return;
+		}
+
+		// 2. Tap on an unlocked shape (finger, mouse or shape tool) selects it
+		const canSelectShape =
+			e.pointerType === 'touch' || e.pointerType === 'mouse' || this.currentStyle.tool === 'shape';
+		if (canSelectShape) {
+			const hitShape = this.findShapeAt(x, y, false);
+			if (hitShape) {
+				if (this.activeShapeStroke?.id === hitShape.id) {
+					this.openShapeOptions(hitShape);
+				} else {
+					this.showShapeHandles(hitShape);
+				}
+				return;
+			}
+		}
+
+		// 3. Palm rejection: in stylus-only mode fingers never draw
+		if (this.stylusOnlyMode && e.pointerType === 'touch') return;
+
+		this.deselectAllImages();
+		if (this.activeShapeStroke) this.clearActiveShape();
+
+		this.capturePointer(e);
+		this.pointerRect = this.canvas.getBoundingClientRect();
+		this.snappedShape = null;
+
+		if (this.currentStyle.tool === 'eraser') {
+			this.isErasing = true;
+			this.beginEdit();
+			this.lastErasePoint = null;
+			this.eraseAlong(x, y);
 			return;
+		}
+
+		// Pen / highlighter / shape
+		this.isDrawing = true;
+		const isHighlighter = this.currentStyle.tool === 'highlighter';
+		const zoom = this.zoomFactor();
+		const baseWidth =
+			(isHighlighter ? Math.max(18, this.currentStyle.width * 5.5) : this.currentStyle.width) / zoom;
+		const ink = this.ink();
+		const usePressure =
+			this.currentStyle.tool === 'pen' && e.pointerType === 'pen' && ink.pressureSensitivity > 0;
+
+		const firstPoint: Point = { x, y, pressure: e.pressure, time: e.timeStamp };
+		this.lastRawPoint = firstPoint;
+		this.currentStroke = {
+			id: `stroke_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+			points: [firstPoint],
+			style: {
+				...this.currentStyle,
+				width: baseWidth,
+				smoothing: ink.smoothing,
+				pressureSensitivity: usePressure ? ink.pressureSensitivity : undefined,
+			},
+		};
+		this.renderLiveNow();
+
+		if (this.holdRecognitionEnabled(ink)) {
+			this.startHoldTimer();
+		}
+	};
+
+	/** The shape tool always snaps on hold; pen and highlighter only if enabled in settings. */
+	private holdRecognitionEnabled(ink: InkSettings): boolean {
+		return this.currentStyle.tool === 'shape' || ink.shapeRecognition;
+	}
+
+	private onPointerMove = (e: PointerEvent): void => {
+		// Cancel the lasso hold-to-paste timer once the pointer travels
+		if (this.lassoHoldTimer !== null && this.lassoHoldStartPoint) {
+			const p = this.getCanvasPoint(e);
+			if (Math.hypot(p.x - this.lassoHoldStartPoint.x, p.y - this.lassoHoldStartPoint.y) > 8) {
+				this.clearLassoHoldTimer();
+			}
+		}
+		if (this.isLassoHoldTriggered) return;
+
+		if (this.lassoManager.isScalingSelection) {
+			const p = this.getCanvasPoint(e);
+			this.lassoManager.updateScaling(p.x, p.y);
+			return;
+		}
+		if (this.lassoManager.isDraggingSelection) {
+			const p = this.getCanvasPoint(e);
+			this.lassoManager.updateDragging(p.x, p.y);
+			return;
+		}
+		if (this.lassoManager.isLassoDrawing) {
+			const p = this.getCanvasPoint(e);
+			this.lassoManager.updateDrawing(p.x, p.y, this.currentStyle.lassoMode || 'freehand');
+			return;
+		}
+
+		if (!this.isDrawing && !this.isErasing) {
+			const p = this.getCanvasPoint(e);
+			if (this.currentStyle.tool === 'eraser') this.updateEraserCursor(p.x, p.y, true);
+			this.updateLockedImageHover(p.x, p.y);
+			this.updateLockedShapeHover(p.x, p.y);
+			return;
+		}
+		if (this.activePointerId !== e.pointerId) return;
+
+		const rect = this.pointerRect ?? this.canvas.getBoundingClientRect();
+		const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
+		const samples = events.length > 0 ? events : [e];
+
+		if (this.isErasing) {
+			let last = { x: 0, y: 0 };
+			for (const ev of samples) {
+				last = this.getCanvasPoint(ev, rect);
+				this.eraseAlong(last.x, last.y);
+			}
+			this.updateEraserCursor(last.x, last.y, true);
+			return;
+		}
+
+		const stroke = this.currentStroke;
+		if (!stroke) return;
+		const smoothing = stroke.style.smoothing ?? 0;
+		const holdEnabled = this.holdRecognitionEnabled(this.ink());
+
+		for (const ev of samples) {
+			const pt = this.getCanvasPoint(ev, rect);
+
+			if (this.snappedShape) {
+				this.updateSnappedShapeOnDrag(pt.x, pt.y);
+				continue;
+			}
+
+			const raw: Point = { x: pt.x, y: pt.y, pressure: ev.pressure, time: ev.timeStamp };
+			this.lastRawPoint = raw;
+			const prev = stroke.points[stroke.points.length - 1]!;
+			const next = smoothing > 0 ? smoothPoint(prev, raw, smoothing) : raw;
+			const dx = next.x - prev.x;
+			const dy = next.y - prev.y;
+			if (dx * dx + dy * dy < 0.25) continue; // noise filter
+
+			// Restart draw-and-hold whenever the pen moves away from the hold anchor
+			if (
+				holdEnabled &&
+				(!this.lastMovePoint || Math.hypot(pt.x - this.lastMovePoint.x, pt.y - this.lastMovePoint.y) > 6)
+			) {
+				this.lastMovePoint = { x: pt.x, y: pt.y };
+				this.startHoldTimer();
+			}
+
+			stroke.points.push(next);
+		}
+		this.scheduleLiveRender();
+	};
+
+	private onPointerUp = (e: PointerEvent): void => {
+		this.clearLassoHoldTimer();
+		if (e.type !== 'lostpointercapture') this.safeReleasePointerCapture(e.pointerId);
+
+		if (this.isLassoHoldTriggered) {
+			this.isLassoHoldTriggered = false;
+			this.activePointerId = null;
+			return;
+		}
+		if (this.lassoManager.isScalingSelection) {
+			this.lassoManager.finishScaling();
+			this.activePointerId = null;
+			return;
+		}
+		if (this.lassoManager.isDraggingSelection) {
+			this.lassoManager.finishDragging();
+			this.activePointerId = null;
+			return;
+		}
+		if (this.lassoManager.isLassoDrawing) {
+			this.lassoManager.finishDrawing(this.currentStyle.lassoMode || 'freehand', this.currentStyle.lassoFilter);
+			this.activePointerId = null;
+			return;
+		}
+
+		if (this.activePointerId !== null && this.activePointerId !== e.pointerId) return;
+
+		if (this.isErasing) {
+			this.isErasing = false;
+			this.activePointerId = null;
+			this.pointerRect = null;
+			if (e.pointerType !== 'mouse') this.updateEraserCursor(0, 0, false);
+			this.endEdit();
+			return;
+		}
+		if (!this.isDrawing) return;
+		this.finishStroke(e.type === 'pointerup');
+	};
+
+	private onWindowBlur = (): void => {
+		if (this.lassoManager.isLassoDrawing) {
+			this.lassoManager.finishDrawing(this.currentStyle.lassoMode || 'freehand', this.currentStyle.lassoFilter);
+		}
+		if (this.isDrawing || this.isErasing) {
+			this.cancelCurrentStroke();
+		} else {
+			this.safeReleasePointerCapture();
 		}
 	};
 
 	private onPointerLeave = (e: PointerEvent): void => {
-		this.updateEraserCursor(0, 0, false);
+		if (!this.isErasing) this.updateEraserCursor(0, 0, false);
 		const related = e.relatedTarget as HTMLElement | null;
 		if (
 			related &&
@@ -606,446 +960,158 @@ export class PageCanvas {
 		this.hideAllLockBadges();
 	};
 
-	private updateEraserCursor(x: number, y: number, show: boolean): void {
-		if (!this.eraserCursorEl) return;
-		if (!show || this.currentStyle.tool !== 'eraser') {
-			this.eraserCursorEl.removeClass('is-active');
-			return;
-		}
-		const zoom = this.zoomAdaptive ? Math.max(0.1, this.currentZoom) : 1.0;
-		const r = (this.eraserRadius || 16) / zoom;
-		this.eraserCursorEl.addClass('is-active');
-		this.eraserCursorEl.style.left = `${x}px`;
-		this.eraserCursorEl.style.top = `${y}px`;
-		this.eraserCursorEl.style.width = `${r * 2}px`;
-		this.eraserCursorEl.style.height = `${r * 2}px`;
-	}
-
-	private updateLockedImageHover(x: number, y: number): void {
-		const lockBadges = this.imageOverlayEl.querySelectorAll<HTMLElement>(
-			'.betternotebook-image-lock-badge',
-		);
-		if (lockBadges.length === 0) return;
-
-		for (const badge of Array.from(lockBadges)) {
-			const wrapper = badge.closest<HTMLElement>('.betternotebook-image-wrapper');
-			if (!wrapper) continue;
-			const imageId = wrapper.getAttribute('data-image-id');
-			const img = this.page.images.find((i) => i.id === imageId);
-			if (!img || !img.isLocked) {
-				badge.removeClass('is-visible');
-				continue;
-			}
-
-			// Zone: upper right corner of the locked image
-			const cornerW = Math.max(36, Math.min(72, img.width * 0.35));
-			const cornerH = Math.max(36, Math.min(72, img.height * 0.35));
-			const minX = img.x + img.width - cornerW;
-			const maxX = img.x + img.width + 16;
-			const minY = img.y - 16;
-			const maxY = img.y + cornerH;
-
-			const isInside = x >= minX && x <= maxX && y >= minY && y <= maxY;
-			if (isInside) {
-				badge.addClass('is-visible');
-			} else {
-				badge.removeClass('is-visible');
-			}
-		}
-	}
-
-	private updateLockedShapeHover(x: number, y: number): void {
-		if (!this.shapeLockOverlayEl) return;
-		const lockBadges = this.shapeLockOverlayEl.querySelectorAll<HTMLElement>(
-			'.betternotebook-shape-lock-badge',
-		);
-		if (lockBadges.length === 0) return;
-
-		for (const badge of Array.from(lockBadges)) {
-			const strokeId = badge.getAttribute('data-stroke-id');
-			const stroke = this.page.strokes.find((s) => s.id === strokeId);
-			if (!stroke?.shape || (!stroke.isLocked && !stroke.shape.isLocked)) {
-				badge.removeClass('is-visible');
-				continue;
-			}
-
-			const bbox = stroke.bbox || computeShapeBoundingBox(stroke.shape, stroke.style.width);
-			const cornerW = Math.max(36, Math.min(72, (bbox.maxX - bbox.minX) * 0.35));
-			const cornerH = Math.max(36, Math.min(72, (bbox.maxY - bbox.minY) * 0.35));
-			const minX = bbox.maxX - cornerW;
-			const maxX = bbox.maxX + 20;
-			const minY = bbox.minY - 20;
-			const maxY = bbox.minY + cornerH;
-
-			const isInside = x >= minX && x <= maxX && y >= minY && y <= maxY;
-			if (isInside) {
-				badge.addClass('is-visible');
-			} else {
-				badge.removeClass('is-visible');
-			}
-		}
-	}
-
-	private hideAllLockBadges(): void {
-		const lockBadges = this.pageEl.querySelectorAll<HTMLElement>(
-			'.betternotebook-image-lock-badge, .betternotebook-shape-lock-badge',
-		);
-		lockBadges.forEach((b) => b.removeClass('is-visible'));
-	}
-
-	public renderShapeLockBadges(): void {
-		if (!this.shapeLockOverlayEl) return;
-		this.shapeLockOverlayEl.empty();
-		for (const stroke of this.page.strokes) {
-			if (!stroke.shape || (!stroke.isLocked && !stroke.shape.isLocked)) continue;
-
-			const bbox = stroke.bbox || computeShapeBoundingBox(stroke.shape, stroke.style.width);
-			const badge = this.shapeLockOverlayEl.createDiv({
-				cls: 'betternotebook-shape-lock-badge',
-				title: 'Form gesperrt (Klicken zum Entsperren)',
-				attr: { 'data-stroke-id': stroke.id },
-			});
-			setIcon(badge, 'lock');
-			badge.style.left = `${bbox.maxX}px`;
-			badge.style.top = `${bbox.minY}px`;
-
-			badge.addEventListener('pointerdown', (e) => e.stopPropagation());
-			badge.addEventListener('click', (e) => {
-				e.stopPropagation();
-				stroke.isLocked = false;
-				if (stroke.shape) stroke.shape.isLocked = false;
-				this.renderShapeLockBadges();
-				this.showShapeHandles(stroke);
-				this.redrawAll();
-				this.events.onPageChanged?.(this.page.id);
-				new Notice('Form entsperrt');
-			});
-			badge.addEventListener('pointerleave', (e: PointerEvent) => {
-				const pt = this.getCanvasPoint(e);
-				const cornerW = Math.max(36, Math.min(72, (bbox.maxX - bbox.minX) * 0.35));
-				const cornerH = Math.max(36, Math.min(72, (bbox.maxY - bbox.minY) * 0.35));
-				const isInside =
-					pt.x >= bbox.maxX - cornerW &&
-					pt.x <= bbox.maxX + 20 &&
-					pt.y >= bbox.minY - 20 &&
-					pt.y <= bbox.minY + cornerH;
-				if (!isInside) {
-					badge.removeClass('is-visible');
-				}
-			});
-		}
-	}
-
-	private getCanvasPoint(e: PointerEvent): { x: number; y: number } {
-		const rect = this.canvas.getBoundingClientRect();
-		const scaleX = this.cssWidth / (rect.width || this.cssWidth);
-		const scaleY = this.cssHeight / (rect.height || this.cssHeight);
-		return {
-			x: (e.clientX - rect.left) * scaleX,
-			y: (e.clientY - rect.top) * scaleY,
-		};
-	}
-
-	private safeReleasePointerCapture(pointerId?: number): void {
-		try {
-			if (pointerId !== undefined && this.canvas.hasPointerCapture(pointerId)) {
-				this.canvas.releasePointerCapture(pointerId);
-			}
-		} catch {
-			// Ignore release errors
-		}
-		try {
-			if (this.activePointerId !== null && this.canvas.hasPointerCapture(this.activePointerId)) {
-				this.canvas.releasePointerCapture(this.activePointerId);
-			}
-		} catch {
-			// Ignore release errors
-		}
-	}
-
 	public cancelCurrentStroke(): void {
 		this.clearLassoHoldTimer();
 		this.isLassoHoldTriggered = false;
+		if (this.isErasing) {
+			// Keep what was erased so far as one undo step
+			this.isErasing = false;
+			this.endEdit();
+		}
 		if (this.isDrawing) {
 			this.clearHoldTimer();
-			this.safeReleasePointerCapture();
 			this.isDrawing = false;
-			this.activePointerId = null;
 			this.currentStroke = null;
-			this.currentPoints = [];
 			this.snappedShape = null;
-			this.redrawAll();
+			this.snapAnchor = null;
+			this.clearLiveLayer();
 		}
+		this.safeReleasePointerCapture();
+		this.activePointerId = null;
+		this.pointerRect = null;
+	}
+
+	private finishStroke(completed: boolean): void {
+		this.clearHoldTimer();
+		const stroke = this.currentStroke;
+		this.isDrawing = false;
+		this.activePointerId = null;
+		this.pointerRect = null;
+		this.currentStroke = null;
+
+		if (!stroke) {
+			this.clearLiveLayer();
+			return;
+		}
+
+		// End exactly where the pen lifted (smoothing lags slightly behind)
+		const last = stroke.points[stroke.points.length - 1]!;
+		const raw = this.lastRawPoint;
+		if (completed && !this.snappedShape && raw && (raw.x !== last.x || raw.y !== last.y)) {
+			stroke.points.push({ ...raw, pressure: last.pressure });
+		}
+
+		// Shape tool snaps on release
+		if (this.currentStyle.tool === 'shape' && !this.snappedShape && stroke.points.length >= 2) {
+			const recognized = recognizeShape(stroke.points);
+			if (recognized) {
+				this.snappedShape = recognized;
+				new Notice(this.shapeSnapLabel(recognized, false), 1500);
+			}
+		}
+
+		const shape = this.snappedShape;
+		this.snappedShape = null;
+		this.snapAnchor = null;
+
+		if (shape) {
+			if (this.currentStyle.dashStyle) shape.dashStyle = this.currentStyle.dashStyle;
+			if (this.currentStyle.opacity !== undefined) shape.opacity = this.currentStyle.opacity;
+			if (shape.isClosed && shape.type !== 'line') {
+				if (this.currentStyle.tool === 'highlighter') {
+					shape.hasFill = true;
+					shape.fillColor = stroke.style.color;
+					shape.fillOpacity = 0.35;
+				} else if (this.currentStyle.hasFill !== undefined) {
+					shape.hasFill = this.currentStyle.hasFill;
+					shape.fillColor = this.currentStyle.fillColor || stroke.style.color;
+					shape.fillOpacity = this.currentStyle.fillOpacity ?? 0.25;
+				}
+			}
+			stroke.shape = shape;
+			stroke.style.pressureSensitivity = undefined;
+			stroke.bbox = computeShapeBoundingBox(shape, stroke.style.width);
+		} else {
+			if (stroke.points.length === 0) {
+				this.clearLiveLayer();
+				return;
+			}
+			stroke.bbox = computeBoundingBox(stroke.points, strokeBoundsPadding(stroke.style));
+		}
+
+		this.beginEdit();
+		this.page.strokes.push(stroke);
+		this.endEdit();
+
+		// Paint the committed stroke before clearing the live layer, so nothing flickers.
+		// New pen strokes are on top of everything and can be drawn directly; highlighters
+		// and shapes need the region redrawn to keep the layering right.
+		if (!shape && stroke.style.tool !== 'highlighter' && this.isVisible && this.canvas.width > 0) {
+			this.ctx.save();
+			this.ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
+			drawStroke(this.ctx, stroke);
+			this.ctx.restore();
+		} else {
+			this.redrawNow(stroke.bbox);
+		}
+		this.clearLiveLayer();
+
+		if (shape) this.showShapeHandles(stroke);
+	}
+
+	// ----------------------------------------------------
+	// Draw-and-hold shape recognition
+	// ----------------------------------------------------
+
+	private startHoldTimer(): void {
+		this.clearHoldTimer();
+		this.holdTimer = this.win().setTimeout(() => {
+			this.triggerShapeRecognition();
+		}, Math.max(150, this.ink().shapeHoldMs));
 	}
 
 	private clearHoldTimer(): void {
 		if (this.holdTimer !== null) {
-			window.clearTimeout(this.holdTimer);
+			this.win().clearTimeout(this.holdTimer);
 			this.holdTimer = null;
 		}
 	}
 
-	private clearLassoHoldTimer(): void {
-		if (this.lassoHoldTimer !== null) {
-			window.clearTimeout(this.lassoHoldTimer);
-			this.lassoHoldTimer = null;
+	private shapeSnapLabel(shape: GeometricShape, highlighter: boolean): string {
+		switch (shape.type) {
+			case 'line':
+				return t('shape_snap_line');
+			case 'circle':
+				return t('shape_snap_circle');
+			case 'rectangle':
+				return highlighter ? t('shape_snap_highlight_box') : t('shape_snap_rectangle');
+			case 'triangle':
+				return t('shape_snap_triangle');
+			default:
+				return t('shape_snap_generic');
 		}
-		this.lassoHoldStartPoint = null;
-		this.lassoHoldClientPoint = null;
-	}
-
-	private triggerLassoHoldPaste(
-		canvasX: number,
-		canvasY: number,
-		clientX: number,
-		clientY: number,
-	): void {
-		this.clearLassoHoldTimer();
-		this.isLassoHoldTriggered = true;
-
-		// Cancel in-progress lasso drawing loop
-		this.lassoManager.cancelDrawing();
-		this.safeReleasePointerCapture();
-		this.activePointerId = null;
-
-		if (
-			!LassoManager.clipboard ||
-			(LassoManager.clipboard.strokes.length === 0 &&
-				LassoManager.clipboard.images.length === 0)
-		) {
-			return;
-		}
-
-		const count =
-			LassoManager.clipboard.strokes.length +
-			LassoManager.clipboard.images.length;
-		const menu = new Menu();
-		menu.addItem((item) =>
-			item
-				.setTitle(
-					`${t('lasso_paste')} (${count} ${t('lasso_elements')})`,
-				)
-				.setIcon('clipboard-paste')
-				.onClick(() => {
-					this.lassoManager.pasteClipboard({ x: canvasX, y: canvasY });
-					this.events.onPageChanged?.(this.page.id);
-				}),
-		);
-		menu.showAtPosition({ x: clientX, y: clientY });
-	}
-
-	private onPointerDown = (e: PointerEvent): void => {
-		if (e.button !== 0 && e.pointerType === 'mouse') return;
-		if (this.events.isGestureActive?.()) return;
-
-		// Ensure canvas DPR is razor-sharp before pen touches down
-		this.ensureDprForZoom();
-
-		const { x, y } = this.getCanvasPoint(e);
-		this.lastMovePoint = { x, y };
-
-		// 0. Active Lasso Selection interaction
-		if (this.lassoManager.hasActiveSelection()) {
-			const cornerRole = this.lassoManager.hitTestCornerHandle(x, y, 16);
-			if (cornerRole) {
-				this.lassoManager.startScaling(cornerRole);
-				this.activePointerId = e.pointerId;
-				try {
-					this.canvas.setPointerCapture(e.pointerId);
-				} catch {
-					// Ignore pointer capture error
-				}
-				return;
-			}
-
-			if (this.lassoManager.isPointInsideSelection(x, y)) {
-				this.lassoManager.startDragging(x, y);
-				this.activePointerId = e.pointerId;
-				try {
-					this.canvas.setPointerCapture(e.pointerId);
-				} catch {
-					// Ignore pointer capture error
-				}
-				return;
-			}
-
-			// Tapped outside active lasso selection: dismiss selection
-			this.lassoManager.clearSelection();
-			if (e.pointerType === 'touch' && this.currentStyle.tool !== 'lasso') {
-				return;
-			}
-		}
-
-		// 0b. Lasso Tool Drawing
-		if (this.currentStyle.tool === 'lasso') {
-			if (this.stylusOnlyMode && e.pointerType === 'touch') {
-				return;
-			}
-			this.deselectAllImages();
-			if (this.activeShapeStroke) {
-				this.clearActiveShape();
-			}
-			try {
-				this.canvas.setPointerCapture(e.pointerId);
-			} catch {
-				// Ignore pointer capture error
-			}
-			this.activePointerId = e.pointerId;
-			this.lassoManager.startDrawing(x, y);
-
-			// Hold-to-paste detection (finger or stylus held longer in lasso mode)
-			if (
-				LassoManager.clipboard &&
-				(LassoManager.clipboard.strokes.length > 0 ||
-					LassoManager.clipboard.images.length > 0)
-			) {
-				this.clearLassoHoldTimer();
-				this.lassoHoldStartPoint = { x, y };
-				this.lassoHoldClientPoint = { x: e.clientX, y: e.clientY };
-				this.isLassoHoldTriggered = false;
-				this.lassoHoldTimer = window.setTimeout(() => {
-					this.triggerLassoHoldPaste(x, y, e.clientX, e.clientY);
-				}, 420);
-			}
-			return;
-		}
-
-		// 1. If a shape is currently selected, check if tapping outside to dismiss it
-		if (this.activeShapeStroke) {
-			const isInsideActive = isPointInsideOrNearShape(this.activeShapeStroke, x, y, 16);
-			if (!isInsideActive) {
-				this.clearActiveShape();
-				// If tapping outside with finger, dismiss handles and return (do not draw)
-				if (e.pointerType === 'touch') {
-					return;
-				}
-			}
-		}
-
-		// 2. Check if tapping an existing unlocked geometric shape or textmarker field (finger touch, mouse, or shape tool)
-		const canSelectShape =
-			e.pointerType === 'touch' ||
-			e.pointerType === 'mouse' ||
-			this.currentStyle.tool === 'shape';
-
-		if (canSelectShape) {
-			const hitShape = this.page.strokes
-				.slice()
-				.reverse()
-				.find((s) => s.shape && !s.isLocked && !s.shape.isLocked && isPointInsideOrNearShape(s, x, y, 16));
-
-			if (hitShape) {
-				if (this.activeShapeStroke?.id === hitShape.id) {
-					// Tapping already active shape opens the options modal!
-					this.openShapeOptions(hitShape);
-					return;
-				}
-				// Select shape and show handles
-				this.showShapeHandles(hitShape);
-				return;
-			}
-		}
-
-		// 3. Stylus-Only / Palm Rejection Mode: touch inputs (fingers, palm) never draw ink!
-		if (this.stylusOnlyMode && e.pointerType === 'touch') {
-			return;
-		}
-
-		// Deselect images when tapping canvas
-		this.deselectAllImages();
-
-		// Dismiss existing shape handles if tapping outside
-		if (this.activeShapeStroke) {
-			this.clearActiveShape();
-		}
-
-		try {
-			this.canvas.setPointerCapture(e.pointerId);
-		} catch {
-			// Ignore unsupported pointer capture
-		}
-
-		this.isDrawing = true;
-		this.activePointerId = e.pointerId;
-		this.snappedShape = null;
-
-		// Handle Eraser Tool
-		if (this.currentStyle.tool === 'eraser') {
-			this.eraseAtPoint(x, y);
-			return;
-		}
-
-		// Handle Drawing Tools (Pen / Highlighter / Shape)
-		this.isDraftActive = true;
-		this.snapshotToDraft();
-
-		const isHighlighter = this.currentStyle.tool === 'highlighter';
-		const zoom = this.zoomAdaptive ? Math.max(0.1, this.currentZoom) : 1.0;
-		const baseWidth = (isHighlighter
-			? Math.max(18, this.currentStyle.width * 5.5)
-			: this.currentStyle.width) / zoom;
-		this.currentLineWidth = baseWidth;
-
-		const firstPoint: Point = {
-			x,
-			y,
-			pressure: e.pressure,
-			time: e.timeStamp,
-		};
-
-		this.currentPoints = [firstPoint];
-		this.currentStroke = {
-			id: `stroke_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-			points: [firstPoint],
-			style: { ...this.currentStyle, width: baseWidth },
-		};
-
-		this.lastMidPoint = { x, y };
-
-		// Render initial touch
-		this.renderStroke(this.currentStroke);
-
-		// Start Draw-and-Hold timer for Shape & Line recognition (Pen, Shape, or Highlighter)
-		if (
-			this.currentStyle.tool === 'pen' ||
-			this.currentStyle.tool === 'shape' ||
-			this.currentStyle.tool === 'highlighter'
-		) {
-			this.startHoldTimer();
-		}
-	};
-
-	private startHoldTimer(): void {
-		this.clearHoldTimer();
-		this.holdTimer = window.setTimeout(() => {
-			this.triggerShapeRecognition();
-		}, 450);
 	}
 
 	private triggerShapeRecognition(): void {
 		this.holdTimer = null;
-		if (!this.isDrawing || this.currentPoints.length < 2) return;
+		const stroke = this.currentStroke;
+		if (!this.isDrawing || !stroke || stroke.points.length < 2) return;
+		const points = stroke.points;
 
-		let recognized = recognizeShape(this.currentPoints);
+		let recognized = recognizeShape(points);
 		const isHighlighter = this.currentStyle.tool === 'highlighter';
 
 		if (isHighlighter) {
 			if (!recognized) {
-				const bbox = computeBoundingBox(this.currentPoints, 1);
+				const bbox = computeBoundingBox(points, 1);
 				const width = bbox.maxX - bbox.minX;
 				const height = bbox.maxY - bbox.minY;
 				const diag = Math.hypot(width, height);
-				const start = this.currentPoints[0]!;
-				const end = this.currentPoints[this.currentPoints.length - 1]!;
+				const start = points[0]!;
+				const end = points[points.length - 1]!;
 				const startEndDist = Math.hypot(end.x - start.x, end.y - start.y);
 
-				// Box / Rectangle detection fallback:
-				// If stroke has 2D area (width & height > 25px) and start/end meet or are near relative to diagonal
-				if (
-					width > 25 &&
-					height > 25 &&
-					(startEndDist < Math.max(50, diag * 0.45) || startEndDist < 60)
-				) {
+				if (width > 25 && height > 25 && (startEndDist < Math.max(50, diag * 0.45) || startEndDist < 60)) {
 					recognized = {
 						type: 'rectangle',
 						handles: [
@@ -1056,11 +1122,10 @@ export class PageCanvas {
 						],
 						isClosed: true,
 						hasFill: true,
-						fillColor: this.currentStroke?.style.color || this.currentStyle.color,
+						fillColor: stroke.style.color,
 						fillOpacity: 0.35,
 					};
 				} else if (startEndDist > 15 || diag > 20) {
-					// Open stroke -> straight ruler line
 					const midX = (start.x + end.x) / 2;
 					const midY = (start.y + end.y) / 2;
 					recognized = {
@@ -1075,176 +1140,44 @@ export class PageCanvas {
 					};
 				}
 			} else if (recognized.isClosed && recognized.type !== 'line') {
-				// Any recognized closed shape drawn with highlighter is filled!
 				recognized.hasFill = true;
-				recognized.fillColor = this.currentStroke?.style.color || this.currentStyle.color;
+				recognized.fillColor = stroke.style.color;
 				recognized.fillOpacity = 0.35;
 			}
 		}
 
-		if (recognized && this.currentStroke) {
-			this.snappedShape = recognized;
-			this.currentStroke.shape = recognized;
+		if (!recognized) return;
+		this.snappedShape = recognized;
 
-			// Record centroid and initial handles for real-time draw-and-hold scaling
-			const handles = recognized.handles;
-			let cx = 0;
-			let cy = 0;
-			if (recognized.type === 'circle' && recognized.center) {
-				cx = recognized.center.x;
-				cy = recognized.center.y;
-			} else if (handles.length > 0) {
-				cx = handles.reduce((sum, h) => sum + h.x, 0) / handles.length;
-				cy = handles.reduce((sum, h) => sum + h.y, 0) / handles.length;
-			}
-			const lastPt =
-				this.currentPoints[this.currentPoints.length - 1] || { x: cx, y: cy };
-			const d0 = Math.max(15, Math.hypot(lastPt.x - cx, lastPt.y - cy));
-
-			this.snapAnchor = {
-				cx,
-				cy,
-				d0,
-				initialHandles: handles.map((h) => ({
-					id: h.id,
-					x: h.x,
-					y: h.y,
-					role: h.role,
-				})),
-			};
-
-			// Re-render canvas with snapped shape preview
-			this.redrawAll();
-			this.renderGeometricShape(recognized, this.currentStroke.style);
-
-			const label =
-				recognized.type === 'line'
-					? 'Linie / Bogen begradigt'
-					: recognized.type === 'circle'
-						? 'Kreis begradigt'
-						: recognized.type === 'rectangle'
-							? (isHighlighter ? 'Textmarker-Kasten begradigt' : 'Rechteck begradigt')
-							: recognized.type === 'triangle'
-								? 'Dreieck begradigt'
-								: 'Form begradigt';
-			new Notice(label, 1500);
+		// Remember centroid and initial handles for draw-and-hold scaling
+		const handles = recognized.handles;
+		let cx = 0;
+		let cy = 0;
+		if (recognized.type === 'circle' && recognized.center) {
+			cx = recognized.center.x;
+			cy = recognized.center.y;
+		} else if (handles.length > 0) {
+			cx = handles.reduce((sum, h) => sum + h.x, 0) / handles.length;
+			cy = handles.reduce((sum, h) => sum + h.y, 0) / handles.length;
 		}
+		const lastPt = points[points.length - 1] ?? { x: cx, y: cy };
+		this.snapAnchor = {
+			cx,
+			cy,
+			d0: Math.max(15, Math.hypot(lastPt.x - cx, lastPt.y - cy)),
+			initialHandles: handles.map((h) => ({ id: h.id, x: h.x, y: h.y, role: h.role })),
+		};
+
+		this.renderLiveNow();
+		new Notice(this.shapeSnapLabel(recognized, isHighlighter), 1500);
 	}
 
-	private onPointerMove = (e: PointerEvent): void => {
-		const { x, y } = this.getCanvasPoint(e);
-
-		// Cancel lasso hold timer if pointer moved more than 8px
-		if (this.lassoHoldTimer !== null && this.lassoHoldStartPoint) {
-			const dist = Math.hypot(
-				x - this.lassoHoldStartPoint.x,
-				y - this.lassoHoldStartPoint.y,
-			);
-			if (dist > 8) {
-				this.clearLassoHoldTimer();
-			}
-		}
-
-		if (this.isLassoHoldTriggered) {
-			return;
-		}
-
-		// Handle Lasso interaction move
-		if (this.lassoManager.isScalingSelection) {
-			this.lassoManager.updateScaling(x, y);
-			return;
-		}
-		if (this.lassoManager.isDraggingSelection) {
-			this.lassoManager.updateDragging(x, y);
-			return;
-		}
-		if (this.lassoManager.isLassoDrawing) {
-			this.lassoManager.updateDrawing(x, y, this.currentStyle.lassoMode || 'freehand');
-			return;
-		}
-
-		// If hovering with eraser, update cursor circle position
-		if (this.currentStyle.tool === 'eraser') {
-			this.updateEraserCursor(x, y, true);
-		}
-
-		if (!this.isDrawing) {
-			this.updateLockedImageHover(x, y);
-			this.updateLockedShapeHover(x, y);
-			return;
-		} else {
-			this.hideAllLockBadges();
-		}
-
-		if (this.activePointerId !== e.pointerId) return;
-
-		const coalesced =
-			typeof e.getCoalescedEvents === 'function'
-				? e.getCoalescedEvents()
-				: [e];
-
-		for (const event of coalesced) {
-			const pt = this.getCanvasPoint(event);
-
-			// Handle Eraser Move
-			if (this.currentStyle.tool === 'eraser') {
-				this.eraseAtPoint(pt.x, pt.y);
-				continue;
-			}
-
-			// If already snapped to a shape, dragging updates the active shape!
-			if (this.snappedShape && this.currentStroke) {
-				this.updateSnappedShapeOnDrag(pt.x, pt.y);
-				continue;
-			}
-
-			// Drawing stroke
-			const prevPoint = this.currentPoints[this.currentPoints.length - 1];
-			if (prevPoint) {
-				const dx = pt.x - prevPoint.x;
-				const dy = pt.y - prevPoint.y;
-				const distSq = dx * dx + dy * dy;
-				if (distSq < 0.25) continue; // Noise filter
-			}
-
-			// Reset or restart Draw and Hold timer whenever stylus moves away from hold anchor
-			if (this.lastMovePoint) {
-				const moveDist = Math.hypot(
-					pt.x - this.lastMovePoint.x,
-					pt.y - this.lastMovePoint.y,
-				);
-				if (moveDist > 6) {
-					this.lastMovePoint = { x: pt.x, y: pt.y };
-					this.startHoldTimer();
-				}
-			} else {
-				this.lastMovePoint = { x: pt.x, y: pt.y };
-				this.startHoldTimer();
-			}
-
-			const currentPt: Point = {
-				x: pt.x,
-				y: pt.y,
-				pressure: event.pressure,
-				time: event.timeStamp,
-			};
-
-			this.currentPoints.push(currentPt);
-			this.currentStroke?.points.push(currentPt);
-		}
-
-		if (this.currentStroke && this.currentPoints.length >= 2) {
-			this.restoreFromDraft();
-			this.renderStroke(this.currentStroke);
-		}
-	};
-
 	private updateSnappedShapeOnDrag(x: number, y: number): void {
-		if (!this.snappedShape || !this.currentStroke) return;
+		const shape = this.snappedShape;
+		if (!shape) return;
+		const handles = shape.handles;
 
-		// When dragging after snap, update end handle or scale
-		const handles = this.snappedShape.handles;
-		if (this.snappedShape.type === 'line') {
+		if (shape.type === 'line') {
 			const endH = handles.find((h) => h.role === 'end');
 			const startH = handles.find((h) => h.role === 'start');
 			const midH = handles.find((h) => h.role === 'mid');
@@ -1256,24 +1189,21 @@ export class PageCanvas {
 					midH.y = (startH.y + endH.y) / 2;
 				}
 			}
-		} else if (this.snappedShape.type === 'circle' && this.snappedShape.center) {
-			const r = Math.max(
-				8,
-				Math.hypot(x - this.snappedShape.center.x, y - this.snappedShape.center.y),
-			);
-			this.snappedShape.radiusX = r;
-			this.snappedShape.radiusY = r;
+		} else if (shape.type === 'circle' && shape.center) {
+			const r = Math.max(8, Math.hypot(x - shape.center.x, y - shape.center.y));
+			shape.radiusX = r;
+			shape.radiusY = r;
 			const radXH = handles.find((h) => h.id === 'h_rad_x');
 			const radYH = handles.find((h) => h.id === 'h_rad_y');
 			if (radXH) {
-				radXH.x = this.snappedShape.center.x + r;
-				radXH.y = this.snappedShape.center.y;
+				radXH.x = shape.center.x + r;
+				radXH.y = shape.center.y;
 			}
 			if (radYH) {
-				radYH.x = this.snappedShape.center.x;
-				radYH.y = this.snappedShape.center.y + r;
+				radYH.x = shape.center.x;
+				radYH.y = shape.center.y + r;
 			}
-		} else if (this.snappedShape.type === 'rectangle' && this.snapAnchor) {
+		} else if (shape.type === 'rectangle' && this.snapAnchor) {
 			const { cx, cy } = this.snapAnchor;
 			const halfW = Math.max(12, Math.abs(x - cx));
 			const halfH = Math.max(12, Math.abs(y - cy));
@@ -1289,10 +1219,8 @@ export class PageCanvas {
 				corners[3]!.y = cy + halfH;
 			}
 		} else if (this.snapAnchor) {
-			// Triangle & Polygon uniform scale from centroid
 			const { cx, cy, d0, initialHandles } = this.snapAnchor;
-			const currentDist = Math.hypot(x - cx, y - cy);
-			const scale = Math.max(0.15, currentDist / d0);
+			const scale = Math.max(0.15, Math.hypot(x - cx, y - cy) / d0);
 			for (const h of handles) {
 				const initH = initialHandles.find((ih) => ih.id === h.id);
 				if (initH) {
@@ -1301,125 +1229,231 @@ export class PageCanvas {
 				}
 			}
 		}
-
-		this.redrawAll();
-		this.renderGeometricShape(this.snappedShape, this.currentStroke.style);
+		this.scheduleLiveRender();
 	}
 
-	private onPointerUp = (e: PointerEvent): void => {
-		this.safeReleasePointerCapture(e.pointerId);
+	// ----------------------------------------------------
+	// Eraser
+	// ----------------------------------------------------
+
+	private updateEraserCursor(x: number, y: number, show: boolean): void {
+		if (!show || this.currentStyle.tool !== 'eraser') {
+			this.eraserCursorEl.removeClass('is-active');
+			return;
+		}
+		const r = (this.eraserRadius || 16) / this.zoomFactor();
+		this.eraserCursorEl.addClass('is-active');
+		this.eraserCursorEl.style.left = `${x}px`;
+		this.eraserCursorEl.style.top = `${y}px`;
+		this.eraserCursorEl.style.width = `${r * 2}px`;
+		this.eraserCursorEl.style.height = `${r * 2}px`;
+	}
+
+	/**
+	 * Erases along the path from the previous eraser position to (x, y), so fast
+	 * movements (sparse pointer samples) cannot skip over strokes.
+	 */
+	private eraseAlong(x: number, y: number): void {
+		const prev = this.lastErasePoint;
+		this.lastErasePoint = { x, y };
+		if (!prev) {
+			this.eraseAtPoint(x, y);
+			return;
+		}
+		const radius = (this.currentStyle.eraserRadius || this.eraserRadius || 16) / this.zoomFactor();
+		const dist = Math.hypot(x - prev.x, y - prev.y);
+		const steps = Math.min(200, Math.ceil(dist / Math.max(1, radius * 0.5)));
+		for (let i = 1; i <= steps; i++) {
+			const t = i / steps;
+			this.eraseAtPoint(prev.x + (x - prev.x) * t, prev.y + (y - prev.y) * t);
+		}
+	}
+
+	/**
+	 * Dual-mode vector eraser. Called for every pointer sample while erasing;
+	 * the canvas is redrawn once per frame, only where something was removed.
+	 * Must run inside an edit session (see onPointerDown).
+	 */
+	private eraseAtPoint(x: number, y: number): void {
+		const strokes = this.page.strokes;
+		if (strokes.length === 0) return;
+
+		const mode = this.currentStyle.eraserMode || this.eraserMode || 'precision';
+		const radius = (this.currentStyle.eraserRadius || this.eraserRadius || 16) / this.zoomFactor();
+
+		let next: Stroke[] | null = null;
+		let dirty: Rect | null = null;
+
+		for (let i = 0; i < strokes.length; i++) {
+			const stroke = strokes[i]!;
+			let replacement: Stroke[] | null = null;
+
+			if (!(stroke.isLocked || stroke.shape?.isLocked)) {
+				if (mode === 'stroke' || stroke.shape) {
+					if (isPointNearStroke(stroke, x, y, radius)) replacement = [];
+				} else {
+					replacement = eraseFromStroke(stroke, x, y, radius);
+				}
+			}
+
+			if (replacement === null) {
+				next?.push(stroke);
+				continue;
+			}
+			if (!next) next = strokes.slice(0, i);
+			next.push(...replacement);
+			dirty = unionRect(dirty, this.strokeBounds(stroke));
+			if (this.activeShapeStroke === stroke) this.clearActiveShape();
+		}
+
+		if (next && dirty) {
+			this.page.strokes = next;
+			this.requestRedraw(dirty);
+		}
+	}
+
+	public clearStrokes(): void {
+		this.clearActiveShape();
+		this.beginEdit();
+		this.page.strokes = [];
+		this.endEdit();
+		this.requestRedraw(null);
+	}
+
+	// ----------------------------------------------------
+	// Context menus
+	// ----------------------------------------------------
+
+	private findShapeAt(x: number, y: number, includeLocked: boolean): Stroke | undefined {
+		for (let i = this.page.strokes.length - 1; i >= 0; i--) {
+			const s = this.page.strokes[i]!;
+			if (!s.shape) continue;
+			if (!includeLocked && (s.isLocked || s.shape.isLocked)) continue;
+			if (isPointInsideOrNearShape(s, x, y, 16)) return s;
+		}
+		return undefined;
+	}
+
+	private findImageAt(x: number, y: number): PageImage | undefined {
+		for (let i = this.page.images.length - 1; i >= 0; i--) {
+			const img = this.page.images[i]!;
+			if (x >= img.x && x <= img.x + img.width && y >= img.y && y <= img.y + img.height) return img;
+		}
+		return undefined;
+	}
+
+	private addPasteItem(menu: Menu, x: number, y: number): void {
+		const clip = LassoManager.clipboard;
+		if (!clip || !LassoManager.hasClipboardContent()) return;
+		const count = clip.strokes.length + clip.images.length;
+		menu.addItem((item) =>
+			item
+				.setTitle(`${t('lasso_paste')} (${count} ${t('lasso_elements')})`)
+				.setIcon('clipboard-paste')
+				.onClick(() => {
+					this.lassoManager.pasteClipboard({ x, y });
+				}),
+		);
+	}
+
+	private onContextMenu = (e: MouseEvent): void => {
+		const { x, y } = this.getCanvasPoint(e);
+
+		const hitImage = this.findImageAt(x, y);
+		if (hitImage) {
+			e.preventDefault();
+			e.stopPropagation();
+			this.buildImageMenu(hitImage.id).showAtMouseEvent(e);
+			return;
+		}
+
+		const hitShape = this.findShapeAt(x, y, true);
+		if (hitShape) {
+			e.preventDefault();
+			e.stopPropagation();
+			const isLocked = !!(hitShape.isLocked || hitShape.shape?.isLocked);
+			const menu = new Menu();
+			menu.addItem((item) =>
+				item
+					.setTitle(isLocked ? t('canvas_unlock_position') : t('canvas_lock_position'))
+					.setIcon(isLocked ? 'unlock' : 'lock')
+					.onClick(() => this.setShapeLocked(hitShape, !isLocked)),
+			);
+			menu.addItem((item) =>
+				item
+					.setTitle(t('shape_edit'))
+					.setIcon('sliders')
+					.onClick(() => {
+						this.showShapeHandles(hitShape);
+						this.openShapeOptions(hitShape);
+					}),
+			);
+			menu.addItem((item) =>
+				item
+					.setTitle(t('shape_delete'))
+					.setIcon('trash-2')
+					.onClick(() => this.deleteShapeStroke(hitShape)),
+			);
+			menu.showAtMouseEvent(e);
+			return;
+		}
+
+		if (this.lassoManager.hasActiveSelection() && this.lassoManager.isPointInsideSelection(x, y)) {
+			e.preventDefault();
+			e.stopPropagation();
+			const menu = new Menu();
+			menu.addItem((item) =>
+				item
+					.setTitle(t('lasso_copy'))
+					.setIcon('clipboard')
+					.onClick(() => this.lassoManager.copySelectionToClipboard()),
+			);
+			menu.addItem((item) =>
+				item
+					.setTitle(t('lasso_duplicate'))
+					.setIcon('copy')
+					.onClick(() => this.lassoManager.duplicateSelection()),
+			);
+			this.addPasteItem(menu, x, y);
+			menu.addItem((item) =>
+				item
+					.setTitle(t('lasso_delete'))
+					.setIcon('trash-2')
+					.onClick(() => this.lassoManager.deleteSelection()),
+			);
+			menu.showAtMouseEvent(e);
+			return;
+		}
+
+		if (LassoManager.hasClipboardContent()) {
+			e.preventDefault();
+			e.stopPropagation();
+			const menu = new Menu();
+			this.addPasteItem(menu, x, y);
+			menu.showAtMouseEvent(e);
+		}
+	};
+
+	private clearLassoHoldTimer(): void {
+		if (this.lassoHoldTimer !== null) {
+			this.win().clearTimeout(this.lassoHoldTimer);
+			this.lassoHoldTimer = null;
+		}
+		this.lassoHoldStartPoint = null;
+	}
+
+	private triggerLassoHoldPaste(canvasX: number, canvasY: number, clientX: number, clientY: number): void {
 		this.clearLassoHoldTimer();
-		if (this.isLassoHoldTriggered) {
-			this.isLassoHoldTriggered = false;
-			this.activePointerId = null;
-			return;
-		}
+		this.isLassoHoldTriggered = true;
+		this.lassoManager.cancelDrawing();
+		this.safeReleasePointerCapture();
+		this.activePointerId = null;
+		if (!LassoManager.hasClipboardContent()) return;
 
-		if (this.lassoManager.isScalingSelection) {
-			this.lassoManager.finishScaling();
-			this.activePointerId = null;
-			return;
-		}
-		if (this.lassoManager.isDraggingSelection) {
-			this.lassoManager.finishDragging();
-			this.activePointerId = null;
-			return;
-		}
-		if (this.lassoManager.isLassoDrawing) {
-			this.lassoManager.finishDrawing(
-				this.currentStyle.lassoMode || 'freehand',
-				this.currentStyle.lassoFilter,
-			);
-			this.activePointerId = null;
-			return;
-		}
-		if (e.pointerType !== 'mouse') {
-			this.updateEraserCursor(0, 0, false);
-		}
-		if (!this.isDrawing) return;
-		if (this.activePointerId !== null && this.activePointerId !== e.pointerId) return;
-		this.finishPointer(e);
-	};
-
-	private onPointerCancel = (e: PointerEvent): void => {
-		this.updateEraserCursor(0, 0, false);
-		this.safeReleasePointerCapture(e.pointerId);
-		this.clearLassoHoldTimer();
-		if (this.isLassoHoldTriggered) {
-			this.isLassoHoldTriggered = false;
-			this.activePointerId = null;
-			return;
-		}
-
-		if (this.lassoManager.isScalingSelection) {
-			this.lassoManager.finishScaling();
-			this.activePointerId = null;
-			return;
-		}
-		if (this.lassoManager.isDraggingSelection) {
-			this.lassoManager.finishDragging();
-			this.activePointerId = null;
-			return;
-		}
-		if (this.lassoManager.isLassoDrawing) {
-			this.lassoManager.finishDrawing(
-				this.currentStyle.lassoMode || 'freehand',
-				this.currentStyle.lassoFilter,
-			);
-			this.activePointerId = null;
-			return;
-		}
-		if (!this.isDrawing) return;
-		if (this.activePointerId !== null && this.activePointerId !== e.pointerId) return;
-		this.finishPointer(e);
-	};
-
-	private onLostPointerCapture = (e: PointerEvent): void => {
-		this.updateEraserCursor(0, 0, false);
-		this.safeReleasePointerCapture(e.pointerId);
-		this.clearLassoHoldTimer();
-		if (this.isLassoHoldTriggered) {
-			this.isLassoHoldTriggered = false;
-			this.activePointerId = null;
-			return;
-		}
-
-		if (this.lassoManager.isScalingSelection) {
-			this.lassoManager.finishScaling();
-			this.activePointerId = null;
-			return;
-		}
-		if (this.lassoManager.isDraggingSelection) {
-			this.lassoManager.finishDragging();
-			this.activePointerId = null;
-			return;
-		}
-		if (this.lassoManager.isLassoDrawing) {
-			this.lassoManager.finishDrawing(
-				this.currentStyle.lassoMode || 'freehand',
-				this.currentStyle.lassoFilter,
-			);
-			this.activePointerId = null;
-			return;
-		}
-		if (this.isDrawing) {
-			this.finishPointer(e);
-		}
-	};
-
-	private onWindowBlur = (): void => {
-		if (this.lassoManager.isLassoDrawing) {
-			this.lassoManager.finishDrawing(
-				this.currentStyle.lassoMode || 'freehand',
-				this.currentStyle.lassoFilter,
-			);
-		}
-		if (this.isDrawing) {
-			this.cancelCurrentStroke();
-		} else {
-			this.safeReleasePointerCapture();
-		}
-	};
+		const menu = new Menu();
+		this.addPasteItem(menu, canvasX, canvasY);
+		menu.showAtPosition({ x: clientX, y: clientY });
+	}
 
 	public getLassoManager(): LassoManager {
 		return this.lassoManager;
@@ -1433,92 +1467,95 @@ export class PageCanvas {
 		return this.lassoManager.pasteClipboard(point);
 	}
 
-	private finishPointer(e: PointerEvent): void {
-		this.clearHoldTimer();
-		this.safeReleasePointerCapture(e.pointerId);
+	// ----------------------------------------------------
+	// Lock badges
+	// ----------------------------------------------------
 
-		try {
-			if (this.currentStyle.tool === 'eraser') {
-				return;
-			}
+	private updateLockedImageHover(x: number, y: number): void {
+		const lockBadges = this.imageOverlayEl.querySelectorAll<HTMLElement>('.betternotebook-image-lock-badge');
+		if (lockBadges.length === 0) return;
+		for (const badge of Array.from(lockBadges)) {
+			const wrapper = badge.closest<HTMLElement>('.betternotebook-image-wrapper');
+			const imageId = wrapper?.getAttribute('data-image-id');
+			const img = this.page.images.find((i) => i.id === imageId);
+			badge.toggleClass('is-visible', !!img?.isLocked && this.isInImageCorner(img, x, y));
+		}
+	}
 
-			// If Shape tool was used and not yet snapped, try snapping now
-			if (this.currentStyle.tool === 'shape' && !this.snappedShape && this.currentPoints.length >= 2) {
-				const recognized = recognizeShape(this.currentPoints);
-				if (recognized && this.currentStroke) {
-					this.snappedShape = recognized;
-					this.currentStroke.shape = recognized;
-					const label =
-						recognized.type === 'line'
-							? 'Linie / Bogen begradigt'
-							: recognized.type === 'circle'
-								? 'Kreis begradigt'
-								: 'Form begradigt';
-					new Notice(label, 1500);
-				}
-			}
+	private isInImageCorner(img: PageImage, x: number, y: number): boolean {
+		const cornerW = Math.max(36, Math.min(72, img.width * 0.35));
+		const cornerH = Math.max(36, Math.min(72, img.height * 0.35));
+		return x >= img.x + img.width - cornerW && x <= img.x + img.width + 16 && y >= img.y - 16 && y <= img.y + cornerH;
+	}
 
-			if (this.snappedShape && this.currentStroke) {
-				// Inherit dashStyle, opacity, and fill
-				if (this.currentStyle.dashStyle) {
-					this.snappedShape.dashStyle = this.currentStyle.dashStyle;
-				}
-				if (this.currentStyle.opacity !== undefined) {
-					this.snappedShape.opacity = this.currentStyle.opacity;
-				}
-				if (this.snappedShape.isClosed && this.snappedShape.type !== 'line') {
-					if (this.currentStyle.tool === 'highlighter') {
-						this.snappedShape.hasFill = true;
-						this.snappedShape.fillColor = this.currentStroke.style.color;
-						this.snappedShape.fillOpacity = 0.35;
-					} else if (this.currentStyle.hasFill !== undefined) {
-						this.snappedShape.hasFill = this.currentStyle.hasFill;
-						this.snappedShape.fillColor =
-							this.currentStyle.fillColor || this.currentStroke.style.color;
-						this.snappedShape.fillOpacity =
-							this.currentStyle.fillOpacity ?? 0.25;
-					}
-				}
+	private isInShapeCorner(bbox: Rect, x: number, y: number): boolean {
+		const cornerW = Math.max(36, Math.min(72, (bbox.maxX - bbox.minX) * 0.35));
+		const cornerH = Math.max(36, Math.min(72, (bbox.maxY - bbox.minY) * 0.35));
+		return x >= bbox.maxX - cornerW && x <= bbox.maxX + 20 && y >= bbox.minY - 20 && y <= bbox.minY + cornerH;
+	}
 
-				// Shape finalized: commit stroke and activate interactive control handles!
-				this.currentStroke.shape = this.snappedShape;
-				this.currentStroke.bbox = computeShapeBoundingBox(
-					this.snappedShape,
-					this.currentStroke.style.width,
-				);
-				this.snapAnchor = null;
-				this.page.strokes.push(this.currentStroke);
-				this.events.onStrokeAdded?.(this.page.id, this.currentStroke);
+	private updateLockedShapeHover(x: number, y: number): void {
+		const lockBadges = this.shapeLockOverlayEl.querySelectorAll<HTMLElement>('.betternotebook-shape-lock-badge');
+		if (lockBadges.length === 0) return;
+		for (const badge of Array.from(lockBadges)) {
+			const strokeId = badge.getAttribute('data-stroke-id');
+			const stroke = this.page.strokes.find((s) => s.id === strokeId);
+			const locked = !!stroke?.shape && !!(stroke.isLocked || stroke.shape.isLocked);
+			badge.toggleClass('is-visible', locked && this.isInShapeCorner(this.strokeBounds(stroke), x, y));
+		}
+	}
 
-				this.showShapeHandles(this.currentStroke);
-				this.redrawAll();
-			} else {
-				// Normal freehand stroke
-				if (this.currentStroke && this.currentStroke.points.length > 0) {
-					this.currentStroke.bbox = computeBoundingBox(
-						this.currentStroke.points,
-						this.currentStroke.style.width,
-					);
-					this.page.strokes.push(this.currentStroke);
-					this.events.onStrokeAdded?.(this.page.id, this.currentStroke);
-					this.redrawAll();
-				}
-			}
-		} finally {
-			this.safeReleasePointerCapture(e.pointerId);
-			this.isDrawing = false;
-			this.activePointerId = null;
-			this.currentStroke = null;
-			this.currentPoints = [];
-			this.lastMidPoint = null;
-			this.snappedShape = null;
-			this.isDraftActive = false;
+	private hideAllLockBadges(): void {
+		this.pageEl
+			.querySelectorAll<HTMLElement>('.betternotebook-image-lock-badge, .betternotebook-shape-lock-badge')
+			.forEach((b) => b.removeClass('is-visible'));
+	}
+
+	public renderShapeLockBadges(): void {
+		this.shapeLockOverlayEl.empty();
+		for (const stroke of this.page.strokes) {
+			if (!stroke.shape || (!stroke.isLocked && !stroke.shape.isLocked)) continue;
+
+			const bbox = this.strokeBounds(stroke);
+			const badge = this.shapeLockOverlayEl.createDiv({
+				cls: 'betternotebook-shape-lock-badge',
+				title: t('shape_locked_badge'),
+				attr: { 'data-stroke-id': stroke.id },
+			});
+			setIcon(badge, 'lock');
+			badge.style.left = `${bbox.maxX}px`;
+			badge.style.top = `${bbox.minY}px`;
+
+			badge.addEventListener('pointerdown', (e) => e.stopPropagation());
+			badge.addEventListener('click', (e) => {
+				e.stopPropagation();
+				const current = this.page.strokes.find((s) => s.id === stroke.id);
+				if (current) this.setShapeLocked(current, false);
+			});
+			badge.addEventListener('pointerleave', (e: PointerEvent) => {
+				const pt = this.getCanvasPoint(e);
+				if (!this.isInShapeCorner(bbox, pt.x, pt.y)) badge.removeClass('is-visible');
+			});
 		}
 	}
 
 	// ----------------------------------------------------
-	// Interactive Shape Handles (GoodNotes Editing)
+	// Shapes: selection handles & quick actions
 	// ----------------------------------------------------
+
+	private setShapeLocked(stroke: Stroke, locked: boolean): void {
+		const live = this.editStroke(stroke, (s) => {
+			s.isLocked = locked;
+			if (s.shape) s.shape.isLocked = locked;
+		});
+		if (locked) {
+			this.clearActiveShape();
+		} else {
+			this.showShapeHandles(live);
+		}
+		this.renderShapeLockBadges();
+		new Notice(locked ? t('shape_locked_notice') : t('shape_unlocked_notice'));
+	}
 
 	private ensureRectangleHandles(shape: GeometricShape): void {
 		if (shape.type !== 'rectangle') return;
@@ -1538,15 +1575,109 @@ export class PageCanvas {
 			{ id: 'h_edge_b', x: (cBL.x + cBR.x) / 2, y: (cBL.y + cBR.y) / 2 },
 			{ id: 'h_edge_l', x: (cTL.x + cBL.x) / 2, y: (cTL.y + cBL.y) / 2 },
 		];
-
 		for (const spec of edgeSpecs) {
-			let h = shape.handles.find((handle) => handle.id === spec.id);
+			const h = shape.handles.find((handle) => handle.id === spec.id);
 			if (!h) {
-				h = { id: spec.id, x: spec.x, y: spec.y, role: 'mid' };
-				shape.handles.push(h);
+				shape.handles.push({ id: spec.id, x: spec.x, y: spec.y, role: 'mid' });
 			} else {
 				h.x = spec.x;
 				h.y = spec.y;
+			}
+		}
+	}
+
+	/** Moves a handle of the active shape to (nx, ny) and keeps dependent handles in sync. */
+	private applyHandleDrag(shape: GeometricShape, handleId: string, nx: number, ny: number): void {
+		const handle = shape.handles.find((h) => h.id === handleId);
+		if (!handle) return;
+
+		if (shape.type === 'rectangle') {
+			const corners = shape.handles.filter((h) => h.role === 'corner');
+			if (corners.length === 4) {
+				const sortedByY = [...corners].sort((a, b) => a.y - b.y);
+				const topTwo = [sortedByY[0]!, sortedByY[1]!].sort((a, b) => a.x - b.x);
+				const bottomTwo = [sortedByY[2]!, sortedByY[3]!].sort((a, b) => a.x - b.x);
+				const cTL = topTwo[0]!;
+				const cTR = topTwo[1]!;
+				const cBL = bottomTwo[0]!;
+				const cBR = bottomTwo[1]!;
+
+				if (handleId === 'h_edge_t') {
+					cTL.y = cTR.y = Math.min(ny, cBL.y - 12);
+				} else if (handleId === 'h_edge_b') {
+					cBL.y = cBR.y = Math.max(ny, cTL.y + 12);
+				} else if (handleId === 'h_edge_l') {
+					cTL.x = cBL.x = Math.min(nx, cTR.x - 12);
+				} else if (handleId === 'h_edge_r') {
+					cTR.x = cBR.x = Math.max(nx, cTL.x + 12);
+				} else if (handleId === cTL.id) {
+					cTL.x = Math.min(nx, cTR.x - 12);
+					cTL.y = Math.min(ny, cBL.y - 12);
+					cTR.y = cTL.y;
+					cBL.x = cTL.x;
+				} else if (handleId === cTR.id) {
+					cTR.x = Math.max(nx, cTL.x + 12);
+					cTR.y = Math.min(ny, cBR.y - 12);
+					cTL.y = cTR.y;
+					cBR.x = cTR.x;
+				} else if (handleId === cBR.id) {
+					cBR.x = Math.max(nx, cBL.x + 12);
+					cBR.y = Math.max(ny, cTR.y + 12);
+					cTR.x = cBR.x;
+					cBL.y = cBR.y;
+				} else if (handleId === cBL.id) {
+					cBL.x = Math.min(nx, cBR.x - 12);
+					cBL.y = Math.max(ny, cTL.y + 12);
+					cBR.y = cBL.y;
+					cTL.x = cBL.x;
+				}
+				this.ensureRectangleHandles(shape);
+				return;
+			}
+		}
+
+		const dx = nx - handle.x;
+		const dy = ny - handle.y;
+		handle.x = nx;
+		handle.y = ny;
+
+		if (shape.type === 'circle' && shape.center) {
+			if (handle.role === 'corner') {
+				// Centre handle moves the whole circle
+				shape.center.x = nx;
+				shape.center.y = ny;
+				for (const radH of shape.handles) {
+					if (radH.role === 'radius') {
+						radH.x += dx;
+						radH.y += dy;
+					}
+				}
+			} else if (handle.role === 'radius') {
+				const r = Math.max(8, Math.hypot(nx - shape.center.x, ny - shape.center.y));
+				shape.radiusX = r;
+				shape.radiusY = r;
+				const radXH = shape.handles.find((h) => h.id === 'h_rad_x');
+				const radYH = shape.handles.find((h) => h.id === 'h_rad_y');
+				if (radXH) {
+					radXH.x = shape.center.x + r;
+					radXH.y = shape.center.y;
+				}
+				if (radYH) {
+					radYH.x = shape.center.x;
+					radYH.y = shape.center.y + r;
+				}
+			}
+		}
+	}
+
+	private syncHandleElements(): void {
+		const shape = this.activeShapeStroke?.shape;
+		if (!shape) return;
+		for (const h of shape.handles) {
+			const el = this.shapeOverlayEl.querySelector<HTMLElement>(`[data-handle-id="${h.id}"]`);
+			if (el) {
+				el.style.left = `${h.x}px`;
+				el.style.top = `${h.y}px`;
 			}
 		}
 	}
@@ -1559,14 +1690,15 @@ export class PageCanvas {
 		const shape = stroke.shape;
 		this.ensureRectangleHandles(shape);
 
+		const edgeClass: Record<string, string> = {
+			h_edge_t: ' handle-edge-t',
+			h_edge_b: ' handle-edge-b',
+			h_edge_l: ' handle-edge-l',
+			h_edge_r: ' handle-edge-r',
+		};
+
 		for (const handle of shape.handles) {
-			let extraCls = '';
-			if (shape.type === 'rectangle') {
-				if (handle.id === 'h_edge_t') extraCls = ' handle-edge-t';
-				else if (handle.id === 'h_edge_b') extraCls = ' handle-edge-b';
-				else if (handle.id === 'h_edge_l') extraCls = ' handle-edge-l';
-				else if (handle.id === 'h_edge_r') extraCls = ' handle-edge-r';
-			}
+			const extraCls = shape.type === 'rectangle' ? (edgeClass[handle.id] ?? '') : '';
 			const handleEl = this.shapeOverlayEl.createDiv({
 				cls: `betternotebook-shape-handle role-${handle.role}${extraCls}`,
 				attr: { 'data-handle-id': handle.id },
@@ -1574,280 +1706,146 @@ export class PageCanvas {
 			handleEl.style.left = `${handle.x}px`;
 			handleEl.style.top = `${handle.y}px`;
 
-			let isDraggingHandle = false;
+			const handleId = handle.id;
+			let dragging = false;
+			let dragRect: DOMRect | null = null;
+			const win = this.win();
 
-			const onHandleMove = (ev: MouseEvent | PointerEvent) => {
-				if (!isDraggingHandle) return;
-				const pt = this.getCanvasPoint(ev as PointerEvent);
+			const onMove = (ev: PointerEvent) => {
+				const live = this.activeShapeStroke;
+				if (!dragging || !live?.shape) return;
+				const pt = this.getCanvasPoint(ev, dragRect ?? undefined);
 				const nx = Math.max(0, Math.min(this.cssWidth, pt.x));
 				const ny = Math.max(0, Math.min(this.cssHeight, pt.y));
-
-				// 1. Resizing Rectangles (4 edges + 4 corners)
-				if (shape.type === 'rectangle') {
-					const corners = shape.handles.filter((h) => h.role === 'corner');
-					if (corners.length === 4) {
-						const sortedByY = [...corners].sort((a, b) => a.y - b.y);
-						const topTwo = [sortedByY[0]!, sortedByY[1]!].sort((a, b) => a.x - b.x);
-						const bottomTwo = [sortedByY[2]!, sortedByY[3]!].sort((a, b) => a.x - b.x);
-						const cTL = topTwo[0]!;
-						const cTR = topTwo[1]!;
-						const cBL = bottomTwo[0]!;
-						const cBR = bottomTwo[1]!;
-
-						const edgeT = shape.handles.find((h) => h.id === 'h_edge_t');
-						const edgeR = shape.handles.find((h) => h.id === 'h_edge_r');
-						const edgeB = shape.handles.find((h) => h.id === 'h_edge_b');
-						const edgeL = shape.handles.find((h) => h.id === 'h_edge_l');
-
-						if (handle.id === 'h_edge_t') {
-							const clampedY = Math.min(ny, cBL.y - 12);
-							cTL.y = clampedY;
-							cTR.y = clampedY;
-						} else if (handle.id === 'h_edge_b') {
-							const clampedY = Math.max(ny, cTL.y + 12);
-							cBL.y = clampedY;
-							cBR.y = clampedY;
-						} else if (handle.id === 'h_edge_l') {
-							const clampedX = Math.min(nx, cTR.x - 12);
-							cTL.x = clampedX;
-							cBL.x = clampedX;
-						} else if (handle.id === 'h_edge_r') {
-							const clampedX = Math.max(nx, cTL.x + 12);
-							cTR.x = clampedX;
-							cBR.x = clampedX;
-						} else if (handle.id === cTL.id) {
-							cTL.x = Math.min(nx, cTR.x - 12);
-							cTL.y = Math.min(ny, cBL.y - 12);
-							cTR.y = cTL.y;
-							cBL.x = cTL.x;
-						} else if (handle.id === cTR.id) {
-							cTR.x = Math.max(nx, cTL.x + 12);
-							cTR.y = Math.min(ny, cBR.y - 12);
-							cTL.y = cTR.y;
-							cBR.x = cTR.x;
-						} else if (handle.id === cBR.id) {
-							cBR.x = Math.max(nx, cBL.x + 12);
-							cBR.y = Math.max(ny, cTR.y + 12);
-							cTR.x = cBR.x;
-							cBL.y = cBR.y;
-						} else if (handle.id === cBL.id) {
-							cBL.x = Math.min(nx, cBR.x - 12);
-							cBL.y = Math.max(ny, cTL.y + 12);
-							cBR.y = cBL.y;
-							cTL.x = cBL.x;
-						}
-
-						// Update edge midpoints
-						if (edgeT) { edgeT.x = (cTL.x + cTR.x) / 2; edgeT.y = (cTL.y + cTR.y) / 2; }
-						if (edgeR) { edgeR.x = (cTR.x + cBR.x) / 2; edgeR.y = (cTR.y + cBR.y) / 2; }
-						if (edgeB) { edgeB.x = (cBL.x + cBR.x) / 2; edgeB.y = (cBL.y + cBR.y) / 2; }
-						if (edgeL) { edgeL.x = (cTL.x + cBL.x) / 2; edgeL.y = (cTL.y + cBL.y) / 2; }
-
-						// Synchronize all handle element positions
-						for (const h of shape.handles) {
-							const hEl = this.shapeOverlayEl.querySelector(
-								`[data-handle-id="${h.id}"]`,
-							) as HTMLElement;
-							if (hEl) {
-								hEl.style.left = `${h.x}px`;
-								hEl.style.top = `${h.y}px`;
-							}
-						}
-
-						this.updateFloatingBarPosition();
-						this.redrawAll();
-						return;
-					}
-				}
-
-				handle.x = nx;
-				handle.y = ny;
-				handleEl.style.left = `${nx}px`;
-				handleEl.style.top = `${ny}px`;
-
-				// If moving center of circle, move radius handles along
-				if (shape.type === 'circle' && handle.role === 'corner' && shape.center) {
-					const dx = nx - shape.center.x;
-					const dy = ny - shape.center.y;
-					shape.center.x = nx;
-					shape.center.y = ny;
-					for (const radH of shape.handles) {
-						if (radH.role === 'radius') {
-							radH.x += dx;
-							radH.y += dy;
-							const radEl = this.shapeOverlayEl.querySelector(
-								`[data-handle-id="${radH.id}"]`,
-							) as HTMLElement;
-							if (radEl) {
-								radEl.style.left = `${radH.x}px`;
-								radEl.style.top = `${radH.y}px`;
-							}
-						}
-					}
-				}
-
-				// If dragging circle radius handle, dynamically resize circle and sync handles
-				if (shape.type === 'circle' && handle.role === 'radius' && shape.center) {
-					const r = Math.max(8, Math.hypot(nx - shape.center.x, ny - shape.center.y));
-					shape.radiusX = r;
-					shape.radiusY = r;
-
-					const radXH = shape.handles.find((h) => h.id === 'h_rad_x');
-					const radYH = shape.handles.find((h) => h.id === 'h_rad_y');
-					if (radXH) {
-						radXH.x = shape.center.x + r;
-						radXH.y = shape.center.y;
-						const radXEl = this.shapeOverlayEl.querySelector(
-							`[data-handle-id="${radXH.id}"]`,
-						) as HTMLElement;
-						if (radXEl) {
-							radXEl.style.left = `${radXH.x}px`;
-							radXEl.style.top = `${radXH.y}px`;
-						}
-					}
-					if (radYH) {
-						radYH.x = shape.center.x;
-						radYH.y = shape.center.y + r;
-						const radYEl = this.shapeOverlayEl.querySelector(
-							`[data-handle-id="${radYH.id}"]`,
-						) as HTMLElement;
-						if (radYEl) {
-							radYEl.style.left = `${radYH.x}px`;
-							radYEl.style.top = `${radYH.y}px`;
-						}
-					}
-				}
-
+				const before = this.strokeBounds(live);
+				this.applyHandleDrag(live.shape, handleId, nx, ny);
+				live.bbox = computeShapeBoundingBox(live.shape, live.style.width);
+				this.syncHandleElements();
 				this.updateFloatingBarPosition();
-				this.redrawAll();
+				this.requestRedraw(unionRect(before, live.bbox));
 			};
 
-			const onHandleUp = () => {
-				if (isDraggingHandle) {
-					isDraggingHandle = false;
-					handleEl.removeClass('is-dragging');
-					window.removeEventListener('pointermove', onHandleMove as EventListener);
-					window.removeEventListener('pointerup', onHandleUp as EventListener);
-					window.removeEventListener('pointercancel', onHandleUp as EventListener);
-					stroke.bbox = computeShapeBoundingBox(
-						shape,
-						stroke.style.width,
-					);
-					this.updateFloatingBarPosition();
-					this.events.onPageChanged?.(this.page.id);
-				}
+			const onUp = () => {
+				if (!dragging) return;
+				dragging = false;
+				handleEl.removeClass('is-dragging');
+				win.removeEventListener('pointermove', onMove);
+				win.removeEventListener('pointerup', onUp);
+				win.removeEventListener('pointercancel', onUp);
+				this.updateFloatingBarPosition();
+				this.endEdit();
 			};
 
-			const onHandleDown = (ev: MouseEvent | PointerEvent) => {
+			handleEl.addEventListener('pointerdown', (ev: PointerEvent) => {
 				ev.stopPropagation();
 				ev.preventDefault();
-				isDraggingHandle = true;
+				const current = this.activeShapeStroke;
+				if (!current) return;
+				dragging = true;
+				dragRect = this.canvas.getBoundingClientRect();
+				this.beginEdit();
+				this.detachStroke(current);
 				handleEl.addClass('is-dragging');
-				window.addEventListener('pointermove', onHandleMove as EventListener);
-				window.addEventListener('pointerup', onHandleUp as EventListener);
-				window.addEventListener('pointercancel', onHandleUp as EventListener);
-			};
-
-			handleEl.addEventListener('pointerdown', onHandleDown as EventListener);
+				win.addEventListener('pointermove', onMove);
+				win.addEventListener('pointerup', onUp);
+				win.addEventListener('pointercancel', onUp);
+			});
 		}
 
-		// Create Floating Quick Action Bar above selected shape
-		const bar = this.shapeOverlayEl.createDiv({
-			cls: 'betternotebook-shape-floating-bar',
-		});
-		this.floatingBarEl = bar;
+		this.renderShapeFloatingBar(shape);
+		this.updateFloatingBarPosition();
+	}
 
-		// 1. "Anpassen" Button (Full Options Modal)
+	private dashLabel(ds: DashStyle): string {
+		return ds === 'dashed' ? `┄ ${t('dash_dashed')}` : ds === 'dotted' ? `┈ ${t('dash_dotted')}` : `── ${t('dash_solid')}`;
+	}
+
+	private renderShapeFloatingBar(shape: GeometricShape): void {
+		const bar = this.shapeOverlayEl.createDiv({ cls: 'betternotebook-shape-floating-bar' });
+		this.floatingBarEl = bar;
+		const active = () => this.activeShapeStroke;
+
 		const editBtn = bar.createEl('button', {
 			cls: 'betternotebook-shape-bar-btn',
-			title: 'Form anpassen (Linienstil, Dicke, Transparenz, Füllung)',
+			title: t('shape_bar_edit_tip'),
 		});
-		editBtn.setText('🎨 Anpassen');
+		editBtn.setText(`🎨 ${t('shape_bar_edit')}`);
 		editBtn.addEventListener('click', (ev) => {
 			ev.stopPropagation();
-			this.openShapeOptions(stroke);
+			const s = active();
+			if (s) this.openShapeOptions(s);
 		});
 
 		bar.createDiv({ cls: 'betternotebook-shape-bar-sep' });
 
-		// 2. Quick Line Style Toggle
 		const dashBtn = bar.createEl('button', {
 			cls: 'betternotebook-shape-bar-btn',
-			title: 'Linienstil wechseln (Durchgezogen / Gestrichelt / Gepunktet)',
+			title: t('shape_bar_dash_tip'),
 		});
-		const updateDashBtnText = () => {
-			const ds = stroke.shape?.dashStyle || stroke.style.dashStyle || 'solid';
-			dashBtn.setText(
-				ds === 'dashed' ? '┄ Gestrichelt' : ds === 'dotted' ? '┈ Gepunktet' : '── Voll',
-			);
-		};
-		updateDashBtnText();
+		const currentDash = (s: Stroke | null): DashStyle => s?.shape?.dashStyle || s?.style.dashStyle || 'solid';
+		dashBtn.setText(this.dashLabel(currentDash(active())));
 		dashBtn.addEventListener('click', (ev) => {
 			ev.stopPropagation();
-			const currentDash = stroke.shape?.dashStyle || stroke.style.dashStyle || 'solid';
-			const nextDash: DashStyle =
-				currentDash === 'solid' ? 'dashed' : currentDash === 'dashed' ? 'dotted' : 'solid';
-			stroke.style.dashStyle = nextDash;
-			if (stroke.shape) stroke.shape.dashStyle = nextDash;
-			updateDashBtnText();
-			this.redrawAll();
-			this.events.onPageChanged?.(this.page.id);
+			const s = active();
+			if (!s) return;
+			const cur = currentDash(s);
+			const nextDash: DashStyle = cur === 'solid' ? 'dashed' : cur === 'dashed' ? 'dotted' : 'solid';
+			this.editStroke(s, (live) => {
+				live.style.dashStyle = nextDash;
+				if (live.shape) live.shape.dashStyle = nextDash;
+			});
+			dashBtn.setText(this.dashLabel(nextDash));
 		});
 
-		// 3. Quick Fill Toggle (if closed shape)
 		if (shape.isClosed && shape.type !== 'line') {
 			bar.createDiv({ cls: 'betternotebook-shape-bar-sep' });
 			const fillBtn = bar.createEl('button', {
 				cls: `betternotebook-shape-bar-btn ${shape.hasFill ? 'is-active' : ''}`,
-				title: 'Flächenfüllung umschalten',
+				title: t('shape_bar_fill_tip'),
 			});
-			fillBtn.setText(shape.hasFill ? '🪣 Gefüllt' : '🪣 Keine Füllung');
+			const fillText = (on: boolean) => `🪣 ${on ? t('shape_bar_fill_on') : t('shape_bar_fill_off')}`;
+			fillBtn.setText(fillText(!!shape.hasFill));
 			fillBtn.addEventListener('click', (ev) => {
 				ev.stopPropagation();
-				shape.hasFill = !shape.hasFill;
-				if (shape.hasFill) {
-					shape.fillColor = shape.fillColor || stroke.style.color;
-					shape.fillOpacity = shape.fillOpacity ?? 0.25;
-				}
-				fillBtn.toggleClass('is-active', shape.hasFill);
-				fillBtn.setText(shape.hasFill ? '🪣 Gefüllt' : '🪣 Keine Füllung');
-				this.redrawAll();
-				this.events.onPageChanged?.(this.page.id);
+				const s = active();
+				if (!s?.shape) return;
+				const live = this.editStroke(s, (l) => {
+					if (!l.shape) return;
+					l.shape.hasFill = !l.shape.hasFill;
+					if (l.shape.hasFill) {
+						l.shape.fillColor = l.shape.fillColor || l.style.color;
+						l.shape.fillOpacity = l.shape.fillOpacity ?? 0.25;
+					}
+				});
+				const on = !!live.shape?.hasFill;
+				fillBtn.toggleClass('is-active', on);
+				fillBtn.setText(fillText(on));
 			});
 		}
 
-		// 4. Lock Button
 		bar.createDiv({ cls: 'betternotebook-shape-bar-sep' });
 		const lockBtn = bar.createEl('button', {
 			cls: 'betternotebook-shape-bar-btn',
-			title: 'Form sperren (Fixieren - kann danach ungestört beschrieben werden)',
+			title: t('shape_bar_lock_tip'),
 		});
-		lockBtn.setText('🔒 Sperren');
+		lockBtn.setText(`🔒 ${t('shape_bar_lock')}`);
 		lockBtn.addEventListener('click', (ev) => {
 			ev.stopPropagation();
-			stroke.isLocked = true;
-			if (stroke.shape) stroke.shape.isLocked = true;
-			this.clearActiveShape();
-			this.renderShapeLockBadges();
-			this.redrawAll();
-			this.events.onPageChanged?.(this.page.id);
-			new Notice('Form gesperrt (kann jetzt beschrieben werden)');
+			const s = active();
+			if (s) this.setShapeLocked(s, true);
 		});
 
 		bar.createDiv({ cls: 'betternotebook-shape-bar-sep' });
-
-		// 5. Delete Button
 		const deleteBtn = bar.createEl('button', {
 			cls: 'betternotebook-shape-bar-btn is-danger',
-			title: 'Form löschen',
+			title: t('shape_delete'),
 		});
 		deleteBtn.setText('🗑️');
 		deleteBtn.addEventListener('click', (ev) => {
 			ev.stopPropagation();
-			this.deleteShapeStroke(stroke);
+			const s = active();
+			if (s) this.deleteShapeStroke(s);
 		});
-
-		this.updateFloatingBarPosition();
 	}
 
 	private updateFloatingBarPosition(): void {
@@ -1867,76 +1865,73 @@ export class PageCanvas {
 			maxY = shape.center.y + ry;
 		} else {
 			for (const h of shape.handles) {
-				if (h.x < minX) minX = h.x;
-				if (h.x > maxX) maxX = h.x;
-				if (h.y < minY) minY = h.y;
-				if (h.y > maxY) maxY = h.y;
+				minX = Math.min(minX, h.x);
+				maxX = Math.max(maxX, h.x);
+				minY = Math.min(minY, h.y);
+				maxY = Math.max(maxY, h.y);
 			}
 		}
-
 		if (minX === Infinity) return;
-		const midX = (minX + maxX) / 2;
 
 		const spaceAbove = minY;
 		const spaceBelow = this.cssHeight - maxY;
-		// If near top border of the page (within 95px), place bar BELOW the shape to avoid toolbar overlap
-		const isFlippedBelow =
-			spaceAbove < 95 ? (spaceBelow >= 50 || spaceBelow > spaceAbove) : false;
+		// Near the top edge, place the bar below the shape
+		const isFlippedBelow = spaceAbove < 95 ? spaceBelow >= 50 || spaceBelow > spaceAbove : false;
 		const barY = isFlippedBelow ? maxY + 14 : minY - 14;
-
-		// Clamp X horizontally so the bar never clips past the page boundaries
-		// Bar width is ~240px, half width ~135px
 		const halfBarWidth = 135;
-		const clampedX = Math.max(
-			halfBarWidth + 14,
-			Math.min(this.cssWidth - halfBarWidth - 14, midX),
-		);
+		const clampedX = Math.max(halfBarWidth + 14, Math.min(this.cssWidth - halfBarWidth - 14, (minX + maxX) / 2));
 
 		this.floatingBarEl.style.left = `${clampedX}px`;
 		this.floatingBarEl.style.top = `${barY}px`;
-
 		this.floatingBarEl.toggleClass('is-flipped-below', isFlippedBelow);
 	}
 
 	public deleteShapeStroke(stroke: Stroke): void {
 		this.clearActiveShape();
-		this.page.strokes = this.page.strokes.filter((s) => s.id !== stroke.id);
-		this.redrawAll();
-		this.events.onStrokeErased?.(this.page.id, stroke.id);
-		this.events.onPageChanged?.(this.page.id);
-		new Notice('Form gelöscht', 1500);
+		const bounds = this.strokeBounds(stroke);
+		this.beginEdit();
+		this.page.strokes = this.page.strokes.filter((s) => s !== stroke && s.id !== stroke.id);
+		this.endEdit();
+		this.requestRedraw(bounds);
+		new Notice(t('shape_deleted_notice'), 1500);
+	}
+
+	private getApp(): App | undefined {
+		return this.app ?? (this.win() as unknown as { app?: App }).app;
 	}
 
 	public openShapeOptions(stroke: Stroke): void {
-		let app = this.app;
-		if (!app) {
-			const win = this.canvas.ownerDocument?.defaultView as unknown as { app?: App };
-			if (win?.app) app = win.app;
-		}
+		const app = this.getApp();
 		if (!app) return;
 
-		new ShapeOptionsModal(
+		this.beginEdit();
+		const live = this.detachStroke(stroke);
+		let lastBounds = this.strokeBounds(live);
+
+		const modal = new ShapeOptionsModal(
 			app,
-			stroke,
+			live,
 			() => {
-				if (stroke.shape) {
-					stroke.bbox = computeShapeBoundingBox(
-						stroke.shape,
-						stroke.style.width,
-					);
+				if (live.shape) {
+					live.bbox = computeShapeBoundingBox(live.shape, live.style.width);
 				}
-				if (stroke.isLocked || stroke.shape?.isLocked) {
-					this.clearActiveShape();
-				}
+				invalidateStrokeCache(live);
+				if (live.isLocked || live.shape?.isLocked) this.clearActiveShape();
 				this.renderShapeLockBadges();
-				this.redrawAll();
+				this.requestRedraw(unionRect(lastBounds, this.strokeBounds(live)));
+				lastBounds = this.strokeBounds(live);
 				this.updateFloatingBarPosition();
-				this.events.onPageChanged?.(this.page.id);
 			},
 			() => {
-				this.deleteShapeStroke(stroke);
+				this.deleteShapeStroke(live);
 			},
-		).open();
+		);
+		const originalOnClose = modal.onClose.bind(modal);
+		modal.onClose = () => {
+			originalOnClose();
+			this.endEdit();
+		};
+		modal.open();
 	}
 
 	public clearActiveShape(): void {
@@ -1945,553 +1940,94 @@ export class PageCanvas {
 		this.shapeOverlayEl.empty();
 	}
 
-	public clearStrokes(): void {
-		this.clearActiveShape();
-		if (this.shapeLockOverlayEl) this.shapeLockOverlayEl.empty();
-		this.page.strokes = [];
-		this.redrawAll();
-		this.events.onPageChanged?.(this.page.id);
-	}
-
-	/**
-	 * Dual-mode vector eraser:
-	 * 1. 'stroke' (Strichradierer): Deletes the entire stroke if eraser circle touches it.
-	 * 2. 'precision' (Präzisionsradierer): Erases only the segments of strokes within the circle.
-	 */
-	private eraseAtPoint(x: number, y: number): void {
-		const initialCount = this.page.strokes.length;
-		if (initialCount === 0) return;
-
-		const remainingStrokes: Stroke[] = [];
-		let erasedAny = false;
-
-		const zoom = this.zoomAdaptive ? Math.max(0.1, this.currentZoom) : 1.0;
-		const mode = this.currentStyle.eraserMode || this.eraserMode || 'precision';
-		const radius = (this.currentStyle.eraserRadius || this.eraserRadius || 16) / zoom;
-
-		if (mode === 'stroke') {
-			// Strichradierer: delete entire stroke
-			for (const stroke of this.page.strokes) {
-				if (stroke.isLocked || stroke.shape?.isLocked) {
-					remainingStrokes.push(stroke);
-					continue;
-				}
-				if (isPointNearStroke(stroke, x, y, radius)) {
-					erasedAny = true;
-					if (this.activeShapeStroke?.id === stroke.id) {
-						this.clearActiveShape();
-					}
-					this.events.onStrokeErased?.(this.page.id, stroke.id);
-				} else {
-					remainingStrokes.push(stroke);
-				}
-			}
-		} else {
-			// Präzisionsradierer: split & excise segments
-			for (const stroke of this.page.strokes) {
-				if (stroke.isLocked || stroke.shape?.isLocked) {
-					remainingStrokes.push(stroke);
-					continue;
-				}
-				if (stroke.shape || stroke.points.length <= 2) {
-					if (isPointNearStroke(stroke, x, y, radius)) {
-						erasedAny = true;
-						if (this.activeShapeStroke?.id === stroke.id) {
-							this.clearActiveShape();
-						}
-						this.events.onStrokeErased?.(this.page.id, stroke.id);
-					} else {
-						remainingStrokes.push(stroke);
-					}
-					continue;
-				}
-
-				// Fast AABB check FIRST before scanning points!
-				const bbox = stroke.bbox;
-				if (bbox) {
-					if (
-						x < bbox.minX - radius ||
-						x > bbox.maxX + radius ||
-						y < bbox.minY - radius ||
-						y > bbox.maxY + radius
-					) {
-						remainingStrokes.push(stroke);
-						continue;
-					}
-				}
-
-				const radiusSq = radius * radius;
-				const pointsInside = stroke.points.some((p) => {
-					const dx = p.x - x;
-					const dy = p.y - y;
-					return dx * dx + dy * dy <= radiusSq;
-				});
-				if (!pointsInside && !isPointNearStroke(stroke, x, y, radius)) {
-					remainingStrokes.push(stroke);
-					continue;
-				}
-
-				erasedAny = true;
-				this.events.onStrokeErased?.(this.page.id, stroke.id);
-
-				const segments: Point[][] = [];
-				let curSeg: Point[] = [];
-
-				for (const pt of stroke.points) {
-					const dist = Math.hypot(pt.x - x, pt.y - y);
-					if (dist > radius) {
-						curSeg.push(pt);
-					} else {
-						if (curSeg.length > 0) {
-							segments.push(curSeg);
-							curSeg = [];
-						}
-					}
-				}
-				if (curSeg.length > 0) {
-					segments.push(curSeg);
-				}
-
-				for (const seg of segments) {
-					if (seg.length >= 2) {
-						remainingStrokes.push({
-							id: `stroke_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-							points: seg,
-							style: { ...stroke.style },
-							bbox: computeBoundingBox(seg, stroke.style.width),
-						});
-					} else if (seg.length === 1 && seg[0]) {
-						const p0 = seg[0];
-						remainingStrokes.push({
-							id: `stroke_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-							points: [p0, { ...p0, x: p0.x + 0.1 }],
-							style: { ...stroke.style },
-							bbox: computeBoundingBox([p0], stroke.style.width),
-						});
-					}
-				}
-			}
-		}
-
-		if (erasedAny) {
-			this.page.strokes = remainingStrokes;
-			this.redrawAll();
-			this.events.onPageChanged?.(this.page.id);
-		}
-	}
-
-	private setupContextForStyle(
-		style: StrokeStyle,
-		shape?: GeometricShape,
-		targetCtx: CanvasRenderingContext2D = this.ctx,
-	): void {
-		targetCtx.lineCap = 'round';
-		targetCtx.lineJoin = 'round';
-		targetCtx.strokeStyle = style.color;
-		targetCtx.fillStyle = style.color;
-
-		const dashStyle: DashStyle = shape?.dashStyle || style.dashStyle || 'solid';
-		const w = Math.max(1, style.width);
-		if (dashStyle === 'dashed') {
-			targetCtx.setLineDash([w * 3.2, w * 2.2]);
-		} else if (dashStyle === 'dotted') {
-			targetCtx.setLineDash([0.01, w * 2.2]);
-		} else {
-			targetCtx.setLineDash([]);
-		}
-		targetCtx.lineDashOffset = 0;
-
-		const opacity = shape?.opacity ?? style.opacity ?? 1.0;
-
-		if (style.tool === 'highlighter') {
-			// Multiply mode gives real physical marker blending without muddy overlaps
-			targetCtx.globalCompositeOperation = 'multiply';
-			targetCtx.globalAlpha = 0.55 * opacity;
-		} else {
-			targetCtx.globalCompositeOperation = 'source-over';
-			targetCtx.globalAlpha = Math.max(0.05, Math.min(1.0, opacity));
-		}
-	}
-
-	/**
-	 * Redraws background pattern and all vector strokes.
-	 * Highlighters are layered underneath pen strokes (GoodNotes behavior).
-	 */
-	public redrawAll(): void {
-		// Viewport virtualization: skip redraw completely if page is scrolled off-screen
-		if (!this.isVisible) {
-			this.isDirty = true;
-			return;
-		}
-
-		// 1. Clear background completely
-		this.ctx.save();
-		this.ctx.setTransform(1, 0, 0, 1, 0, 0);
-		this.ctx.globalCompositeOperation = 'source-over';
-		this.ctx.globalAlpha = 1.0;
-		this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-		this.ctx.fillStyle = '#ffffff';
-		this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-		this.ctx.restore();
-
-		this.ctx.setTransform(
-			this.currentDpr,
-			0,
-			0,
-			this.currentDpr,
-			0,
-			0,
-		);
-
-		// 2. Draw page background pattern
-		this.renderBackgroundPattern();
-
-		// 3. Render Images onto canvas (so highlighters and pen strokes appear on top!)
-		for (const img of this.page.images) {
-			const el = this.getImageElement(img);
-			if (el && el.complete && el.naturalWidth > 0) {
-				this.ctx.drawImage(el, img.x, img.y, img.width, img.height);
-			}
-		}
-
-		// 4. Render Highlighters first (layer underneath ink), then Pen and Shape strokes on top
-		const normalStrokes: Stroke[] = [];
-		for (let i = 0; i < this.page.strokes.length; i++) {
-			const s = this.page.strokes[i]!;
-			if (s.style.tool === 'highlighter') {
-				this.renderStroke(s);
-			} else {
-				normalStrokes.push(s);
-			}
-		}
-		for (let i = 0; i < normalStrokes.length; i++) {
-			this.renderStroke(normalStrokes[i]!);
-		}
-
-		// 6. Update Shape lock badges
-		this.renderShapeLockBadges();
-	}
-
-	private imageElements = new Map<string, HTMLImageElement>();
-
-	private getImageElement(img: PageImage): HTMLImageElement {
-		let el = this.imageElements.get(img.id);
-		if (!el || el.src !== img.src) {
-			el = new Image();
-			el.onload = () => {
-				this.redrawAll();
-			};
-			el.src = img.src;
-			this.imageElements.set(img.id, el);
-		}
-		return el;
-	}
-
-	private renderBackgroundPattern(): void {
-		const bg = this.page.background;
-		if (bg === 'blank') return;
-
-		this.ctx.save();
-		this.ctx.globalCompositeOperation = 'source-over';
-
-		if (bg === 'ruled') {
-			this.ctx.strokeStyle = '#e2e8f0';
-			this.ctx.lineWidth = 1;
-			const lineHeight = 34;
-			const topMargin = 60;
-
-			this.ctx.beginPath();
-			for (let y = topMargin; y < this.cssHeight; y += lineHeight) {
-				this.ctx.moveTo(20, y);
-				this.ctx.lineTo(this.cssWidth - 20, y);
-			}
-			this.ctx.stroke();
-		} else if (bg === 'grid') {
-			this.ctx.strokeStyle = '#edf2f7';
-			this.ctx.lineWidth = 1;
-			const gridSize = 24;
-
-			this.ctx.beginPath();
-			for (let x = gridSize; x < this.cssWidth; x += gridSize) {
-				this.ctx.moveTo(x, 0);
-				this.ctx.lineTo(x, this.cssHeight);
-			}
-			for (let y = gridSize; y < this.cssHeight; y += gridSize) {
-				this.ctx.moveTo(0, y);
-				this.ctx.lineTo(this.cssWidth, y);
-			}
-			this.ctx.stroke();
-		} else if (bg === 'dotted') {
-			this.ctx.fillStyle = '#cbd5e1';
-			const dotSpacing = 24;
-			const dotRadius = 1;
-
-			this.ctx.beginPath();
-			for (let x = dotSpacing; x < this.cssWidth; x += dotSpacing) {
-				for (let y = dotSpacing; y < this.cssHeight; y += dotSpacing) {
-					this.ctx.moveTo(x + dotRadius, y);
-					this.ctx.arc(x, y, dotRadius, 0, Math.PI * 2);
-				}
-			}
-			this.ctx.fill();
-		}
-
-		this.ctx.restore();
-	}
-
-	private renderStroke(stroke: Stroke): void {
-		if (stroke.shape) {
-			this.renderGeometricShape(stroke.shape, stroke.style);
-			return;
-		}
-
-		if (stroke.style.tool === 'highlighter') {
-			this.renderHighlighterStroke(stroke);
-			return;
-		}
-
-		const points = stroke.points;
-		if (points.length === 0) return;
-
-		this.ctx.save();
-		this.setupContextForStyle(stroke.style);
-
-		const firstPoint = points[0];
-		if (!firstPoint) {
-			this.ctx.restore();
-			return;
-		}
-
-		if (points.length === 1) {
-			this.ctx.beginPath();
-			this.ctx.arc(
-				firstPoint.x,
-				firstPoint.y,
-				stroke.style.width / 2,
-				0,
-				Math.PI * 2,
-			);
-			this.ctx.fill();
-			this.ctx.restore();
-			return;
-		}
-
-		const secondPoint = points[1];
-		if (!secondPoint) {
-			this.ctx.restore();
-			return;
-		}
-
-		let lastMid = getMidPoint(firstPoint, secondPoint);
-
-		this.ctx.lineWidth = stroke.style.width;
-		this.ctx.beginPath();
-		this.ctx.moveTo(firstPoint.x, firstPoint.y);
-		this.ctx.lineTo(lastMid.x, lastMid.y);
-		for (let i = 2; i < points.length; i++) {
-			const ptPrev = points[i - 1];
-			const ptCurr = points[i];
-			if (!ptPrev || !ptCurr) continue;
-			const mid = getMidPoint(ptPrev, ptCurr);
-			this.ctx.quadraticCurveTo(ptPrev.x, ptPrev.y, mid.x, mid.y);
-			lastMid = mid;
-		}
-		const lastPoint = points[points.length - 1];
-		if (lastPoint) {
-			this.ctx.lineTo(lastPoint.x, lastPoint.y);
-		}
-		this.ctx.stroke();
-		this.ctx.restore();
-	}
-
-	private renderHighlighterStroke(
-		stroke: Stroke,
-		targetCtx: CanvasRenderingContext2D = this.ctx,
-	): void {
-		const points = stroke.points;
-		if (points.length === 0) return;
-
-		const firstPoint = points[0];
-		if (!firstPoint) return;
-
-		targetCtx.save();
-		this.setupContextForStyle(stroke.style, undefined, targetCtx);
-
-		if (points.length === 1) {
-			targetCtx.beginPath();
-			targetCtx.arc(
-				firstPoint.x,
-				firstPoint.y,
-				stroke.style.width / 2,
-				0,
-				Math.PI * 2,
-			);
-			targetCtx.fill();
-			targetCtx.restore();
-			return;
-		}
-
-		targetCtx.lineWidth = stroke.style.width;
-		targetCtx.lineCap = 'round';
-		targetCtx.lineJoin = 'round';
-
-		targetCtx.beginPath();
-		targetCtx.moveTo(firstPoint.x, firstPoint.y);
-
-		for (let i = 1; i < points.length - 1; i++) {
-			const ptCurr = points[i];
-			const ptNext = points[i + 1];
-			if (!ptCurr || !ptNext) continue;
-
-			const mid = getMidPoint(ptCurr, ptNext);
-			targetCtx.quadraticCurveTo(ptCurr.x, ptCurr.y, mid.x, mid.y);
-		}
-
-		const lastPoint = points[points.length - 1];
-		if (lastPoint) {
-			targetCtx.lineTo(lastPoint.x, lastPoint.y);
-		}
-
-		targetCtx.stroke();
-		targetCtx.restore();
-	}
-
-	private renderGeometricShape(shape: GeometricShape, style: StrokeStyle): void {
-		const isClosed = shape.isClosed && shape.type !== 'line';
-
-		// 1. Render Semi-transparent Fill for closed shapes if enabled
-		if (isClosed && shape.hasFill) {
-			this.ctx.save();
-			if (style.tool === 'highlighter') {
-				this.ctx.globalCompositeOperation = 'multiply';
-				this.ctx.fillStyle = shape.fillColor || style.color;
-				const fillAlpha =
-					(shape.fillOpacity ?? 0.35) * (shape.opacity ?? style.opacity ?? 1.0);
-				this.ctx.globalAlpha = Math.max(0.01, Math.min(1.0, fillAlpha));
-			} else {
-				this.ctx.globalCompositeOperation = 'source-over';
-				this.ctx.fillStyle = shape.fillColor || style.color;
-				const fillAlpha =
-					(shape.fillOpacity ?? 0.25) * (shape.opacity ?? style.opacity ?? 1.0);
-				this.ctx.globalAlpha = Math.max(0.01, Math.min(1.0, fillAlpha));
-			}
-
-			if (shape.type === 'circle') {
-				const center = shape.center;
-				if (center) {
-					const rx = shape.radiusX ?? 30;
-					const ry = shape.radiusY ?? rx;
-					this.ctx.beginPath();
-					this.ctx.ellipse(
-						center.x,
-						center.y,
-						Math.max(5, rx),
-						Math.max(5, ry),
-						0,
-						0,
-						Math.PI * 2,
-					);
-					this.ctx.fill();
-				}
-			} else {
-				// Triangle, Rectangle, Quad, Polygon
-				const corners = shape.handles.filter((h) => h.role === 'corner');
-				if (corners.length >= 3) {
-					this.ctx.beginPath();
-					this.ctx.moveTo(corners[0]!.x, corners[0]!.y);
-					for (let i = 1; i < corners.length; i++) {
-						this.ctx.lineTo(corners[i]!.x, corners[i]!.y);
-					}
-					this.ctx.closePath();
-					this.ctx.fill();
-				}
-			}
-			this.ctx.restore();
-		}
-
-		// 2. Render Stroke with line dash and opacity
-		this.ctx.save();
-		this.setupContextForStyle(style, shape);
-		const isHighlighterShape = style.tool === 'highlighter' && isClosed;
-		this.ctx.lineWidth = isHighlighterShape
-			? Math.min(8, Math.max(2, style.width * 0.35))
-			: style.width;
-
-		if (shape.type === 'line') {
-			const start = shape.handles.find((h) => h.role === 'start');
-			const mid = shape.handles.find((h) => h.role === 'mid');
-			const end = shape.handles.find((h) => h.role === 'end');
-			if (!start || !end) {
-				this.ctx.restore();
-				return;
-			}
-
-			this.ctx.beginPath();
-			this.ctx.moveTo(start.x, start.y);
-
-			if (mid) {
-				const chordMidX = (start.x + end.x) / 2;
-				const chordMidY = (start.y + end.y) / 2;
-				const distFromChord = Math.hypot(mid.x - chordMidX, mid.y - chordMidY);
-
-				if (distFromChord < 4) {
-					// Straight Line
-					this.ctx.lineTo(end.x, end.y);
-				} else {
-					// Arc / curved line passing directly through the mid handle
-					const ctrlX = 2 * mid.x - 0.5 * (start.x + end.x);
-					const ctrlY = 2 * mid.y - 0.5 * (start.y + end.y);
-					this.ctx.quadraticCurveTo(ctrlX, ctrlY, end.x, end.y);
-				}
-			} else {
-				this.ctx.lineTo(end.x, end.y);
-			}
-			this.ctx.stroke();
-		} else if (shape.type === 'circle') {
-			const center = shape.center;
-			if (!center) {
-				this.ctx.restore();
-				return;
-			}
-			const rx = shape.radiusX ?? 30;
-			const ry = shape.radiusY ?? rx;
-
-			this.ctx.beginPath();
-			this.ctx.ellipse(center.x, center.y, Math.max(5, rx), Math.max(5, ry), 0, 0, Math.PI * 2);
-			this.ctx.stroke();
-		} else {
-			// Triangle, Rectangle, Quad, Polygon
-			const corners = shape.handles.filter((h) => h.role === 'corner');
-			if (corners.length >= 2) {
-				this.ctx.beginPath();
-				this.ctx.moveTo(corners[0]!.x, corners[0]!.y);
-				for (let i = 1; i < corners.length; i++) {
-					this.ctx.lineTo(corners[i]!.x, corners[i]!.y);
-				}
-				if (shape.isClosed) {
-					this.ctx.closePath();
-				}
-				this.ctx.stroke();
-			}
-		}
-		this.ctx.restore();
-	}
-
 	// ----------------------------------------------------
-	// Image Management
+	// Images
 	// ----------------------------------------------------
 
 	public addImage(img: PageImage): void {
+		this.beginEdit();
 		this.page.images.push(img);
+		this.endEdit();
 		this.renderImages();
-		this.redrawAll();
-		this.events.onImageModified?.(this.page.id, img);
-		this.events.onPageChanged?.(this.page.id);
+		this.requestRedraw(imageRect(img));
+	}
+
+	/**
+	 * Looks up the image currently on the page. Copy-on-write edits (drag, crop,
+	 * undo) replace image objects, so UI callbacks must never keep the object they
+	 * were created with: they hold the id and resolve it when they run.
+	 */
+	private currentImage(id: string): PageImage | null {
+		return this.page.images.find((i) => i.id === id) ?? null;
+	}
+
+	private deleteImage(id: string): void {
+		const img = this.currentImage(id);
+		if (!img) return;
+		this.beginEdit();
+		this.page.images = this.page.images.filter((i) => i !== img && i.id !== img.id);
+		this.endEdit();
+		this.imageElements.delete(img.id);
+		this.renderImages();
+		this.requestRedraw(imageRect(img));
+	}
+
+	private setImageLocked(id: string, locked: boolean): void {
+		const img = this.currentImage(id);
+		if (!img) return;
+		this.editImage(img, (i) => {
+			i.isLocked = locked;
+		});
+		new Notice(locked ? t('img_locked_notice') : t('img_unlocked_notice'));
+	}
+
+	private buildImageMenu(id: string): Menu {
+		const menu = new Menu();
+		const img = this.currentImage(id);
+		if (!img) return menu;
+		menu.addItem((item) =>
+			item
+				.setTitle(img.isLocked ? t('canvas_unlock_position') : t('canvas_lock_position'))
+				.setIcon(img.isLocked ? 'unlock' : 'lock')
+				.onClick(() => this.setImageLocked(id, !img.isLocked)),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle(t('img_crop'))
+				.setIcon('crop')
+				.onClick(() => this.openCropModal(id)),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle(t('img_delete'))
+				.setIcon('trash-2')
+				.onClick(() => this.deleteImage(id)),
+		);
+		return menu;
 	}
 
 	public deselectAllImages(): void {
-		const allWrappers = this.imageOverlayEl.querySelectorAll('.betternotebook-image-wrapper');
-		allWrappers.forEach((el) => el.removeClass('is-selected'));
+		this.imageOverlayEl
+			.querySelectorAll('.betternotebook-image-wrapper')
+			.forEach((el) => el.removeClass('is-selected'));
+	}
+
+	private addOverlayButton(
+		wrapper: HTMLElement,
+		cls: string,
+		title: string,
+		icon: string | null,
+		onClick: () => void,
+	): void {
+		const btn = wrapper.createDiv({ cls, title });
+		if (icon) setIcon(btn, icon);
+		else btn.setText('✕');
+		btn.addEventListener('pointerdown', (e) => e.stopPropagation());
+		btn.addEventListener('click', (e) => {
+			e.preventDefault();
+			e.stopPropagation();
+			onClick();
+		});
 	}
 
 	public renderImages(): void {
@@ -2509,283 +2045,161 @@ export class PageCanvas {
 
 			if (img.isLocked) {
 				wrapper.addClass('is-locked');
-
 				const lockBadge = wrapper.createDiv({
 					cls: 'betternotebook-image-lock-badge',
-					title: 'Bildposition gesperrt (Klicken zum Entsperren)',
+					title: t('img_locked_badge'),
 				});
 				setIcon(lockBadge, 'lock');
-
 				lockBadge.addEventListener('pointerdown', (e) => e.stopPropagation());
 				lockBadge.addEventListener('click', (e) => {
 					e.stopPropagation();
-					img.isLocked = false;
-					this.renderImages();
-					this.events.onImageModified?.(this.page.id, img);
-					this.events.onPageChanged?.(this.page.id);
-					new Notice('Bildposition entsperrt');
+					this.setImageLocked(img.id, false);
 				});
 				lockBadge.addEventListener('pointerleave', (e: PointerEvent) => {
 					const pt = this.getCanvasPoint(e);
-					const cornerW = Math.max(36, Math.min(72, img.width * 0.35));
-					const cornerH = Math.max(36, Math.min(72, img.height * 0.35));
-					const isInside =
-						pt.x >= img.x + img.width - cornerW &&
-						pt.x <= img.x + img.width + 16 &&
-						pt.y >= img.y - 16 &&
-						pt.y <= img.y + cornerH;
-					if (!isInside) {
-						lockBadge.removeClass('is-visible');
-					}
+					if (!this.isInImageCorner(img, pt.x, pt.y)) lockBadge.removeClass('is-visible');
 				});
-
 				continue;
 			}
 
 			wrapper.addClass('is-unlocked');
-
-			const deleteBtn = wrapper.createDiv({
-				cls: 'betternotebook-image-delete-btn',
-				title: 'Bild löschen',
-			});
-			deleteBtn.setText('✕');
-
-			const triggerDelete = (e: Event): void => {
-				e.preventDefault();
-				e.stopPropagation();
-				this.page.images = this.page.images.filter((i) => i.id !== img.id);
-				wrapper.remove();
-				this.redrawAll();
-				this.events.onImageDeleted?.(this.page.id, img);
-				this.events.onPageChanged?.(this.page.id);
-			};
-			deleteBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
-			deleteBtn.addEventListener('click', triggerDelete);
-
-			const lockBtn = wrapper.createDiv({
-				cls: 'betternotebook-image-lock-btn',
-				title: 'Position sperren (Fixieren)',
-			});
-			setIcon(lockBtn, 'unlock');
-
-			const triggerLock = (e: Event): void => {
-				e.preventDefault();
-				e.stopPropagation();
-				img.isLocked = true;
-				this.renderImages();
-				this.events.onImageModified?.(this.page.id, img);
-				this.events.onPageChanged?.(this.page.id);
-				new Notice('Bildposition gesperrt (kann jetzt beschrieben werden)');
-			};
-			lockBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
-			lockBtn.addEventListener('click', triggerLock);
-
-			const cropBtn = wrapper.createDiv({
-				cls: 'betternotebook-image-crop-btn',
-				title: 'Bild zuschneiden',
-			});
-			setIcon(cropBtn, 'crop');
-
-			const triggerCrop = (e: Event): void => {
-				e.preventDefault();
-				e.stopPropagation();
-				this.openCropModal(img);
-			};
-			cropBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
-			cropBtn.addEventListener('click', triggerCrop);
+			this.addOverlayButton(wrapper, 'betternotebook-image-delete-btn', t('img_delete'), null, () =>
+				this.deleteImage(img.id),
+			);
+			this.addOverlayButton(wrapper, 'betternotebook-image-lock-btn', t('canvas_lock_position'), 'unlock', () =>
+				this.setImageLocked(img.id, true),
+			);
+			this.addOverlayButton(wrapper, 'betternotebook-image-crop-btn', t('img_crop'), 'crop', () =>
+				this.openCropModal(img.id),
+			);
 
 			wrapper.addEventListener('contextmenu', (e) => {
 				e.preventDefault();
 				e.stopPropagation();
-				const menu = new Menu();
-				menu.addItem((item) =>
-					item
-						.setTitle(img.isLocked ? 'Position entsperren' : 'Position sperren (Fixieren)')
-						.setIcon(img.isLocked ? 'unlock' : 'lock')
-						.onClick(() => {
-							img.isLocked = !img.isLocked;
-							this.renderImages();
-							this.events.onImageModified?.(this.page.id, img);
-							this.events.onPageChanged?.(this.page.id);
-							new Notice(img.isLocked ? 'Bildposition gesperrt' : 'Bildposition entsperrt');
-						}),
-				);
-				menu.addItem((item) =>
-					item
-						.setTitle('Bild zuschneiden...')
-						.setIcon('crop')
-						.onClick(() => {
-							this.openCropModal(img);
-						}),
-				);
-				menu.addItem((item) =>
-					item
-						.setTitle('Bild löschen')
-						.setIcon('trash-2')
-						.onClick(() => {
-							this.page.images = this.page.images.filter((i) => i.id !== img.id);
-							wrapper.remove();
-							this.redrawAll();
-							this.events.onImageDeleted?.(this.page.id, img);
-							this.events.onPageChanged?.(this.page.id);
-						}),
-				);
-				menu.showAtMouseEvent(e);
+				this.buildImageMenu(img.id).showAtMouseEvent(e);
 			});
 
 			const resizeHandle = wrapper.createDiv({
 				cls: 'betternotebook-image-resize-handle',
-				title: 'Größe anpassen',
+				title: t('img_resize'),
 			});
-
 			this.attachImageInteractions(wrapper, img, resizeHandle);
 		}
 	}
 
-	private openCropModal(img: PageImage): void {
-		let app = this.app;
-		if (!app && typeof window !== 'undefined') {
-			app = (window as unknown as { app?: App }).app;
-		}
-		if (!app) return;
-
+	private openCropModal(id: string): void {
+		const app = this.getApp();
+		const img = this.currentImage(id);
+		if (!app || !img) return;
 		new ImageCropModal(app, img, (result) => {
-			if (!img.originalSrc) {
-				img.originalSrc = img.src;
-			}
-			img.src = result.croppedDataUrl;
-			img.width = result.newWidth;
-			img.height = result.newHeight;
-			this.imageElements.delete(img.id);
-			this.renderImages();
-			this.redrawAll();
-			this.events.onImageModified?.(this.page.id, img);
-			this.events.onPageChanged?.(this.page.id);
+			const live = this.currentImage(id);
+			if (!live) return;
+			this.imageElements.delete(id);
+			this.editImage(live, (i) => {
+				if (!i.originalSrc) i.originalSrc = i.src;
+				i.src = result.croppedDataUrl;
+				i.width = result.newWidth;
+				i.height = result.newHeight;
+			});
 		}).open();
 	}
 
-	private attachImageInteractions(
-		wrapper: HTMLElement,
-		img: PageImage,
-		resizeHandle: HTMLElement,
-	): void {
-		let isDragging = false;
-		let isResizing = false;
+	private attachImageInteractions(wrapper: HTMLElement, img: PageImage, resizeHandle: HTMLElement): void {
+		let mode: 'none' | 'drag' | 'resize' = 'none';
+		let target = img;
+		// The edit (and the copy for undo) only starts once the image really moves,
+		// so a plain click does not create an empty undo step
+		let editing = false;
 		let startX = 0;
 		let startY = 0;
 		let initialLeft = 0;
 		let initialTop = 0;
 		let initialW = 0;
 		let initialH = 0;
-
-		const selectThisImage = (): void => {
-			this.deselectAllImages();
-			wrapper.addClass('is-selected');
-		};
+		let screenScale = 1;
 
 		wrapper.addEventListener('pointerdown', (e: PointerEvent) => {
-			selectThisImage();
-			if (e.target === resizeHandle) {
-				isResizing = true;
-				startX = e.clientX;
-				startY = e.clientY;
-				initialW = img.width;
-				initialH = img.height;
-				try {
-					resizeHandle.setPointerCapture(e.pointerId);
-				} catch {
-					// ignore capture error
-				}
-				e.stopPropagation();
+			this.deselectAllImages();
+			wrapper.addClass('is-selected');
+
+			const el = e.target as HTMLElement;
+			const isResize = el === resizeHandle;
+			if (
+				!isResize &&
+				el.closest(
+					'.betternotebook-image-delete-btn, .betternotebook-image-crop-btn, .betternotebook-image-lock-btn, .betternotebook-image-lock-badge',
+				)
+			) {
+				return;
+			}
+
+			e.stopPropagation();
+			const live = this.currentImage(img.id);
+			if (!live) return;
+			target = live;
+			editing = false;
+			mode = isResize ? 'resize' : 'drag';
+			startX = e.clientX;
+			startY = e.clientY;
+			initialLeft = target.x;
+			initialTop = target.y;
+			initialW = target.width;
+			initialH = target.height;
+			const rect = this.canvas.getBoundingClientRect();
+			screenScale = (rect.width || this.cssWidth) / this.cssWidth || 1;
+			try {
+				(isResize ? resizeHandle : wrapper).setPointerCapture(e.pointerId);
+			} catch {
+				// ignore capture error
+			}
+		});
+
+		const onMove = (e: PointerEvent) => {
+			if (mode === 'none') return;
+			if (!editing) {
+				if (Math.hypot(e.clientX - startX, e.clientY - startY) < 2) return;
+				this.beginEdit();
+				target = this.detachImage(target);
+				editing = true;
+			}
+			const before = imageRect(target);
+			const dx = (e.clientX - startX) / screenScale;
+			if (mode === 'drag') {
+				const dy = (e.clientY - startY) / screenScale;
+				target.x = Math.max(0, Math.min(this.cssWidth - 50, initialLeft + dx));
+				target.y = Math.max(0, Math.min(this.cssHeight - 50, initialTop + dy));
+				wrapper.style.left = `${target.x}px`;
+				wrapper.style.top = `${target.y}px`;
 			} else {
-				const target = e.target as HTMLElement;
-				if (
-					target.closest('.betternotebook-image-delete-btn') ||
-					target.closest('.betternotebook-image-crop-btn') ||
-					target.closest('.betternotebook-image-lock-btn') ||
-					target.closest('.betternotebook-image-lock-badge')
-				) {
-					return;
-				}
-				isDragging = true;
-				startX = e.clientX;
-				startY = e.clientY;
-				initialLeft = img.x;
-				initialTop = img.y;
-				try {
-					wrapper.setPointerCapture(e.pointerId);
-				} catch {
-					// ignore capture error
-				}
-				e.stopPropagation();
-			}
-		});
-
-		wrapper.addEventListener('pointermove', (e: PointerEvent) => {
-			if (isDragging) {
-				const rect = this.canvas.getBoundingClientRect();
-				const scale = (rect.width || this.cssWidth) / this.cssWidth;
-				const dx = (e.clientX - startX) / (scale || 1);
-				const dy = (e.clientY - startY) / (scale || 1);
-				img.x = Math.max(0, Math.min(this.cssWidth - 50, initialLeft + dx));
-				img.y = Math.max(0, Math.min(this.cssHeight - 50, initialTop + dy));
-				wrapper.style.left = `${img.x}px`;
-				wrapper.style.top = `${img.y}px`;
-				this.redrawAll();
-			}
-		});
-
-		resizeHandle.addEventListener('pointermove', (e: PointerEvent) => {
-			if (isResizing) {
-				const rect = this.canvas.getBoundingClientRect();
-				const scale = (rect.width || this.cssWidth) / this.cssWidth;
-				const dx = (e.clientX - startX) / (scale || 1);
 				const aspect = (initialW || 1) / (initialH || 1);
-				const newW = Math.max(50, Math.min(this.cssWidth - img.x, initialW + dx));
-				const newH = Math.max(30, Math.round(newW / aspect));
-				img.width = newW;
-				img.height = newH;
-				wrapper.style.width = `${newW}px`;
-				wrapper.style.height = `${newH}px`;
-				this.redrawAll();
+				const newW = Math.max(50, Math.min(this.cssWidth - target.x, initialW + dx));
+				target.width = newW;
+				target.height = Math.max(30, Math.round(newW / aspect));
+				wrapper.style.width = `${target.width}px`;
+				wrapper.style.height = `${target.height}px`;
 			}
-		});
+			this.requestRedraw(unionRect(before, imageRect(target)));
+		};
+		// Events on the resize handle bubble up to the wrapper
+		wrapper.addEventListener('pointermove', onMove);
 
 		const onEnd = (e: PointerEvent): void => {
-			try {
-				if (wrapper.hasPointerCapture(e.pointerId)) {
-					wrapper.releasePointerCapture(e.pointerId);
+			for (const el of [wrapper, resizeHandle]) {
+				try {
+					if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
+				} catch {
+					// ignore capture error
 				}
-			} catch {
-				// ignore capture error
 			}
-			try {
-				if (resizeHandle.hasPointerCapture(e.pointerId)) {
-					resizeHandle.releasePointerCapture(e.pointerId);
-				}
-			} catch {
-				// ignore capture error
-			}
-			if (isDragging) {
-				isDragging = false;
-				this.redrawAll();
-				this.events.onImageModified?.(this.page.id, img);
-				this.events.onPageChanged?.(this.page.id);
-			}
-			if (isResizing) {
-				isResizing = false;
-				this.redrawAll();
-				this.events.onImageModified?.(this.page.id, img);
-				this.events.onPageChanged?.(this.page.id);
+			if (mode === 'none') return;
+			mode = 'none';
+			if (editing) {
+				editing = false;
+				this.endEdit();
 			}
 		};
-
 		wrapper.addEventListener('pointerup', onEnd);
 		wrapper.addEventListener('pointercancel', onEnd);
 		wrapper.addEventListener('lostpointercapture', onEnd);
-		resizeHandle.addEventListener('pointerup', onEnd);
-		resizeHandle.addEventListener('pointercancel', onEnd);
-		resizeHandle.addEventListener('lostpointercapture', onEnd);
 	}
 }
-

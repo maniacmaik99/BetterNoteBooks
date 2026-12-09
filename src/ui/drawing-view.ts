@@ -13,9 +13,9 @@ import {
 	DEFAULT_LASSO_FILTER,
 	DEFAULT_PALETTE_COLORS,
 } from '../types';
-import { PageCanvas } from '../engine/page-canvas';
+import { PageCanvas, InkSettings } from '../engine/page-canvas';
 import { LassoManager } from '../engine/lasso-manager';
-import { NotebookEngine } from '../engine/notebook-engine';
+import { NotebookEngine, NotebookAction } from '../engine/notebook-engine';
 import { NotebookSidebar } from './notebook-sidebar';
 import { NotebookStore } from '../storage/notebook-store';
 import { PageSettingsModal } from './page-settings-modal';
@@ -67,6 +67,16 @@ export class DrawingView extends TextFileView {
 	private highlighterDashStyle: DashStyle = 'solid';
 	private shapeDashStyle: DashStyle = 'solid';
 
+	// Opacity is kept per tool (the highlighter slider must not change the pen)
+	private highlighterOpacity = 1.0;
+	private shapeOpacity = 1.0;
+
+	// Pages currently near the viewport (maintained by the IntersectionObserver)
+	private visiblePageIds = new Set<string>();
+	private scrollFrame: number | null = null;
+	private isSaving = false;
+	private hasUnsavedChanges = false;
+
 	// Page navigation controls
 	private pageIndicatorEl: HTMLElement | null = null;
 	private prevPageBtn: HTMLButtonElement | null = null;
@@ -113,6 +123,7 @@ export class DrawingView extends TextFileView {
 		this.penDashStyle = plugin.settings?.penDashStyle || 'solid';
 		this.highlighterDashStyle = plugin.settings?.highlighterDashStyle || 'solid';
 		this.shapeDashStyle = plugin.settings?.shapeDashStyle || 'solid';
+		this.shapeOpacity = plugin.settings?.defaultOpacity ?? 1.0;
 
 		this.currentStyle = {
 			color: plugin.settings?.defaultColor || '#242424',
@@ -122,7 +133,7 @@ export class DrawingView extends TextFileView {
 			eraserMode: plugin.settings?.eraserMode || 'precision',
 			eraserRadius: eraserSlots[eraserActiveIdx] || plugin.settings?.eraserRadius || 16,
 			dashStyle: this.penDashStyle,
-			opacity: plugin.settings?.defaultOpacity ?? 1.0,
+			opacity: 1.0,
 			hasFill: plugin.settings?.defaultShapeFill ?? false,
 			fillOpacity: plugin.settings?.defaultShapeFillOpacity ?? 0.25,
 		};
@@ -261,7 +272,8 @@ export class DrawingView extends TextFileView {
 				this.pageCanvases.forEach((pc) => pc.setZoom(zoom));
 			},
 			onGestureEnd: () => {
-				this.pageCanvases.forEach((pc) => pc.updateDprForZoom());
+				// Re-render at the new resolution only once the gesture is over
+				this.pageCanvases.forEach((pc) => pc.updateResolution());
 			},
 			cancelActiveStrokes: () => {
 				this.cancelActiveStrokes();
@@ -271,7 +283,11 @@ export class DrawingView extends TextFileView {
 		this.scrollContainerEl.addEventListener(
 			'scroll',
 			() => {
-				this.onContainerScroll();
+				if (this.scrollFrame !== null) return;
+				this.scrollFrame = window.requestAnimationFrame(() => {
+					this.scrollFrame = null;
+					this.onContainerScroll();
+				});
 			},
 			{ passive: true },
 		);
@@ -334,6 +350,11 @@ export class DrawingView extends TextFileView {
 			}
 		});
 
+		// Color slider drag uses window listeners: register them once for the view's lifetime
+		this.registerDomEvent(window, 'pointermove', (e: PointerEvent) => this.onColorSliderDragMove(e));
+		this.registerDomEvent(window, 'pointerup', () => this.stopColorSliderDrag());
+		this.registerDomEvent(window, 'pointercancel', () => this.stopColorSliderDrag());
+
 		// Render all pages
 		this.renderAllPages();
 	}
@@ -345,21 +366,20 @@ export class DrawingView extends TextFileView {
 					const pageId = entry.target.getAttribute('data-page-id');
 					if (!pageId) continue;
 
-					const pageCanvas = this.pageCanvases.get(pageId);
-					if (pageCanvas) {
-						pageCanvas.setVisibility(entry.isIntersecting);
-						if (entry.isIntersecting) {
-							this.activePageId = pageId;
-							this.sidebar.setActivePageId(pageId);
-							this.updatePageIndicator();
-						}
+					if (entry.isIntersecting) {
+						this.visiblePageIds.add(pageId);
+					} else {
+						this.visiblePageIds.delete(pageId);
 					}
+					// Off-screen pages release their pixel memory; nearby pages render ahead of time
+					this.pageCanvases.get(pageId)?.setVisibility(entry.isIntersecting);
 				}
+				this.onContainerScroll();
 			},
 			{
 				root: this.scrollContainerEl,
-				rootMargin: '200px 0px 200px 0px',
-				threshold: 0.05,
+				rootMargin: '100% 0px 100% 0px',
+				threshold: 0,
 			},
 		);
 	}
@@ -378,8 +398,14 @@ export class DrawingView extends TextFileView {
 	private renderToolbar(): void {
 		this.toolbarEl.empty();
 
+		// Three zones: navigation (start), the pen case (center), page/view (end).
+		// On narrow panes the center zone moves to its own row (see styles.css).
+		const startZone = this.toolbarEl.createDiv({ cls: 'betternotebook-toolbar-zone is-start' });
+		const centerZone = this.toolbarEl.createDiv({ cls: 'betternotebook-toolbar-zone is-center' });
+		const endZone = this.toolbarEl.createDiv({ cls: 'betternotebook-toolbar-zone is-end' });
+
 		// Sidebar Toggle
-		const sidebarToggleBtn = this.toolbarEl.createEl('button', {
+		const sidebarToggleBtn = startZone.createEl('button', {
 			cls: `betternotebook-tool-btn ${this.sidebarVisible ? 'is-active' : ''}`,
 			title: t('toolbar_toggle_sidebar'),
 		});
@@ -394,10 +420,33 @@ export class DrawingView extends TextFileView {
 		});
 
 		// Notebook Selector Dropdown
-		this.renderNotebookSelector();
+		this.renderNotebookSelector(startZone);
+
+		// Undo & Redo (next to the notebook, like in most note apps)
+		const historyGroup = startZone.createDiv({
+			cls: 'betternotebook-toolbar-group history',
+		});
+
+		const undoBtn = historyGroup.createEl('button', {
+			cls: 'betternotebook-action-btn is-directional',
+			title: t('toolbar_undo'),
+		});
+		setIcon(undoBtn, 'undo-2');
+		undoBtn.addEventListener('click', () => {
+			this.applyHistory(this.engine.undo());
+		});
+
+		const redoBtn = historyGroup.createEl('button', {
+			cls: 'betternotebook-action-btn is-directional',
+			title: t('toolbar_redo'),
+		});
+		setIcon(redoBtn, 'redo-2');
+		redoBtn.addEventListener('click', () => {
+			this.applyHistory(this.engine.redo());
+		});
 
 		// Tools Group (Pen, Highlighter, Eraser, Shapes)
-		const toolsGroup = this.toolbarEl.createDiv({
+		const toolsGroup = centerZone.createDiv({
 			cls: 'betternotebook-toolbar-group tools',
 		});
 
@@ -419,7 +468,7 @@ export class DrawingView extends TextFileView {
 			});
 			const btn = wrapper.createEl('button', {
 				cls: `betternotebook-tool-btn ${isActive ? 'is-active' : ''} ${tool === 'pen' && this.stylusOnlyMode ? 'has-stylus-mode' : ''}`,
-				title: `${tooltip} (Klick: Auswählen • Klick/Rechtsklick wenn aktiv: Menü)`,
+				title: `${tooltip} (${t('toolbar_tool_hint')})`,
 			});
 			btn.type = 'button';
 			try {
@@ -434,7 +483,7 @@ export class DrawingView extends TextFileView {
 
 			const caret = wrapper.createEl('button', {
 				cls: `betternotebook-tool-caret-btn ${isActive ? 'is-active' : ''}`,
-				title: `${tooltip} Menü (Linienstile & Optionen)`,
+				title: `${tooltip} – ${t('toolbar_tool_options')}`,
 			});
 			caret.type = 'button';
 			setIcon(caret, 'chevron-down');
@@ -481,6 +530,9 @@ export class DrawingView extends TextFileView {
 			} else {
 				this.currentStyle.dashStyle = 'solid';
 			}
+			this.currentStyle.opacity =
+				tool === 'highlighter' ? this.highlighterOpacity : tool === 'shape' ? this.shapeOpacity : 1.0;
+			this.pageCanvases.forEach((pc) => pc.setStyle({ opacity: this.currentStyle.opacity }));
 
 			if (tool === 'eraser') {
 				const eraserSlots = this.plugin.settings?.eraserRadiusSlots || [12, 28];
@@ -615,7 +667,7 @@ export class DrawingView extends TextFileView {
 		});
 
 		// Colors Group (Horizontal Scrollable Carousel / Slider)
-		const colorsGroup = this.toolbarEl.createDiv({
+		const colorsGroup = centerZone.createDiv({
 			cls: 'betternotebook-toolbar-group colors',
 		});
 
@@ -657,13 +709,13 @@ export class DrawingView extends TextFileView {
 		this.renderColorPalette();
 
 		// Dynamic Size Slots Group (Stroke / Eraser)
-		this.sizeSlotsGroupEl = this.toolbarEl.createDiv({
+		this.sizeSlotsGroupEl = centerZone.createDiv({
 			cls: 'betternotebook-toolbar-group stroke-widths',
 		});
 		this.renderSizeSlots();
 
 		// Insert Image & Documents
-		const insertGroup = this.toolbarEl.createDiv({
+		const insertGroup = centerZone.createDiv({
 			cls: 'betternotebook-toolbar-group insert',
 		});
 
@@ -690,12 +742,12 @@ export class DrawingView extends TextFileView {
 		});
 
 		// Page Management & Navigation Group
-		const pageGroup = this.toolbarEl.createDiv({
+		const pageGroup = endZone.createDiv({
 			cls: 'betternotebook-toolbar-group page-controls',
 		});
 
 		this.prevPageBtn = pageGroup.createEl('button', {
-			cls: 'betternotebook-action-btn',
+			cls: 'betternotebook-action-btn is-directional',
 			title: t('toolbar_prev_page'),
 		});
 		setIcon(this.prevPageBtn, 'chevron-left');
@@ -712,7 +764,7 @@ export class DrawingView extends TextFileView {
 		});
 
 		this.nextPageBtn = pageGroup.createEl('button', {
-			cls: 'betternotebook-action-btn',
+			cls: 'betternotebook-action-btn is-directional',
 			title: t('toolbar_next_page'),
 		});
 		setIcon(this.nextPageBtn, 'chevron-right');
@@ -731,11 +783,10 @@ export class DrawingView extends TextFileView {
 		const curBgLabel = bgLabels[curBg] || curBg;
 
 		const addPageBtn = pageGroup.createEl('button', {
-			cls: 'betternotebook-action-btn with-text',
+			cls: 'betternotebook-action-btn',
 			title: `${t('sidebar_new_page')} (${curFormat} • ${curBgLabel})`,
 		});
 		setIcon(addPageBtn, 'file-plus');
-		addPageBtn.createSpan({ text: t('toolbar_add_page') });
 		addPageBtn.addEventListener('click', () => {
 			this.addNewPage();
 		});
@@ -875,39 +926,8 @@ export class DrawingView extends TextFileView {
 
 		this.updatePageIndicator();
 
-		// Undo & Redo Group
-		const historyGroup = this.toolbarEl.createDiv({
-			cls: 'betternotebook-toolbar-group history',
-		});
-
-		const undoBtn = historyGroup.createEl('button', {
-			cls: 'betternotebook-action-btn',
-			title: t('toolbar_undo'),
-		});
-		setIcon(undoBtn, 'undo-2');
-		undoBtn.addEventListener('click', () => {
-			const undone = this.engine.undo();
-			if (undone) {
-				this.refreshAffectedPages();
-				this.scheduleSave();
-			}
-		});
-
-		const redoBtn = historyGroup.createEl('button', {
-			cls: 'betternotebook-action-btn',
-			title: t('toolbar_redo'),
-		});
-		setIcon(redoBtn, 'redo-2');
-		redoBtn.addEventListener('click', () => {
-			const redone = this.engine.redo();
-			if (redone) {
-				this.refreshAffectedPages();
-				this.scheduleSave();
-			}
-		});
-
 		// Zoom Controls Group
-		const zoomGroup = this.toolbarEl.createDiv({
+		const zoomGroup = endZone.createDiv({
 			cls: 'betternotebook-toolbar-group zoom-controls',
 		});
 
@@ -939,7 +959,7 @@ export class DrawingView extends TextFileView {
 		});
 
 		// Save / Storage Group
-		const saveGroup = this.toolbarEl.createDiv({
+		const saveGroup = endZone.createDiv({
 			cls: 'betternotebook-toolbar-group save-controls',
 		});
 
@@ -1000,37 +1020,33 @@ export class DrawingView extends TextFileView {
 			vp.scrollBy({ left: 64, behavior: 'smooth' });
 		});
 
-		// 4. Pointer dragging for touch / stylus / mouse swiping
-		let isDown = false;
-		let startX = 0;
-		let startScrollLeft = 0;
-
+		// 4. Pointer dragging for touch / stylus / mouse swiping (move/up handled by
+		//    window listeners registered once in onOpen)
 		vp.addEventListener('pointerdown', (e: PointerEvent) => {
-			isDown = true;
-			startX = e.clientX;
-			startScrollLeft = vp.scrollLeft;
+			this.colorDrag = { startX: e.clientX, startScrollLeft: vp.scrollLeft };
 			this.isColorDragging = false;
 		});
+	}
 
-		window.addEventListener('pointermove', (e: PointerEvent) => {
-			if (!isDown) return;
-			const dx = e.clientX - startX;
-			if (Math.abs(dx) > 4) {
-				this.isColorDragging = true;
-				vp.scrollLeft = startScrollLeft - dx;
-			}
-		});
+	private colorDrag: { startX: number; startScrollLeft: number } | null = null;
 
-		const stopDrag = () => {
-			if (isDown) {
-				isDown = false;
-				window.setTimeout(() => {
-					this.isColorDragging = false;
-				}, 50);
-			}
-		};
-		window.addEventListener('pointerup', stopDrag);
-		window.addEventListener('pointercancel', stopDrag);
+	private onColorSliderDragMove(e: PointerEvent): void {
+		const drag = this.colorDrag;
+		const vp = this.colorSliderViewportEl;
+		if (!drag || !vp) return;
+		const dx = e.clientX - drag.startX;
+		if (Math.abs(dx) > 4) {
+			this.isColorDragging = true;
+			vp.scrollLeft = drag.startScrollLeft - dx;
+		}
+	}
+
+	private stopColorSliderDrag(): void {
+		if (!this.colorDrag) return;
+		this.colorDrag = null;
+		window.setTimeout(() => {
+			this.isColorDragging = false;
+		}, 50);
 	}
 
 	private updateColorSliderNavState(): void {
@@ -1061,7 +1077,7 @@ export class DrawingView extends TextFileView {
 					}
 					this.renderColorPalette();
 					this.renderSizeSlots();
-					new Notice(`Farbe ${selectedHex} zur Palette hinzugefügt`);
+					new Notice(`${t('notice_color_added')}: ${selectedHex}`);
 				})();
 			},
 		).open();
@@ -1077,7 +1093,7 @@ export class DrawingView extends TextFileView {
 			const isActive = this.currentStyle.color.toLowerCase() === hex.toLowerCase();
 			const colorBtn = this.colorButtonsContainerEl!.createEl('button', {
 				cls: `betternotebook-color-btn ${isActive ? 'is-active' : ''}`,
-				title: `${hex} (Rechtsklick zum Entfernen)`,
+				title: `${hex} (${t('color_remove_hint')})`,
 			});
 			colorBtn.type = 'button';
 			colorBtn.style.backgroundColor = hex;
@@ -1096,7 +1112,7 @@ export class DrawingView extends TextFileView {
 				menu.setUseNativeMenu(false);
 				menu.addItem((item) =>
 					item
-						.setTitle(`Farbe ${hex} entfernen`)
+						.setTitle(`${t('color_remove')} ${hex}`)
 						.setIcon('trash')
 						.onClick(async () => {
 							this.plugin.settings.customColors = this.plugin.settings.customColors.filter(
@@ -1166,25 +1182,10 @@ export class DrawingView extends TextFileView {
 			this.zoomContentEl,
 			page,
 			this.currentStyle,
-			this.plugin.settings?.pressureSensitivity ?? 2.0,
 			{
-				onStrokeAdded: (_pageId, stroke) => {
-					this.engine.recordStrokeAdded(page.id, stroke);
-					this.scheduleSave();
-				},
-				onStrokeErased: (_pageId, strokeId) => {
-					const erased = page.strokes.find((s) => s.id === strokeId);
-					if (erased) {
-						this.engine.recordStrokeErased(page.id, erased);
-					}
-					this.scheduleSave();
-				},
-				onImageModified: () => {
-					this.scheduleSave();
-				},
-				onImageDeleted: (_pageId, image) => {
-					this.engine.recordImageDeleted(page.id, image);
-					this.scheduleSave();
+				snapshotPage: () => this.engine.snapshotPage(page.id),
+				commitPageEdit: (snap) => {
+					this.engine.commitPageEdit(snap);
 				},
 				onPageChanged: () => {
 					this.scheduleSave();
@@ -1195,6 +1196,7 @@ export class DrawingView extends TextFileView {
 				getCustomColors: () => {
 					return this.plugin.settings?.customColors ?? DEFAULT_PALETTE_COLORS;
 				},
+				getInkSettings: () => this.getInkSettings(),
 			},
 			this.app,
 		);
@@ -1252,20 +1254,20 @@ export class DrawingView extends TextFileView {
 	}
 
 	public deletePage(pageId: string): void {
-		const pc = this.pageCanvases.get(pageId);
-		if (pc) {
-			if (this.intersectionObserver) {
-				this.intersectionObserver.unobserve(pc.pageEl);
-			}
-			pc.destroy();
-			this.pageCanvases.delete(pageId);
-		}
-
+		// Ask the engine first: the last page cannot be deleted
 		const deleted = this.engine.deletePage(pageId);
 		if (!deleted) {
 			new Notice(t('sidebar_cannot_delete_last'));
 			return;
 		}
+
+		const pc = this.pageCanvases.get(pageId);
+		if (pc) {
+			this.intersectionObserver?.unobserve(pc.pageEl);
+			pc.destroy();
+			this.pageCanvases.delete(pageId);
+		}
+		this.visiblePageIds.delete(pageId);
 
 		// Reindex headers
 		this.pageCanvases.forEach((c) => c.updateHeader());
@@ -1411,13 +1413,14 @@ export class DrawingView extends TextFileView {
 	private onContainerScroll(): void {
 		if (!this.scrollContainerEl) return;
 		const containerRect = this.scrollContainerEl.getBoundingClientRect();
-		const pages = this.engine.getPages();
 		let closestPageId = this.activePageId;
 		let minDiff = Infinity;
 
-		for (const page of pages) {
-			const pc = this.pageCanvases.get(page.id);
-			if (!pc) continue;
+		// Only pages near the viewport can be the active one: avoids measuring every page
+		for (const pageId of this.visiblePageIds) {
+			const pc = this.pageCanvases.get(pageId);
+			const page = pc?.page;
+			if (!pc || !page) continue;
 			const r = pc.pageEl.getBoundingClientRect();
 			const diff = Math.abs(r.top - containerRect.top);
 			if (diff < minDiff) {
@@ -1682,8 +1685,11 @@ export class DrawingView extends TextFileView {
 				this.setHighlighterDashStyle(dash);
 			},
 			onOpacityChange: (opacity) => {
-				this.currentStyle.opacity = opacity;
-				this.pageCanvases.forEach((pc) => pc.setStyle({ opacity }));
+				this.highlighterOpacity = opacity;
+				if (this.currentStyle.tool === 'highlighter') {
+					this.currentStyle.opacity = opacity;
+					this.pageCanvases.forEach((pc) => pc.setStyle({ opacity }));
+				}
 			},
 			onClose: () => {
 				this.highlighterPopover = null;
@@ -1781,11 +1787,8 @@ export class DrawingView extends TextFileView {
 		this.plugin.settings.eraserMode = mode;
 		void this.plugin.saveSettings();
 		this.renderToolbar();
-		const label =
-			mode === 'stroke'
-				? 'Strichradierer (Ganze Striche)'
-				: 'Präzisionsradierer (Teile wegradieren)';
-		new Notice(`Radierer-Modus: ${label}`);
+		const label = mode === 'stroke' ? t('popover_eraser_stroke') : t('popover_eraser_precision');
+		new Notice(`${t('notice_eraser_mode')} ${label}`);
 	}
 
 	public toggleEraserMode(): void {
@@ -1805,7 +1808,7 @@ export class DrawingView extends TextFileView {
 		this.plugin.settings.eraserRadiusSlots[activeIdx] = radius;
 		void this.plugin.saveSettings();
 		this.renderSizeSlots();
-		new Notice(`Radierer-Größe: ${Math.round(radius)} px`);
+		new Notice(`${t('popover_eraser_size')}: ${Math.round(radius)} px`);
 	}
 
 	public setPenDashStyle(dashStyle: DashStyle): void {
@@ -1816,13 +1819,7 @@ export class DrawingView extends TextFileView {
 			this.currentStyle.dashStyle = dashStyle;
 			this.pageCanvases.forEach((pc) => pc.setStyle({ dashStyle }));
 		}
-		const label =
-			dashStyle === 'dashed'
-				? 'Gestrichelt'
-				: dashStyle === 'dotted'
-					? 'Gepunktet'
-					: 'Durchgezogen';
-		new Notice(`Stift-Linienstil: ${label}`, 1500);
+		new Notice(`${t('notice_pen_dash')} ${this.dashLabel(dashStyle)}`, 1500);
 	}
 
 	public setHighlighterDashStyle(dashStyle: DashStyle): void {
@@ -1833,13 +1830,7 @@ export class DrawingView extends TextFileView {
 			this.currentStyle.dashStyle = dashStyle;
 			this.pageCanvases.forEach((pc) => pc.setStyle({ dashStyle }));
 		}
-		const label =
-			dashStyle === 'dashed'
-				? 'Gestrichelt'
-				: dashStyle === 'dotted'
-					? 'Gepunktet'
-					: 'Durchgezogen';
-		new Notice(`Textmarker-Linienstil: ${label}`, 1500);
+		new Notice(`${t('notice_highlighter_dash')} ${this.dashLabel(dashStyle)}`, 1500);
 	}
 
 	public setShapeDashStyle(dashStyle: DashStyle): void {
@@ -1850,23 +1841,24 @@ export class DrawingView extends TextFileView {
 			this.currentStyle.dashStyle = dashStyle;
 			this.pageCanvases.forEach((pc) => pc.setStyle({ dashStyle }));
 		}
-		const label =
-			dashStyle === 'dashed'
-				? 'Gestrichelt'
-				: dashStyle === 'dotted'
-					? 'Gepunktet'
-					: 'Durchgezogen';
-		new Notice(`Formen-Linienstil: ${label}`, 1500);
+		new Notice(`${t('notice_shape_dash')} ${this.dashLabel(dashStyle)}`, 1500);
 	}
 
 
 
+	private dashLabel(dashStyle: DashStyle): string {
+		return dashStyle === 'dashed' ? t('dash_dashed') : dashStyle === 'dotted' ? t('dash_dotted') : t('dash_solid');
+	}
+
 	public setShapeOpacity(opacity: number): void {
-		this.currentStyle.opacity = opacity;
+		this.shapeOpacity = opacity;
 		this.plugin.settings.defaultOpacity = opacity;
 		void this.plugin.saveSettings();
-		this.pageCanvases.forEach((pc) => pc.setStyle({ opacity }));
-		new Notice(`Linien-Deckkraft: ${Math.round(opacity * 100)}%`, 1500);
+		if (this.currentStyle.tool === 'shape') {
+			this.currentStyle.opacity = opacity;
+			this.pageCanvases.forEach((pc) => pc.setStyle({ opacity }));
+		}
+		new Notice(`${t('popover_line_opacity')}: ${Math.round(opacity * 100)}%`, 1500);
 	}
 
 	public toggleShapeFill(): void {
@@ -1880,24 +1872,14 @@ export class DrawingView extends TextFileView {
 				fillOpacity: this.currentStyle.fillOpacity,
 			}),
 		);
-		new Notice(
-			this.currentStyle.hasFill
-				? 'Flächenfüllung: Aktiviert'
-				: 'Flächenfüllung: Deaktiviert',
-			1500,
-		);
+		new Notice(this.currentStyle.hasFill ? t('notice_fill_on') : t('notice_fill_off'), 1500);
 	}
 
 	public setLassoMode(mode: LassoSelectionMode): void {
 		this.currentStyle.lassoMode = mode;
 		this.pageCanvases.forEach((pc) => pc.setStyle({ lassoMode: mode }));
 		this.renderToolbar();
-		new Notice(
-			mode === 'rectangle'
-				? 'Lasso-Modus: Rechteck-Rahmen'
-				: 'Lasso-Modus: Freihand-Schleife',
-			1500,
-		);
+		new Notice(`${t('toolbar_lasso')}: ${mode === 'rectangle' ? t('lasso_rectangle') : t('lasso_freehand')}`, 1500);
 	}
 
 	public toggleLassoFilterAll(): void {
@@ -1912,12 +1894,7 @@ export class DrawingView extends TextFileView {
 		this.currentStyle.lassoFilter = current;
 		this.pageCanvases.forEach((pc) => pc.setStyle({ lassoFilter: current }));
 		this.renderToolbar();
-		new Notice(
-			current.all
-				? 'Lasso: Alles markieren (Stumpfer Modus) AKTIV'
-				: 'Lasso: Feinfilter aktiv',
-			1500,
-		);
+		new Notice(`${t('toolbar_lasso')}: ${current.all ? t('lasso_all_on') : t('lasso_filter_active')}`, 1500);
 	}
 
 	public toggleLassoFilter(
@@ -1956,11 +1933,23 @@ export class DrawingView extends TextFileView {
 		}
 	}
 
-	private refreshAffectedPages(): void {
-		this.pageCanvases.forEach((pc) => {
-			pc.redrawAll();
-			pc.renderImages();
-		});
+	/** Updates the UI after undo/redo. */
+	private applyHistory(action: NotebookAction | null): void {
+		if (!action) return;
+		if (action.type === 'page_edit') {
+			this.pageCanvases.get(action.pageId)?.refresh();
+		} else {
+			// A page was added or removed: rebuild the page list
+			const scrollTop = this.scrollContainerEl.scrollTop;
+			this.renderAllPages();
+			this.scrollContainerEl.scrollTop = scrollTop;
+			if (!this.activePageId || !this.pageCanvases.has(this.activePageId)) {
+				this.activePageId = this.engine.getPages()[0]?.id ?? null;
+			}
+			this.sidebar.refresh();
+			this.updatePageIndicator();
+		}
+		this.scheduleSave();
 	}
 
 	// ----------------------------------------------------
@@ -1972,7 +1961,7 @@ export class DrawingView extends TextFileView {
 		menu.setUseNativeMenu(false);
 		menu.addItem((item) =>
 			item
-				.setTitle('Datei vom Gerät / PC auswählen...')
+				.setTitle(t('img_source_device'))
 				.setIcon('folder-open')
 				.onClick(() => {
 					this.openImageFileDialog();
@@ -1980,7 +1969,7 @@ export class DrawingView extends TextFileView {
 		);
 		menu.addItem((item) =>
 			item
-				.setTitle('Bild aus Obsidian Vault auswählen...')
+				.setTitle(t('img_source_vault'))
 				.setIcon('vault')
 				.onClick(() => {
 					this.openVaultImageDialog();
@@ -1988,7 +1977,7 @@ export class DrawingView extends TextFileView {
 		);
 		menu.addItem((item) =>
 			item
-				.setTitle('Aus Zwischenablage einfügen (Strg+V)')
+				.setTitle(t('img_source_clipboard'))
 				.setIcon('clipboard')
 				.onClick(() => {
 					void this.pasteImageFromClipboard();
@@ -2060,7 +2049,7 @@ export class DrawingView extends TextFileView {
 			};
 			reader.readAsDataURL(blob);
 		} catch (err) {
-			new Notice(`Fehler beim Laden des Bildes: ${String(err)}`);
+			new Notice(`${t('img_load_error')} ${String(err)}`);
 		}
 	}
 
@@ -2082,9 +2071,9 @@ export class DrawingView extends TextFileView {
 					}
 				}
 			}
-			new Notice('Kein Bild in der Zwischenablage gefunden. Nutze Strg+V.');
+			new Notice(t('img_clipboard_empty'));
 		} catch {
-			new Notice('Zugriff auf Zwischenablage nicht gestattet. Bitte Strg+V nutzen.');
+			new Notice(t('img_clipboard_denied'));
 		}
 	}
 
@@ -2113,7 +2102,7 @@ export class DrawingView extends TextFileView {
 
 			const pageImg: PageImage = {
 				id: `img_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-				src: dataUrl,
+				src: downscaleImage(img, dataUrl),
 				x: posX,
 				y: posY,
 				width: w,
@@ -2121,9 +2110,7 @@ export class DrawingView extends TextFileView {
 			};
 
 			pc.addImage(pageImg);
-			this.engine.recordImageAdded(targetPageId, pageImg);
-			this.scheduleSave();
-			new Notice('Bild eingefügt');
+			new Notice(t('img_inserted'));
 		};
 		img.src = dataUrl;
 	}
@@ -2132,10 +2119,9 @@ export class DrawingView extends TextFileView {
 	// Notebook Management & Persistence
 	// ----------------------------------------------------
 
-	private saveStatusDebounce: number | null = null;
 
-	private renderNotebookSelector(): void {
-		const notebookBtn = this.toolbarEl.createEl('button', {
+	private renderNotebookSelector(host: HTMLElement): void {
+		const notebookBtn = host.createEl('button', {
 			cls: 'betternotebook-notebook-selector-btn',
 			title: t('menu_manage_notebooks'),
 		});
@@ -2264,7 +2250,7 @@ export class DrawingView extends TextFileView {
 					await this.save();
 					await this.store.renameNotebookFile(this.file!, trimmed);
 					this.updateNotebookTitleUI();
-					new Notice(`Notizbuch umbenannt in "${trimmed}"`);
+					new Notice(`${t('notice_notebook_renamed')} "${trimmed}"`);
 				})();
 			},
 		);
@@ -2274,45 +2260,66 @@ export class DrawingView extends TextFileView {
 	private updateSaveStatus(status: 'saved' | 'saving' | 'dirty'): void {
 		if (!this.saveStatusEl) return;
 		this.saveStatusEl.empty();
-		if (status === 'saving') {
-			this.saveStatusEl.addClass('is-saving');
-			const icon = this.saveStatusEl.createSpan({ cls: 'betternotebook-save-icon' });
-			setIcon(icon, 'loader');
-			this.saveStatusEl.createSpan({ text: 'Speichern...' });
-		} else if (status === 'dirty') {
-			this.saveStatusEl.removeClass('is-saving');
-			const icon = this.saveStatusEl.createSpan({ cls: 'betternotebook-save-icon' });
-			setIcon(icon, 'alert-circle');
-			this.saveStatusEl.createSpan({ text: 'Ungespeichert' });
-		} else {
-			this.saveStatusEl.removeClass('is-saving');
-			const icon = this.saveStatusEl.createSpan({ cls: 'betternotebook-save-icon' });
-			setIcon(icon, 'check');
-			this.saveStatusEl.createSpan({ text: 'Gespeichert' });
-		}
+		this.saveStatusEl.toggleClass('is-saving', status === 'saving');
+		const icon = this.saveStatusEl.createSpan({ cls: 'betternotebook-save-icon' });
+		setIcon(icon, status === 'saving' ? 'loader' : status === 'dirty' ? 'alert-circle' : 'check');
+		this.saveStatusEl.createSpan({
+			text:
+				status === 'saving'
+					? t('save_status_saving')
+					: status === 'dirty'
+						? t('save_status_unsaved')
+						: t('save_status_saved'),
+		});
 	}
 
+	/** Marks the notebook as changed; Obsidian writes it after a short debounce. */
 	private scheduleSave(): void {
-		this.updateSaveStatus('saving');
+		this.hasUnsavedChanges = true;
+		if (!this.isSaving) this.updateSaveStatus('dirty');
 		this.requestSave();
-		if (this.saveStatusDebounce !== null) {
-			window.clearTimeout(this.saveStatusDebounce);
+	}
+
+	/** Shows the real save state instead of a timer-based guess. */
+	public override async save(clear?: boolean): Promise<void> {
+		this.isSaving = true;
+		this.hasUnsavedChanges = false;
+		this.updateSaveStatus('saving');
+		try {
+			await super.save(clear);
+			this.updateSaveStatus(this.hasUnsavedChanges ? 'dirty' : 'saved');
+		} catch (err) {
+			this.hasUnsavedChanges = true;
+			this.updateSaveStatus('dirty');
+			throw err;
+		} finally {
+			this.isSaving = false;
 		}
-		this.saveStatusDebounce = window.setTimeout(() => {
-			this.updateSaveStatus('saved');
-		}, 1000);
 	}
 
 	private async saveNotebookExplicit(): Promise<void> {
 		try {
-			this.updateSaveStatus('saving');
 			await this.save();
-			this.updateSaveStatus('saved');
-			new Notice(`Notizbuch gespeichert: ${this.file?.basename || ''}`);
+			new Notice(`${t('notice_notebook_saved')} ${this.file?.basename || ''}`);
 		} catch (err) {
-			this.updateSaveStatus('dirty');
-			new Notice(`Fehler beim Speichern: ${String(err)}`);
+			new Notice(`${t('notice_save_error')} ${String(err)}`);
 		}
+	}
+
+	private getInkSettings(): InkSettings {
+		const st = this.plugin.settings;
+		return {
+			pressureSensitivity: st.pressureSensitivity ?? 1,
+			smoothing: st.smoothingFactor ?? 0.35,
+			shapeRecognition: st.shapeRecognitionEnabled ?? true,
+			shapeHoldMs: st.shapeHoldDurationMs ?? 450,
+			renderQuality: st.renderQuality ?? 'balanced',
+		};
+	}
+
+	/** Applies changed display settings (e.g. rendering quality) to all pages. */
+	public refreshRendering(): void {
+		this.pageCanvases.forEach((pc) => pc.updateResolution(true));
 	}
 
 	public cancelActiveStrokes(): void {
@@ -2343,11 +2350,39 @@ export class DrawingView extends TextFileView {
 
 		this.closeAllPopovers();
 
-		if (this.saveStatusDebounce !== null) {
-			window.clearTimeout(this.saveStatusDebounce);
-			this.saveStatusDebounce = null;
+		if (this.scrollFrame !== null) {
+			window.cancelAnimationFrame(this.scrollFrame);
+			this.scrollFrame = null;
 		}
 
 		await super.onClose();
 	}
+}
+
+/** Longest side of an inserted image. Larger photos only bloat the notebook file. */
+const MAX_IMAGE_SIDE = 1600;
+
+/**
+ * Re-encodes very large images at a smaller size so the notebook stays small and
+ * fast to save, decode and draw on machines without a GPU.
+ */
+function downscaleImage(img: HTMLImageElement, dataUrl: string): string {
+	const w = img.naturalWidth;
+	const h = img.naturalHeight;
+	if (!w || !h || Math.max(w, h) <= MAX_IMAGE_SIDE || dataUrl.startsWith('data:image/svg')) {
+		return dataUrl;
+	}
+	const ratio = MAX_IMAGE_SIDE / Math.max(w, h);
+	const canvas = createEl('canvas');
+	canvas.width = Math.round(w * ratio);
+	canvas.height = Math.round(h * ratio);
+	const ctx = canvas.getContext('2d');
+	if (!ctx) return dataUrl;
+	ctx.imageSmoothingQuality = 'high';
+	ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+	const type = dataUrl.startsWith('data:image/png') || dataUrl.startsWith('data:image/gif') ? 'image/png' : 'image/jpeg';
+	const result = canvas.toDataURL(type, 0.9);
+	canvas.width = 0;
+	canvas.height = 0;
+	return result.length < dataUrl.length ? result : dataUrl;
 }

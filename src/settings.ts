@@ -1,6 +1,6 @@
 import { App, PluginSettingTab, Setting } from 'obsidian';
 import type BetterNotebookPlugin from './main';
-import { PageFormat, PageOrientation, PageBackground } from './types';
+import { PageFormat, PageOrientation, PageBackground, RenderQuality } from './types';
 import { SUPPORTED_LANGUAGES, setLanguage, t } from './i18n';
 
 export class BetterNotebookSettingTab extends PluginSettingTab {
@@ -61,6 +61,22 @@ export class BetterNotebookSettingTab extends PluginSettingTab {
 					.onChange(async (val) => {
 						this.plugin.settings.pressureSensitivity = val;
 						await this.plugin.saveSettings();
+					}),
+			);
+
+		new Setting(containerEl)
+			.setName(t('settings_render_quality'))
+			.setDesc(t('settings_render_quality_desc'))
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOption('performance', t('render_quality_performance'))
+					.addOption('balanced', t('render_quality_balanced'))
+					.addOption('quality', t('render_quality_quality'))
+					.setValue(this.plugin.settings.renderQuality ?? 'balanced')
+					.onChange(async (val) => {
+						this.plugin.settings.renderQuality = val as RenderQuality;
+						await this.plugin.saveSettings();
+						this.plugin.refreshAllViews();
 					}),
 			);
 

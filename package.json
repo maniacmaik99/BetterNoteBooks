@@ -9,8 +9,8 @@
 		"build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
 		"version": "node version-bump.mjs && git add manifest.json versions.json",
 		"lint": "eslint .",
-		"test": "tsx --test tests/*.test.ts",
-		"bench": "tsx tests/benchmark.ts"
+		"test": "tsx --tsconfig tsconfig.test.json --test tests/*.test.ts",
+		"bench": "tsx --tsconfig tsconfig.test.json tests/benchmark.ts"
 	},
 	"keywords": [
 		"obsidian",

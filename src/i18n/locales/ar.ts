@@ -1,6 +1,7 @@
 import { TranslationDict } from '../types';
 
-export const ar: TranslationDict = {
+// Missing keys fall back to English (see t()).
+export const ar: Partial<TranslationDict> = {
 	ribbon_open_betternotebooks: 'فتح BetterNoteBooks',
 	command_open_drawing_view: 'فتح لوحة الرسم',
 	command_create_new_notebook: 'إنشاء دفتر ملاحظات جديد',
