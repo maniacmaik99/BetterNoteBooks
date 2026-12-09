@@ -19,3 +19,7 @@ export function normalizePath(path: string): string {
 export class Plugin {}
 export class WorkspaceLeaf {}
 export class ItemView {}
+
+export function getLanguage(): string {
+	return 'en';
+}
