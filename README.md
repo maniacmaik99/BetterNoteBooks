@@ -98,6 +98,13 @@ Organize multi-page digital notebooks directly inside your Obsidian vault, sketc
 
 ---
 
+## 📝 What's New in v1.3.0
+
+- **Radial menu** – a pie menu for tools, colors, undo and redo. Open it with a pen button, a finger long-press, a command or the floating button.
+- **Pen button mapping** – map the side button and eraser end to the radial menu, eraser, highlighter or lasso. A detector in the settings shows how your pen reports its buttons.
+- **Hideable toolbar** – hide the toolbar completely for a distraction-free page.
+- **Pen diagnostics** command to see raw pen input.
+
 ## 📝 What's New in v1.2.0
 
 ### ⚡ Runs smoothly without a GPU
