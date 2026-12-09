@@ -1,6 +1,6 @@
 {
 	"name": "obsidian-betternotebooks",
-	"version": "1.3.0",
+	"version": "1.4.0",
 	"description": "Create multi-page digital notebooks in your vault with smooth vector handwriting, highlighters, geometric shapes, and palm rejection.",
 	"main": "main.js",
 	"type": "module",

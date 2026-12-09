@@ -98,6 +98,11 @@ Organize multi-page digital notebooks directly inside your Obsidian vault, sketc
 
 ---
 
+## 📝 What's New in v1.4.0
+
+- **Page thumbnails** in the sidebar. They are drawn lazily while visible and idle, so they cost nothing while writing.
+- **Images as vault files** – images are saved in your attachment folder instead of inside the notebook. Notebooks stay small and sync faster; existing notebooks are converted on their next save.
+
 ## 📝 What's New in v1.3.0
 
 - **Radial menu** – a pie menu for tools, colors, undo and redo. Open it with a pen button, a finger long-press, a command or the floating button.
