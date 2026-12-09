@@ -21,7 +21,8 @@ Organize multi-page digital notebooks directly inside your Obsidian vault, sketc
 ### ✍️ Natural Handwriting & Vector Inking
 - **Flawless vector curves**: Responsive inking rendered via smooth continuous Bézier curves without stepping or bead artifacts.
 - **Line styles**: Draw with Solid (`—`), Dashed (`- -`), or Dotted (`···`) lines in real time across Pen, Highlighter, and Shape tools.
-- **Customizable smoothing**: Configurable stroke smoothing algorithm to eliminate jitter.
+- **Pressure-sensitive pens**: Stroke width follows stylus pressure (adjustable sensitivity); mouse and touch draw at a constant width.
+- **Customizable smoothing**: Configurable stroke smoothing to eliminate jitter.
 - **Zoom-adaptive line thickness**: Zoomed-in writing produces proportionally fine, ultra-sharp text.
 - **Direct tool popover**: Instant access to line style, smoothing, and palm rejection directly from the pen button or dropdown caret (`▾`).
 - **Quick size slots**: Two customizable size slots on the toolbar for instant thickness toggling. Click or right-click to fine-tune thickness via an inline popover.
@@ -71,11 +72,10 @@ Organize multi-page digital notebooks directly inside your Obsidian vault, sketc
 - **Sidebar & topic organizer**: Search pages and topic groups, reorder, duplicate, or delete pages, and assign custom subject tags.
 
 ### 🌍 Multi-Language & Full RTL Support (14 Languages)
-- Fully localized interface in **14 languages**:
+- Fully localized interface in **14 languages** (English and German complete; new strings fall back to English in other languages):
   - **English**, **German** (Deutsch), **Mandarin Chinese** (中文), **Hindi** (हिन्दी), **Spanish** (Español), **French** (Français), **Arabic** (العربية), **Bengali** (বাংলা), **Portuguese** (Português), **Russian** (Русский), **Urdu** (اردو), **Kurdish Sorani** (سۆرانی), **Kurdish Kurmanji** (Kurmancî), and **Kurdish Southern / Kelhuri** (کەڵهوڕی).
 - **Live language switching**: Changing languages in settings updates open notebook views instantly without restarting Obsidian.
 - **Right-to-Left (RTL)**: Native RTL layout mirroring for Arabic, Urdu, and Kurdish.
-- **Reading-direction marquee ticker**: Overlong button labels and notebook titles smoothly glide across in reading direction on hover so text is always readable.
 
 ---
 
@@ -95,6 +95,36 @@ Organize multi-page digital notebooks directly inside your Obsidian vault, sketc
    ```
 3. Copy the three files into that folder.
 4. Reload Obsidian and enable **BetterNoteBooks** under **Settings → Community plugins**.
+
+---
+
+## 📝 What's New in v1.2.0
+
+### ⚡ Runs smoothly without a GPU
+- Canvas resolution is capped by a pixel budget instead of growing with zoom. New **Rendering quality** setting: Performance / Balanced / Quality.
+- Pages outside the viewport release their memory; nearby pages render ahead of time.
+- The stroke you are drawing lives on a small live layer, so the page is no longer copied on every pen movement.
+- Redraws are limited to the changed area and batched once per frame (eraser, lasso, shape handles, images).
+- Zooming with the mouse wheel or trackpad re-renders pages only after the gesture ends. Large inserted images are downscaled.
+
+### ↩️ Reliable undo & redo
+- Everything is undoable now: precision eraser, lasso move/scale/color/delete/paste, shape edits, image move/lock/crop, adding and deleting pages.
+- No more duplicate stroke pieces after undoing the precision eraser.
+
+### ✍️ Ink
+- Pressure-sensitive pen width (stylus only) and input smoothing. The smoothing, pressure, shape recognition and hold-duration settings now actually take effect.
+- The eraser no longer skips strokes on fast movements and can cut long straight segments.
+- Highlighter opacity no longer changes the pen.
+
+### 🎨 New interface
+- Calm, theme-native design: follows your Obsidian theme and accent color, flat buttons even under themes that style all buttons.
+- Toolbar in three areas (notebook · pen case · pages & view); on narrow panes the pen case moves to its own row instead of a scrollbar.
+- Sidebar styled like Obsidian's file list.
+- Right-to-left languages mirror correctly (sidebar side, tool order, directional icons, popovers).
+
+### 🐞 More fixes
+- Locking, cropping and deleting images sometimes did nothing.
+- Pinch/pan was applied twice on touchscreens; deleting the last page broke its canvas; the save indicator now shows the real save state; a listener leak on toolbar re-render.
 
 ---
 
