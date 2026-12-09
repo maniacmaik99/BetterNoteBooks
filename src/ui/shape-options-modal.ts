@@ -1,5 +1,6 @@
 import { App, Modal, Setting } from 'obsidian';
 import { Stroke, DashStyle } from '../types';
+import { t } from '../i18n';
 
 export class ShapeOptionsModal extends Modal {
 	private stroke: Stroke;
@@ -26,15 +27,15 @@ export class ShapeOptionsModal extends Modal {
 		const shape = this.stroke.shape;
 		const shapeName = shape
 			? shape.type === 'circle'
-				? 'Kreis'
+				? t('shape_name_circle')
 				: shape.type === 'rectangle'
-					? 'Rechteck'
+					? t('shape_name_rectangle')
 					: shape.type === 'triangle'
-						? 'Dreieck'
+						? t('shape_name_triangle')
 						: shape.type === 'polygon'
-							? 'Vieleck'
+							? t('shape_name_polygon')
 							: 'Linie / Bogen'
-			: 'Form';
+			: t('shape_name_generic');
 
 		contentEl.createEl('h2', {
 			text: `${shapeName} anpassen`,
@@ -42,13 +43,13 @@ export class ShapeOptionsModal extends Modal {
 
 		// 1. Linienstil (durchgezogen, gestrichelt, gepunktet)
 		new Setting(contentEl)
-			.setName('Linienstil')
+			.setName(t('popover_line_style'))
 			.setDesc('Art der Konturlinie.')
 			.addDropdown((dropdown) =>
 				dropdown
-					.addOption('solid', 'Durchgezogen (──────)')
-					.addOption('dashed', 'Gestrichelt (- - - -)')
-					.addOption('dotted', 'Gepunktet (• • • •)')
+					.addOption('solid', `${t('dash_solid')} (──────)`)
+					.addOption('dashed', `${t('dash_dashed')} (- - - -)`)
+					.addOption('dotted', `${t('dash_dotted')} (• • • •)`)
 					.setValue(this.stroke.style.dashStyle || 'solid')
 					.onChange((val) => {
 						const dash = val as DashStyle;
@@ -62,7 +63,7 @@ export class ShapeOptionsModal extends Modal {
 
 		// 2. Linienstärke
 		new Setting(contentEl)
-			.setName('Linienstärke')
+			.setName(t('shape_opt_line_width'))
 			.setDesc('Dicke der Konturlinie.')
 			.addSlider((slider) =>
 				slider
@@ -77,7 +78,7 @@ export class ShapeOptionsModal extends Modal {
 
 		// 3. Linienfarbe
 		new Setting(contentEl)
-			.setName('Linienfarbe')
+			.setName(t('shape_opt_line_color'))
 			.setDesc('Farbe der Kontur.')
 			.addColorPicker((cp) =>
 				cp
@@ -119,7 +120,7 @@ export class ShapeOptionsModal extends Modal {
 				fillSectionContainer.empty();
 
 				new Setting(fillSectionContainer)
-					.setName('Fläche füllen')
+					.setName(t('shape_opt_fill'))
 					.setDesc('Halbtransparenten Hintergrund aktivieren.')
 					.addToggle((toggle) =>
 						toggle
@@ -139,8 +140,8 @@ export class ShapeOptionsModal extends Modal {
 
 				if (shape.hasFill) {
 					new Setting(fillSectionContainer)
-						.setName('Füllfarbe')
-						.setDesc('Farbe der Innenfläche.')
+						.setName(t('shape_opt_fill_color'))
+						.setDesc(t('shape_opt_fill_color_desc'))
 						.addColorPicker((cp) =>
 							cp
 								.setValue(
@@ -153,8 +154,8 @@ export class ShapeOptionsModal extends Modal {
 						);
 
 					new Setting(fillSectionContainer)
-						.setName('Füllung-Deckkraft')
-						.setDesc('Transparenz der Innenfläche (5% bis 100%).')
+						.setName(t('shape_opt_fill_opacity'))
+						.setDesc(t('shape_opt_fill_opacity_desc'))
 						.addSlider((slider) =>
 							slider
 								.setLimits(5, 100, 5)
@@ -174,7 +175,7 @@ export class ShapeOptionsModal extends Modal {
 		// 6. Position sperren (Fixieren)
 		new Setting(contentEl)
 			.setName('Position sperren (Fixieren)')
-			.setDesc('Fixiert die Form gegen Verschieben und erlaubt ungestörtes Beschreiben.')
+			.setDesc(t('shape_opt_lock_desc'))
 			.addToggle((toggle) =>
 				toggle
 					.setValue(this.stroke.isLocked ?? false)
@@ -194,7 +195,7 @@ export class ShapeOptionsModal extends Modal {
 
 		const deleteBtn = actionContainer.createEl('button', {
 			cls: 'mod-warning',
-			text: '🗑️ Form löschen',
+			text: `🗑️ ${t('shape_delete')}`,
 		});
 		deleteBtn.addEventListener('click', () => {
 			this.close();
@@ -203,7 +204,7 @@ export class ShapeOptionsModal extends Modal {
 
 		const doneBtn = actionContainer.createEl('button', {
 			cls: 'mod-cta',
-			text: 'Fertig',
+			text: t('btn_done'),
 		});
 		doneBtn.addEventListener('click', () => {
 			this.close();

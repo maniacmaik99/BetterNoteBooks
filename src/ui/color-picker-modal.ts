@@ -1,4 +1,5 @@
 import { App, Modal, Notice } from 'obsidian';
+import { t } from '../i18n';
 
 export const PRESET_COLOR_PALETTES: { name: string; colors: string[] }[] = [
 	{
@@ -26,7 +27,7 @@ export const PRESET_COLOR_PALETTES: { name: string; colors: string[] }[] = [
 		],
 	},
 	{
-		name: 'Kräftige & Leuchtende Farben',
+		name: t('color_picker_vivid'),
 		colors: [
 			'#ef4444', // Korallrot
 			'#f97316', // Orange
@@ -64,7 +65,7 @@ export class ColorPickerModal extends Modal {
 		contentEl.addClass('betternotebook-modal');
 
 		contentEl.createEl('h2', {
-			text: 'Farbe zur Palette hinzufügen',
+			text: t('color_picker_title'),
 		});
 
 		// 1. Live Preview and Hex Input Section
@@ -120,7 +121,7 @@ export class ColorPickerModal extends Modal {
 
 		const nativePickerBtn = previewRow.createEl('button', {
 			cls: 'mod-cta betternotebook-picker-btn',
-			text: 'Pipette / System-Auswahl',
+			text: t('color_picker_eyedropper'),
 		});
 		nativePickerBtn.addEventListener('click', () => {
 			nativeInput.click();
@@ -157,20 +158,20 @@ export class ColorPickerModal extends Modal {
 			cls: 'betternotebook-modal-footer',
 		});
 
-		const cancelBtn = footer.createEl('button', { text: 'Abbrechen' });
+		const cancelBtn = footer.createEl('button', { text: t('btn_cancel') });
 		cancelBtn.addEventListener('click', () => {
 			this.close();
 		});
 
 		const confirmBtn = footer.createEl('button', {
 			cls: 'mod-cta',
-			text: 'Farbe hinzufügen',
+			text: t('color_picker_add'),
 		});
 		confirmBtn.addEventListener('click', () => {
 			let finalHex = this.hexInputEl.value.trim();
 			if (!finalHex.startsWith('#')) finalHex = `#${finalHex}`;
 			if (!/^#[0-9a-fA-F]{3,8}$/.test(finalHex)) {
-				new Notice('Bitte einen gültigen Hex-Farbwert (z.B. #242424) eingeben.');
+				new Notice(t('color_picker_invalid'));
 				return;
 			}
 			this.onSelectColor(finalHex);

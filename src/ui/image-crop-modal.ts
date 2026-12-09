@@ -1,5 +1,6 @@
 import { App, Modal, Notice } from 'obsidian';
 import { PageImage } from '../types';
+import { t } from '../i18n';
 
 export interface CropResult {
 	croppedDataUrl: string;
@@ -98,7 +99,7 @@ export class ImageCropModal extends Modal {
 
 		if (this.image.originalSrc && this.image.originalSrc !== this.image.src) {
 			const resetBtn = footer.createEl('button', {
-				text: 'Original wiederherstellen',
+				text: t('crop_restore'),
 				cls: 'betternotebook-btn',
 			});
 			resetBtn.addEventListener('click', () => {
@@ -107,7 +108,7 @@ export class ImageCropModal extends Modal {
 		}
 
 		const cancelBtn = footer.createEl('button', {
-			text: 'Abbrechen',
+			text: t('btn_cancel'),
 			cls: 'betternotebook-btn',
 		});
 		cancelBtn.addEventListener('click', () => {
@@ -115,7 +116,7 @@ export class ImageCropModal extends Modal {
 		});
 
 		const applyBtn = footer.createEl('button', {
-			text: 'Zuschneiden & übernehmen',
+			text: t('crop_apply'),
 			cls: 'mod-cta betternotebook-btn',
 		});
 		applyBtn.addEventListener('click', () => {
@@ -291,7 +292,7 @@ export class ImageCropModal extends Modal {
 		const srcH = Math.round(this.cropHeight * scaleY);
 
 		if (srcW <= 0 || srcH <= 0) {
-			new Notice('Ungültiger Zuschnittbereich');
+			new Notice(t('crop_invalid'));
 			return;
 		}
 
@@ -302,7 +303,7 @@ export class ImageCropModal extends Modal {
 
 			const ctx = offscreenCanvas.getContext('2d');
 			if (!ctx) {
-				new Notice('Canvas-Kontext nicht verfügbar');
+				new Notice(t('crop_no_context'));
 				return;
 			}
 
@@ -353,7 +354,7 @@ export class ImageCropModal extends Modal {
 				isReset: true,
 			});
 			this.close();
-			new Notice('Originalbild wiederhergestellt');
+			new Notice(t('crop_restored'));
 		};
 		originalImg.src = this.image.originalSrc;
 	}

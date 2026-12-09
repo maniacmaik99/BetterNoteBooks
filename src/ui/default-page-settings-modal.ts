@@ -79,7 +79,7 @@ export class DefaultPageSettingsModal extends Modal {
 		});
 		const okBtn = footer.createEl('button', {
 			cls: 'mod-cta',
-			text: 'Fertig',
+			text: t('btn_done'),
 		});
 		okBtn.addEventListener('click', () => {
 			this.onSave();

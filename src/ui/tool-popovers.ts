@@ -107,7 +107,7 @@ export class BaseToolPopover {
 
 		const closeBtn = header.createEl('button', {
 			cls: 'betternotebook-lasso-popover-close',
-			title: 'Schließen',
+			title: t('btn_close'),
 		});
 		setIcon(closeBtn, 'x');
 		closeBtn.addEventListener('click', (e) => {
@@ -137,9 +137,9 @@ export class BaseToolPopover {
 		});
 
 		const styles: { value: DashStyle; title: string; dashArray?: string }[] = [
-			{ value: 'solid', title: 'Durchgezogen (Solid)' },
-			{ value: 'dashed', title: 'Gestrichelt (Dashed)', dashArray: '6 4.5' },
-			{ value: 'dotted', title: 'Gepunktet (Dotted)', dashArray: '0.01 5.5' },
+			{ value: 'solid', title: t('dash_solid') },
+			{ value: 'dashed', title: t('dash_dashed'), dashArray: '6 4.5' },
+			{ value: 'dotted', title: t('dash_dotted'), dashArray: '0.01 5.5' },
 		];
 
 		styles.forEach((s) => {

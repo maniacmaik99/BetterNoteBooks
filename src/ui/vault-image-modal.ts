@@ -1,4 +1,5 @@
 import { App, FuzzySuggestModal, TFile } from 'obsidian';
+import { t } from '../i18n';
 
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif']);
 
@@ -8,7 +9,7 @@ export class VaultImageModal extends FuzzySuggestModal<TFile> {
 	constructor(app: App, onSelectFile: (file: TFile) => void) {
 		super(app);
 		this.onSelectFile = onSelectFile;
-		this.setPlaceholder('Bild aus dem Vault suchen & auswählen...');
+		this.setPlaceholder(t('vault_image_placeholder'));
 	}
 
 	getItems(): TFile[] {
