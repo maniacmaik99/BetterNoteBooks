@@ -1,7 +1,8 @@
-import { App, PluginSettingTab, Setting } from 'obsidian';
+import { App, ButtonComponent, Notice, PluginSettingTab, Setting } from 'obsidian';
 import type BetterNotebookPlugin from './main';
-import { PageFormat, PageOrientation, PageBackground, RenderQuality } from './types';
+import { PageFormat, PageOrientation, PageBackground, RenderQuality, PenButtonAction } from './types';
 import { SUPPORTED_LANGUAGES, setLanguage, t } from './i18n';
+import { createPenButtonDetector, DetectedPenButton } from './ui/pen-button-detector';
 
 export class BetterNotebookSettingTab extends PluginSettingTab {
 	private plugin: BetterNotebookPlugin;
@@ -190,6 +191,73 @@ export class BetterNotebookSettingTab extends PluginSettingTab {
 						this.plugin.settings.stylusOnlyMode = val;
 						await this.plugin.saveSettings();
 					}),
+			);
+
+		// Pen buttons & radial menu
+		const penActionDropdown = (
+			setting: Setting,
+			key: 'penBarrelAction' | 'penEraserAction',
+		): Setting =>
+			setting.addDropdown((dropdown) =>
+				dropdown
+					.addOption('radial', t('pen_action_radial'))
+					.addOption('eraser', t('pen_action_eraser'))
+					.addOption('highlighter', t('pen_action_highlighter'))
+					.addOption('lasso', t('pen_action_lasso'))
+					.addOption('none', t('pen_action_none'))
+					.setValue(this.plugin.settings[key])
+					.onChange(async (val) => {
+						this.plugin.settings[key] = val as PenButtonAction;
+						await this.plugin.saveSettings();
+					}),
+			);
+
+		penActionDropdown(
+			new Setting(containerEl).setName(t('settings_pen_barrel')).setDesc(t('settings_pen_barrel_desc')),
+			'penBarrelAction',
+		);
+		penActionDropdown(
+			new Setting(containerEl).setName(t('settings_pen_eraser')).setDesc(t('settings_pen_eraser_desc')),
+			'penEraserAction',
+		);
+
+		// Detect how this pen's buttons arrive, then map one with a single click
+		const detectSetting = new Setting(containerEl)
+			.setName(t('settings_pen_detect'))
+			.setDesc(t('settings_pen_detect_desc'));
+		let detected: DetectedPenButton | null = null;
+		const assignButtons: ButtonComponent[] = [];
+		const assignBtn = (action: PenButtonAction, label: string) =>
+			detectSetting.addButton((btn) => {
+				assignButtons.push(btn);
+				btn.setButtonText(label).setDisabled(true);
+				btn.onClick(async () => {
+					if (!detected || detected === 'tip') return;
+					const key = detected === 'eraser' ? 'penEraserAction' : 'penBarrelAction';
+					this.plugin.settings[key] = action;
+					await this.plugin.saveSettings();
+					new Notice(t('pen_detect_saved'));
+					this.display();
+				});
+			});
+		assignBtn('radial', t('pen_detect_assign_radial'));
+		assignBtn('eraser', t('pen_detect_assign_eraser'));
+		const detectorPad = createPenButtonDetector(containerEl, (button) => {
+			detected = button;
+			// Obsidian's ButtonComponent tracks its own disabled state
+			for (const btn of assignButtons) btn.setDisabled(button === 'tip');
+		});
+		// Keep the test pad directly below its setting
+		detectSetting.settingEl.insertAdjacentElement('afterend', detectorPad);
+
+		new Setting(containerEl)
+			.setName(t('settings_radial_long_press'))
+			.setDesc(t('settings_radial_long_press_desc'))
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.radialLongPress).onChange(async (val) => {
+					this.plugin.settings.radialLongPress = val;
+					await this.plugin.saveSettings();
+				}),
 			);
 
 		new Setting(containerEl)

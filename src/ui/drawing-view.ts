@@ -14,6 +14,7 @@ import {
 	DEFAULT_PALETTE_COLORS,
 } from '../types';
 import { PageCanvas, InkSettings } from '../engine/page-canvas';
+import { RadialMenu } from './radial-menu';
 import { LassoManager } from '../engine/lasso-manager';
 import { NotebookEngine, NotebookAction } from '../engine/notebook-engine';
 import { NotebookSidebar } from './notebook-sidebar';
@@ -73,6 +74,11 @@ export class DrawingView extends TextFileView {
 
 	// Pages currently near the viewport (maintained by the IntersectionObserver)
 	private visiblePageIds = new Set<string>();
+
+	// Radial menu & hideable toolbar
+	private radialMenu: RadialMenu | null = null;
+	private selectToolFn: ((tool: DrawingTool) => void) | null = null;
+	private floatingControlsEl: HTMLElement | null = null;
 	private scrollFrame: number | null = null;
 	private isSaving = false;
 	private hasUnsavedChanges = false;
@@ -355,6 +361,8 @@ export class DrawingView extends TextFileView {
 		this.registerDomEvent(window, 'pointerup', () => this.stopColorSliderDrag());
 		this.registerDomEvent(window, 'pointercancel', () => this.stopColorSliderDrag());
 
+		this.applyToolbarVisibility();
+
 		// Render all pages
 		this.renderAllPages();
 	}
@@ -570,6 +578,8 @@ export class DrawingView extends TextFileView {
 				);
 			}
 		};
+
+		this.selectToolFn = updateToolState;
 
 		// Pen events
 		penItem.btn.addEventListener('click', () => {
@@ -977,6 +987,102 @@ export class DrawingView extends TextFileView {
 		saveBtn.addEventListener('click', () => {
 			void this.saveNotebookExplicit();
 		});
+
+		const hideBtn = saveGroup.createEl('button', {
+			cls: 'betternotebook-action-btn',
+			title: t('toolbar_hide'),
+		});
+		setIcon(hideBtn, 'chevrons-up');
+		hideBtn.addEventListener('click', () => this.setToolbarHidden(true));
+	}
+
+	// ----------------------------------------------------
+	// Radial menu & hideable toolbar
+	// ----------------------------------------------------
+
+	public selectTool(tool: DrawingTool): void {
+		if (this.selectToolFn) this.selectToolFn(tool);
+	}
+
+	public selectColor(hex: string): void {
+		this.currentStyle.color = hex;
+		this.pageCanvases.forEach((pc) => pc.setStyle({ color: hex }));
+		this.renderColorPalette();
+		this.renderSizeSlots();
+	}
+
+	/** Opens the radial menu; without coordinates it opens in the middle of the view. */
+	public openRadialMenu(clientX?: number, clientY?: number, pointerId: number | null = null): void {
+		this.radialMenu?.close();
+		if (clientX === undefined || clientY === undefined) {
+			const r = this.scrollContainerEl.getBoundingClientRect();
+			clientX = r.left + r.width / 2;
+			clientY = r.top + r.height / 2;
+		}
+		const menu = new RadialMenu({
+			clientX,
+			clientY,
+			pointerId,
+			tools: [
+				{ tool: 'pen', icon: 'pen-tool', label: t('toolbar_pen') },
+				{ tool: 'highlighter', icon: 'highlighter', label: t('toolbar_highlighter') },
+				{ tool: 'eraser', icon: 'eraser', label: t('toolbar_eraser') },
+				{ tool: 'shape', icon: 'shapes', label: t('radial_shapes') },
+				{ tool: 'lasso', icon: 'lasso-select', label: t('radial_lasso') },
+			],
+			activeTool: this.currentStyle.tool,
+			colors: this.plugin.settings?.customColors ?? DEFAULT_PALETTE_COLORS,
+			activeColor: this.currentStyle.color,
+			labels: { undo: t('toolbar_undo'), redo: t('toolbar_redo'), close: t('btn_close') },
+			canUndo: () => this.engine.canUndo(),
+			canRedo: () => this.engine.canRedo(),
+			onTool: (tool) => this.selectTool(tool),
+			onColor: (hex) => this.selectColor(hex),
+			onUndo: () => this.applyHistory(this.engine.undo()),
+			onRedo: () => this.applyHistory(this.engine.redo()),
+			onClose: () => {
+				if (this.radialMenu === menu) this.radialMenu = null;
+			},
+		});
+		this.radialMenu = menu;
+		menu.open();
+	}
+
+	public toggleToolbar(): void {
+		this.setToolbarHidden(!this.plugin.settings.toolbarHidden);
+	}
+
+	public setToolbarHidden(hidden: boolean): void {
+		this.plugin.settings.toolbarHidden = hidden;
+		void this.plugin.saveSettings();
+		this.applyToolbarVisibility();
+	}
+
+	private applyToolbarVisibility(): void {
+		const hidden = this.plugin.settings?.toolbarHidden ?? false;
+		this.rootContainerEl.toggleClass('is-toolbar-hidden', hidden);
+		this.floatingControlsEl?.remove();
+		this.floatingControlsEl = null;
+		if (!hidden) return;
+
+		// Small floating controls: radial menu (for mouse users) and bring the toolbar back
+		const controls = this.mainContentEl.createDiv({ cls: 'betternotebook-floating-controls' });
+		const menuBtn = controls.createEl('button', {
+			cls: 'betternotebook-floating-btn',
+			title: t('radial_open'),
+		});
+		setIcon(menuBtn, 'pie-chart');
+		menuBtn.addEventListener('click', () => {
+			const r = menuBtn.getBoundingClientRect();
+			this.openRadialMenu(r.left + r.width / 2, r.bottom + 150);
+		});
+		const showBtn = controls.createEl('button', {
+			cls: 'betternotebook-floating-btn',
+			title: t('toolbar_show'),
+		});
+		setIcon(showBtn, 'chevrons-down');
+		showBtn.addEventListener('click', () => this.setToolbarHidden(false));
+		this.floatingControlsEl = controls;
 	}
 
 	// ----------------------------------------------------
@@ -1100,10 +1206,7 @@ export class DrawingView extends TextFileView {
 
 			colorBtn.addEventListener('click', () => {
 				if (this.isColorDragging) return;
-				this.currentStyle.color = hex;
-				this.pageCanvases.forEach((pc) => pc.setStyle({ color: hex }));
-				this.renderColorPalette();
-				this.renderSizeSlots();
+				this.selectColor(hex);
 			});
 
 			colorBtn.addEventListener('contextmenu', (e) => {
@@ -1197,6 +1300,7 @@ export class DrawingView extends TextFileView {
 					return this.plugin.settings?.customColors ?? DEFAULT_PALETTE_COLORS;
 				},
 				getInkSettings: () => this.getInkSettings(),
+				onOpenRadialMenu: (x, y, pointerId) => this.openRadialMenu(x, y, pointerId),
 			},
 			this.app,
 		);
@@ -2314,6 +2418,9 @@ export class DrawingView extends TextFileView {
 			shapeRecognition: st.shapeRecognitionEnabled ?? true,
 			shapeHoldMs: st.shapeHoldDurationMs ?? 450,
 			renderQuality: st.renderQuality ?? 'balanced',
+			penBarrelAction: st.penBarrelAction ?? 'radial',
+			penEraserAction: st.penEraserAction ?? 'eraser',
+			radialLongPress: st.radialLongPress ?? true,
 		};
 	}
 
@@ -2354,6 +2461,7 @@ export class DrawingView extends TextFileView {
 			window.cancelAnimationFrame(this.scrollFrame);
 			this.scrollFrame = null;
 		}
+		this.radialMenu?.close();
 
 		await super.onClose();
 	}

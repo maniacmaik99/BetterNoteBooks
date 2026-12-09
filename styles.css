@@ -2292,3 +2292,244 @@ input.betternotebook-hidden-input,
 	right: 4px;
 	direction: rtl;
 }
+
+/* ----------------------------------------------------
+   Hideable toolbar & floating controls
+---------------------------------------------------- */
+.betternotebook-view-root.is-toolbar-hidden .betternotebook-toolbar {
+	display: none;
+}
+
+.betternotebook-floating-controls {
+	position: absolute;
+	top: 10px;
+	inset-inline-end: 14px;
+	display: flex;
+	gap: 2px;
+	padding: 3px;
+	z-index: 30;
+	background-color: var(--background-primary);
+	border: 1px solid var(--bn-border);
+	border-radius: 10px;
+	box-shadow: var(--bn-pop-shadow);
+}
+
+:is(.betternotebook-view-root) .betternotebook-floating-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: var(--bn-btn);
+	height: var(--bn-btn);
+	padding: 0;
+	border: 0;
+	border-radius: var(--bn-radius-sm);
+	background: transparent;
+	color: var(--text-muted);
+	cursor: pointer;
+}
+
+:is(.betternotebook-view-root) .betternotebook-floating-btn:hover {
+	background-color: var(--bn-hover);
+	color: var(--text-normal);
+}
+
+:is(.betternotebook-view-root) .betternotebook-floating-btn svg {
+	width: 18px;
+	height: 18px;
+}
+
+/* ----------------------------------------------------
+   Radial (pie) tool menu
+---------------------------------------------------- */
+.betternotebook-radial-backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 1001;
+	touch-action: none;
+	user-select: none;
+}
+
+.betternotebook-radial {
+	position: absolute;
+	animation: bn-radial-in 0.12s ease-out;
+}
+
+@keyframes bn-radial-in {
+	from {
+		opacity: 0;
+		transform: scale(0.92);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.betternotebook-radial {
+		animation: none;
+	}
+}
+
+.betternotebook-radial-svg {
+	display: block;
+	overflow: visible;
+	filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.18)) drop-shadow(0 8px 20px rgba(0, 0, 0, 0.22));
+}
+
+.betternotebook-radial-seg {
+	cursor: pointer;
+	transition: fill 0.1s ease;
+}
+
+.betternotebook-radial-seg.is-tool {
+	fill: var(--background-primary);
+	stroke: var(--background-modifier-border);
+	stroke-width: 1px;
+}
+
+.betternotebook-radial-seg.is-tool.is-hovered {
+	fill: var(--background-secondary);
+}
+
+.betternotebook-radial-seg.is-tool.is-active {
+	fill: color-mix(in srgb, var(--interactive-accent) 22%, var(--background-primary));
+}
+
+.betternotebook-radial-seg.is-color {
+	stroke: rgba(0, 0, 0, 0.18);
+	stroke-width: 1px;
+}
+
+.betternotebook-radial-seg.is-disabled {
+	cursor: default;
+}
+
+.betternotebook-radial-color-mark {
+	fill: #ffffff;
+	stroke: rgba(0, 0, 0, 0.45);
+	stroke-width: 1.5px;
+	pointer-events: none;
+}
+
+.betternotebook-radial-center {
+	fill: var(--background-primary);
+	stroke: var(--background-modifier-border);
+	stroke-width: 1px;
+}
+
+.betternotebook-radial-icon {
+	position: absolute;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+	margin: -14px 0 0 -14px;
+	color: var(--text-muted);
+	pointer-events: none;
+	transition: color 0.1s ease;
+}
+
+.betternotebook-radial-icon svg {
+	width: 20px;
+	height: 20px;
+}
+
+.betternotebook-radial-icon.is-hovered {
+	color: var(--text-normal);
+}
+
+.betternotebook-radial-icon.is-active {
+	color: var(--text-accent, var(--interactive-accent));
+}
+
+.betternotebook-radial-icon.is-disabled {
+	opacity: 0.3;
+}
+
+.betternotebook-radial-icon.is-center svg {
+	width: 16px;
+	height: 16px;
+}
+
+.betternotebook-radial-icon.is-center.is-hovered {
+	color: var(--text-normal);
+}
+
+.betternotebook-radial-label {
+	position: absolute;
+	left: 50%;
+	top: calc(100% + 2px);
+	transform: translateX(-50%);
+	padding: 3px 10px;
+	border-radius: 999px;
+	background-color: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+	color: var(--text-normal);
+	font-size: 12px;
+	white-space: nowrap;
+	opacity: 0;
+	transition: opacity 0.1s ease;
+	pointer-events: none;
+}
+
+.betternotebook-radial-label.is-visible {
+	opacity: 1;
+}
+
+/* Pen diagnostics overlay (debug command) */
+.betternotebook-pen-diagnostics {
+	position: fixed;
+	bottom: 16px;
+	inset-inline-start: 16px;
+	z-index: 2000;
+	width: 440px;
+	max-width: calc(100vw - 32px);
+	padding: 8px 10px;
+	border-radius: 8px;
+	background-color: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: 0 8px 28px rgba(0, 0, 0, 0.3);
+	font-family: var(--font-monospace);
+	font-size: 11.5px;
+	pointer-events: auto;
+}
+
+.betternotebook-pen-diagnostics-head {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	margin-bottom: 6px;
+	font-weight: 600;
+}
+
+.betternotebook-pen-diagnostics-list {
+	white-space: pre;
+	color: var(--text-muted);
+	line-height: 1.45;
+}
+
+/* Pen button detector (settings) */
+.betternotebook-pen-detector {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	height: 96px;
+	margin: 4px 0 18px;
+	border: 1.5px dashed var(--background-modifier-border);
+	border-radius: 10px;
+	color: var(--text-muted);
+	font-size: 13px;
+	text-align: center;
+	touch-action: none;
+	user-select: none;
+	cursor: crosshair;
+}
+
+.betternotebook-pen-detector.is-detected {
+	border-style: solid;
+	border-color: var(--interactive-accent);
+	color: var(--text-normal);
+}

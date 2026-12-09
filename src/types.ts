@@ -40,6 +40,9 @@ export type EraserMode = 'stroke' | 'precision';
 
 /** Canvas resolution cap; lower = faster on machines without a GPU. */
 export type RenderQuality = 'performance' | 'balanced' | 'quality';
+
+/** What a pen button does: open the radial menu, or switch to a tool while held. */
+export type PenButtonAction = 'none' | 'radial' | 'eraser' | 'highlighter' | 'lasso';
 export type DashStyle = 'solid' | 'dashed' | 'dotted';
 
 export interface StrokeStyle {
@@ -172,6 +175,10 @@ export interface BetterNotebookSettings {
 	eraserActiveSlotIndex: number;
 	language: string;
 	renderQuality: RenderQuality;
+	penBarrelAction: PenButtonAction;
+	penEraserAction: PenButtonAction;
+	radialLongPress: boolean;
+	toolbarHidden: boolean;
 }
 
 export const DEFAULT_PALETTE_COLORS = [
@@ -216,4 +223,8 @@ export const DEFAULT_SETTINGS: BetterNotebookSettings = {
 	eraserActiveSlotIndex: 0,
 	language: 'auto',
 	renderQuality: 'balanced',
+	penBarrelAction: 'radial',
+	penEraserAction: 'eraser',
+	radialLongPress: true,
+	toolbarHidden: false,
 };
