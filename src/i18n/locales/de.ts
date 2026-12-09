@@ -273,4 +273,5 @@ export const de: TranslationDict = {
 	pen_action_highlighter: 'Textmarker, solange gedrückt',
 	pen_action_lasso: 'Lasso, solange gedrückt',
 	pen_action_none: 'Nichts',
+	command_pen_diagnostics: 'Stift-Diagnose anzeigen',
 };

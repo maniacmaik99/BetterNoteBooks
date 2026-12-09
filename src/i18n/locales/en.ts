@@ -273,4 +273,5 @@ export const en: TranslationDict = {
 	pen_action_highlighter: 'Highlighter while held',
 	pen_action_lasso: 'Lasso while held',
 	pen_action_none: 'Nothing',
+	command_pen_diagnostics: 'Show pen input diagnostics',
 };

@@ -305,4 +305,5 @@ export interface TranslationDict {
 	pen_action_highlighter: string;
 	pen_action_lasso: string;
 	pen_action_none: string;
+	command_pen_diagnostics: string;
 }

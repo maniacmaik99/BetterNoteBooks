@@ -5,11 +5,13 @@ import { BetterNotebookSettingTab } from './settings';
 import { NotebookStore } from './storage/notebook-store';
 import { setLanguage, t } from './i18n';
 import { runAllBenchmarks } from './utils/benchmark';
+import { PenDiagnostics } from './ui/pen-diagnostics';
 
 export { VIEW_TYPE_DRAWING };
 
 export default class BetterNotebookPlugin extends Plugin {
 	settings!: BetterNotebookSettings;
+	private penDiagnostics: PenDiagnostics | null = null;
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
@@ -150,6 +152,15 @@ export default class BetterNotebookPlugin extends Plugin {
 		});
 
 		this.addCommand({
+			id: 'toggle-pen-diagnostics',
+			name: t('command_pen_diagnostics'),
+			callback: () => {
+				this.penDiagnostics ??= new PenDiagnostics(activeDocument.body);
+				this.penDiagnostics.toggle();
+			},
+		});
+
+		this.addCommand({
 			id: 'run-performance-benchmark',
 			name: 'Run performance benchmark (test tool)',
 			callback: () => {
@@ -193,6 +204,10 @@ export default class BetterNotebookPlugin extends Plugin {
 		const leaf = workspace.getLeaf('tab');
 		await leaf.openFile(targetFile);
 		return leaf;
+	}
+
+	onunload(): void {
+		this.penDiagnostics?.close();
 	}
 
 	async loadSettings(): Promise<void> {

@@ -165,6 +165,11 @@ export class PageCanvas {
 	// Pen buttons: a tool used only while the button is held, restored afterwards
 	private toolOverrideRestore: DrawingTool | null = null;
 	private suppressContextMenuUntil = 0;
+	// Some systems (e.g. Linux/Wayland compositors) also emit a mouse for the pen and
+	// report the side button as a right click of that mouse, not on the pen pointer
+	private lastPenSeen: { time: number; x: number; y: number } | null = null;
+	private emulatedBarrelHeld = false;
+	private emulatedEraserHeld = false;
 
 	// Finger long press → radial menu
 	private longPressTimer: number | null = null;
@@ -657,6 +662,8 @@ export class PageCanvas {
 		this.canvas.addEventListener('pointerleave', this.onPointerLeave);
 		this.canvas.addEventListener('contextmenu', this.onContextMenu);
 		this.win().addEventListener('blur', this.onWindowBlur);
+		// Pen buttons reported via the emulated mouse may be released anywhere
+		this.win().addEventListener('pointerup', this.onMouseButtonUp, true);
 	}
 
 	public destroy(): void {
@@ -677,6 +684,7 @@ export class PageCanvas {
 		this.canvas.removeEventListener('pointerleave', this.onPointerLeave);
 		this.canvas.removeEventListener('contextmenu', this.onContextMenu);
 		this.win().removeEventListener('blur', this.onWindowBlur);
+		this.win().removeEventListener('pointerup', this.onMouseButtonUp, true);
 		this.imageElements.clear();
 		this.canvas.width = 0;
 		this.canvas.height = 0;
@@ -718,7 +726,11 @@ export class PageCanvas {
 	}
 
 	private onPointerDown = (e: PointerEvent): void => {
-		if (e.button !== 0 && e.pointerType === 'mouse') return;
+		if (e.pointerType === 'pen') this.notePen(e);
+		if (e.pointerType === 'mouse' && e.button !== 0) {
+			this.onMouseButtonFromPen(e);
+			return;
+		}
 		if (e.pointerType === 'touch') this.trackTouchDown(e);
 		if (this.events.isGestureActive?.()) return;
 		if (this.isDrawing || this.isErasing) return; // second finger/pen while drawing
@@ -855,11 +867,56 @@ export class PageCanvas {
 	private penButtonAction(e: PointerEvent): Exclude<PenButtonAction, 'none'> | null {
 		const ink = this.ink();
 		let action: PenButtonAction | undefined;
-		// Eraser end: button 5 / buttons bit 32. Side button: button 2 / buttons bit 2.
-		if (e.button === 5 || (e.buttons & 32) !== 0) action = ink.penEraserAction ?? 'eraser';
-		else if (e.button === 2 || (e.buttons & 2) !== 0) action = ink.penBarrelAction ?? 'radial';
+		// Pointer Events spec: eraser = button 5 / buttons bit 32, side button = button 2 / bit 2.
+		// Fallback: the same buttons reported on the compositor's emulated mouse.
+		if (e.button === 5 || (e.buttons & 32) !== 0 || this.emulatedEraserHeld) {
+			action = ink.penEraserAction ?? 'eraser';
+		} else if (e.button === 2 || (e.buttons & 2) !== 0 || this.emulatedBarrelHeld) {
+			action = ink.penBarrelAction ?? 'radial';
+		}
 		return action && action !== 'none' ? action : null;
 	}
+
+	private notePen(e: PointerEvent): void {
+		this.lastPenSeen = { time: performance.now(), x: e.clientX, y: e.clientY };
+	}
+
+	/** True if a pen was hovering/touching right here a moment ago. */
+	private isPenNearby(e: MouseEvent): boolean {
+		const pen = this.lastPenSeen;
+		if (!pen || performance.now() - pen.time > 300) return false;
+		return Math.hypot(e.clientX - pen.x, e.clientY - pen.y) < 40;
+	}
+
+	/**
+	 * A non-left mouse button while a pen hovers at the same spot is the pen's
+	 * button reported through the emulated mouse: right = side button,
+	 * "back"/eraser = eraser end.
+	 */
+	private onMouseButtonFromPen(e: PointerEvent): void {
+		if (!this.isPenNearby(e)) return;
+		const isEraser = e.button === 5;
+		if (isEraser) this.emulatedEraserHeld = true;
+		else if (e.button === 2) this.emulatedBarrelHeld = true;
+		else return;
+
+		this.suppressContextMenuUntil = performance.now() + 1000;
+		const ink = this.ink();
+		const action = isEraser ? ink.penEraserAction ?? 'eraser' : ink.penBarrelAction ?? 'radial';
+		if (action === 'radial') {
+			e.preventDefault();
+			this.emulatedBarrelHeld = false;
+			this.emulatedEraserHeld = false;
+			this.events.onOpenRadialMenu?.(e.clientX, e.clientY, e.pointerId);
+		}
+		// Tool actions apply when the pen tip touches down while the button is held
+	}
+
+	private onMouseButtonUp = (e: PointerEvent): void => {
+		if (e.pointerType !== 'mouse') return;
+		if ((e.buttons & 2) === 0) this.emulatedBarrelHeld = false;
+		if ((e.buttons & 32) === 0) this.emulatedEraserHeld = false;
+	};
 
 	/** Ends a temporary pen-button tool once the stroke is done. */
 	private restoreToolOverride(): void {
@@ -916,6 +973,7 @@ export class PageCanvas {
 
 	private onPointerMove = (e: PointerEvent): void => {
 		if (e.pointerType === 'touch') this.trackTouchMove(e);
+		else if (e.pointerType === 'pen') this.notePen(e);
 		// Cancel the lasso hold-to-paste timer once the pointer travels
 		if (this.lassoHoldTimer !== null && this.lassoHoldStartPoint) {
 			const p = this.getCanvasPoint(e);
@@ -1045,6 +1103,8 @@ export class PageCanvas {
 	};
 
 	private onWindowBlur = (): void => {
+		this.emulatedBarrelHeld = false;
+		this.emulatedEraserHeld = false;
 		if (this.lassoManager.isLassoDrawing) {
 			this.lassoManager.finishDrawing(this.currentStyle.lassoMode || 'freehand', this.currentStyle.lassoFilter);
 		}

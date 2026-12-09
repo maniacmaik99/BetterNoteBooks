@@ -289,6 +289,11 @@ export class RadialMenu {
 
 	private onPointerMove = (e: PointerEvent): void => {
 		if (!this.backdropEl) return;
+		// Some drivers never send pointerup for a pen button: no buttons held = released
+		if (this.pressPointerId !== null && e.pointerId === this.pressPointerId && e.buttons === 0) {
+			this.onPointerUp(e);
+			return;
+		}
 		if (this.pressPointerId !== null && e.pointerId === this.pressPointerId && this.pressStart) {
 			if (Math.hypot(e.clientX - this.pressStart.x, e.clientY - this.pressStart.y) > DRAG_SLOP) {
 				this.dragged = true;
@@ -333,7 +338,8 @@ export class RadialMenu {
 	private onPointerDown = (e: PointerEvent): void => {
 		e.preventDefault();
 		e.stopPropagation();
-		if (this.pressPointerId !== null) return;
+		// A new press always means tap mode, even if the opening press never ended
+		this.pressPointerId = null;
 		this.tapDownTarget = this.hitTest(e.clientX, e.clientY);
 		this.setHovered(this.tapDownTarget);
 	};
