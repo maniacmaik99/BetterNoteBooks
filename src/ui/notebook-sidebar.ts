@@ -3,6 +3,7 @@ import { NotebookEngine, getPageDisplayName } from '../engine/notebook-engine';
 import { NotebookPage } from '../types';
 import { PromptModal } from './prompt-modal';
 import { t } from '../i18n';
+import { PageThumbnails } from '../engine/page-thumbnail';
 
 export interface NotebookSidebarCallbacks {
 	onSelectPage: (pageId: string) => void;
@@ -27,6 +28,8 @@ export class NotebookSidebar {
 	private searchInputEl!: HTMLInputElement;
 	private groupSuggestionsEl!: HTMLElement;
 	private activeFilterBadgeEl!: HTMLElement;
+	private thumbnails: PageThumbnails;
+	private showThumbnails = true;
 
 	constructor(
 		app: App,
@@ -37,9 +40,10 @@ export class NotebookSidebar {
 		this.app = app;
 		this.engine = engine;
 		this.callbacks = callbacks;
+		this.thumbnails = new PageThumbnails((id) => this.engine.getPage(id));
 
 		this.containerEl = parentEl.createDiv({
-			cls: 'betternotebook-sidebar',
+			cls: 'betternotebook-sidebar has-thumbnails',
 		});
 
 		this.renderHeader();
@@ -49,7 +53,24 @@ export class NotebookSidebar {
 
 	public setEngine(engine: NotebookEngine): void {
 		this.engine = engine;
+		this.thumbnails.invalidateAll();
 		this.refresh();
+	}
+
+	/** Redraws a page's thumbnail (lazily, when idle and visible). */
+	public invalidatePage(pageId: string): void {
+		this.thumbnails.invalidate(pageId);
+	}
+
+	public setShowThumbnails(show: boolean): void {
+		if (this.showThumbnails === show) return;
+		this.showThumbnails = show;
+		this.containerEl.toggleClass('has-thumbnails', show);
+		this.refresh();
+	}
+
+	public destroy(): void {
+		this.thumbnails.destroy();
 	}
 
 	public setActivePageId(pageId: string | null): void {
@@ -71,6 +92,8 @@ export class NotebookSidebar {
 	}
 
 	public refresh(): void {
+		// Page settings (format, background) may have changed: redraw lazily
+		this.thumbnails.invalidateAll();
 		this.renderActiveFilterBadge();
 		this.renderPageListItems();
 	}
@@ -263,6 +286,7 @@ export class NotebookSidebar {
 		this.listContainerEl.empty();
 
 		let pages = this.engine.getPages();
+		this.thumbnails.prune(new Set(pages.map((p) => p.id)));
 
 		// Filter by group if user selected a group
 		if (this.activeGroupFilter !== 'ALL') {
@@ -308,6 +332,11 @@ export class NotebookSidebar {
 			cls: `betternotebook-page-card ${isActive ? 'is-active' : ''}`,
 			attr: { 'data-page-id': page.id },
 		});
+
+		if (this.showThumbnails) {
+			const frame = card.createDiv({ cls: 'betternotebook-page-thumb-frame' });
+			frame.appendChild(this.thumbnails.get(page.id));
+		}
 
 		const info = card.createDiv({ cls: 'betternotebook-page-card-info' });
 

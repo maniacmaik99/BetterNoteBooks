@@ -2533,3 +2533,29 @@ input.betternotebook-hidden-input,
 	border-color: var(--interactive-accent);
 	color: var(--text-normal);
 }
+
+/* Page thumbnails in the sidebar */
+.betternotebook-page-thumb-frame {
+	flex-shrink: 0;
+	display: flex;
+	border-radius: 3px;
+	overflow: hidden;
+	background-color: #ffffff;
+	box-shadow: 0 0 0 1px var(--background-modifier-border);
+}
+.betternotebook-page-card.is-active .betternotebook-page-thumb-frame {
+	box-shadow: 0 0 0 2px var(--interactive-accent);
+}
+.betternotebook-page-thumb {
+	display: block;
+	width: 56px;
+	height: 79px;
+}
+.betternotebook-sidebar.has-thumbnails .betternotebook-page-card {
+	justify-content: flex-start;
+	align-items: center;
+	gap: 10px;
+}
+.betternotebook-sidebar.has-thumbnails .betternotebook-page-card-info {
+	flex: 1;
+}

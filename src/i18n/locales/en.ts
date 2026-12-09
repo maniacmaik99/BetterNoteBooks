@@ -283,4 +283,8 @@ export const en: TranslationDict = {
 	pen_detect_assign_radial: 'Button opens menu',
 	pen_detect_assign_eraser: 'Button erases',
 	pen_detect_saved: 'Pen button saved',
+	settings_page_thumbnails: 'Page thumbnails',
+	settings_page_thumbnails_desc: 'Show a small preview of each page in the sidebar.',
+	settings_images_as_files: 'Save images as files',
+	settings_images_as_files_desc: 'Inserted images are saved in your attachment folder instead of inside the notebook. Keeps notebooks small and syncs faster. Existing notebooks are converted on their next save.',
 };

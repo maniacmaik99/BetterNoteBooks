@@ -315,4 +315,8 @@ export interface TranslationDict {
 	pen_detect_assign_radial: string;
 	pen_detect_assign_eraser: string;
 	pen_detect_saved: string;
+	settings_page_thumbnails: string;
+	settings_page_thumbnails_desc: string;
+	settings_images_as_files: string;
+	settings_images_as_files_desc: string;
 }
