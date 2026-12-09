@@ -287,4 +287,22 @@ export interface TranslationDict {
 	crop_no_context: string;
 	crop_restored: string;
 	popover_highlighter_hint: string;
+	toolbar_hide: string;
+	toolbar_show: string;
+	radial_open: string;
+	radial_shapes: string;
+	radial_lasso: string;
+	command_toggle_toolbar: string;
+	command_open_radial_menu: string;
+	settings_pen_barrel: string;
+	settings_pen_barrel_desc: string;
+	settings_pen_eraser: string;
+	settings_pen_eraser_desc: string;
+	settings_radial_long_press: string;
+	settings_radial_long_press_desc: string;
+	pen_action_radial: string;
+	pen_action_eraser: string;
+	pen_action_highlighter: string;
+	pen_action_lasso: string;
+	pen_action_none: string;
 }

@@ -1,6 +1,6 @@
 import { App, PluginSettingTab, Setting } from 'obsidian';
 import type BetterNotebookPlugin from './main';
-import { PageFormat, PageOrientation, PageBackground, RenderQuality } from './types';
+import { PageFormat, PageOrientation, PageBackground, RenderQuality, PenButtonAction } from './types';
 import { SUPPORTED_LANGUAGES, setLanguage, t } from './i18n';
 
 export class BetterNotebookSettingTab extends PluginSettingTab {
@@ -190,6 +190,44 @@ export class BetterNotebookSettingTab extends PluginSettingTab {
 						this.plugin.settings.stylusOnlyMode = val;
 						await this.plugin.saveSettings();
 					}),
+			);
+
+		// Pen buttons & radial menu
+		const penActionDropdown = (
+			setting: Setting,
+			key: 'penBarrelAction' | 'penEraserAction',
+		): Setting =>
+			setting.addDropdown((dropdown) =>
+				dropdown
+					.addOption('radial', t('pen_action_radial'))
+					.addOption('eraser', t('pen_action_eraser'))
+					.addOption('highlighter', t('pen_action_highlighter'))
+					.addOption('lasso', t('pen_action_lasso'))
+					.addOption('none', t('pen_action_none'))
+					.setValue(this.plugin.settings[key])
+					.onChange(async (val) => {
+						this.plugin.settings[key] = val as PenButtonAction;
+						await this.plugin.saveSettings();
+					}),
+			);
+
+		penActionDropdown(
+			new Setting(containerEl).setName(t('settings_pen_barrel')).setDesc(t('settings_pen_barrel_desc')),
+			'penBarrelAction',
+		);
+		penActionDropdown(
+			new Setting(containerEl).setName(t('settings_pen_eraser')).setDesc(t('settings_pen_eraser_desc')),
+			'penEraserAction',
+		);
+
+		new Setting(containerEl)
+			.setName(t('settings_radial_long_press'))
+			.setDesc(t('settings_radial_long_press_desc'))
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.radialLongPress).onChange(async (val) => {
+					this.plugin.settings.radialLongPress = val;
+					await this.plugin.saveSettings();
+				}),
 			);
 
 		new Setting(containerEl)

@@ -11,6 +11,8 @@ import {
 	DashStyle,
 	BoundingBox,
 	RenderQuality,
+	DrawingTool,
+	PenButtonAction,
 } from '../types';
 import {
 	computeBoundingBox,
@@ -45,9 +47,22 @@ export interface InkSettings {
 	shapeRecognition: boolean;
 	shapeHoldMs: number;
 	renderQuality: RenderQuality;
+	/** What the pen's side (barrel) button does while pressed. */
+	penBarrelAction?: PenButtonAction;
+	/** What the pen's eraser end does. */
+	penEraserAction?: PenButtonAction;
+	/** Open the radial menu by holding a finger still. */
+	radialLongPress?: boolean;
 }
 
+/** How long a finger has to rest before the radial menu opens. */
+const RADIAL_LONG_PRESS_MS = 500;
+/** Movement (CSS px) that cancels the long press. */
+const RADIAL_LONG_PRESS_SLOP = 10;
+
 export interface PageCanvasEvents {
+	/** Opens the radial tool menu at a screen point; pointerId allows press-drag-release selection. */
+	onOpenRadialMenu?: (clientX: number, clientY: number, pointerId: number | null) => void;
 	/** Captures the page content before an edit (for undo). */
 	snapshotPage?: () => PageSnapshot | null;
 	/** Records the edit since the snapshot as one undo step. */
@@ -146,6 +161,15 @@ export class PageCanvas {
 	private lassoHoldTimer: number | null = null;
 	private lassoHoldStartPoint: { x: number; y: number } | null = null;
 	private isLassoHoldTriggered = false;
+
+	// Pen buttons: a tool used only while the button is held, restored afterwards
+	private toolOverrideRestore: DrawingTool | null = null;
+	private suppressContextMenuUntil = 0;
+
+	// Finger long press → radial menu
+	private longPressTimer: number | null = null;
+	private longPressStart: { x: number; y: number; pointerId: number } | null = null;
+	private activeTouchIds = new Set<number>();
 
 	private currentStyle: StrokeStyle;
 	private eraserMode: EraserMode = 'precision';
@@ -636,6 +660,7 @@ export class PageCanvas {
 	}
 
 	public destroy(): void {
+		this.clearLongPress();
 		this.clearHoldTimer();
 		this.clearLassoHoldTimer();
 		this.cancelRedraw();
@@ -694,8 +719,26 @@ export class PageCanvas {
 
 	private onPointerDown = (e: PointerEvent): void => {
 		if (e.button !== 0 && e.pointerType === 'mouse') return;
+		if (e.pointerType === 'touch') this.trackTouchDown(e);
 		if (this.events.isGestureActive?.()) return;
 		if (this.isDrawing || this.isErasing) return; // second finger/pen while drawing
+
+		// Pen side button / eraser end
+		if (e.pointerType === 'pen') {
+			const action = this.penButtonAction(e);
+			if (action === 'radial') {
+				e.preventDefault();
+				this.suppressContextMenuUntil = performance.now() + 1000;
+				this.events.onOpenRadialMenu?.(e.clientX, e.clientY, e.pointerId);
+				return;
+			}
+			if (action) {
+				// Barrel presses often also fire a contextmenu event
+				this.suppressContextMenuUntil = performance.now() + 1000;
+				this.toolOverrideRestore = this.currentStyle.tool;
+				this.currentStyle = { ...this.currentStyle, tool: action };
+			}
+		}
 
 		this.updateResolution();
 
@@ -808,12 +851,71 @@ export class PageCanvas {
 		}
 	};
 
+	/** Maps a pressed pen button to the configured action (null = normal drawing). */
+	private penButtonAction(e: PointerEvent): Exclude<PenButtonAction, 'none'> | null {
+		const ink = this.ink();
+		let action: PenButtonAction | undefined;
+		// Eraser end: button 5 / buttons bit 32. Side button: button 2 / buttons bit 2.
+		if (e.button === 5 || (e.buttons & 32) !== 0) action = ink.penEraserAction ?? 'eraser';
+		else if (e.button === 2 || (e.buttons & 2) !== 0) action = ink.penBarrelAction ?? 'radial';
+		return action && action !== 'none' ? action : null;
+	}
+
+	/** Ends a temporary pen-button tool once the stroke is done. */
+	private restoreToolOverride(): void {
+		if (this.toolOverrideRestore === null || this.isDrawing || this.isErasing) return;
+		this.currentStyle = { ...this.currentStyle, tool: this.toolOverrideRestore };
+		this.toolOverrideRestore = null;
+		if (this.currentStyle.tool !== 'eraser') this.eraserCursorEl.removeClass('is-active');
+	}
+
+	// ---- Finger long press → radial menu ----
+
+	private trackTouchDown(e: PointerEvent): void {
+		this.activeTouchIds.add(e.pointerId);
+		this.clearLongPress();
+		const ink = this.ink();
+		// Only a single resting finger; lasso keeps its own hold-to-paste gesture
+		if (ink.radialLongPress === false || this.activeTouchIds.size > 1 || this.currentStyle.tool === 'lasso') {
+			return;
+		}
+		this.longPressStart = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
+		const { clientX, clientY, pointerId } = e;
+		this.longPressTimer = this.win().setTimeout(() => {
+			this.longPressTimer = null;
+			if (!this.activeTouchIds.has(pointerId)) return;
+			// A finger that was drawing only produced a dot so far: drop it
+			if (this.isDrawing || this.isErasing) this.cancelCurrentStroke();
+			this.events.onOpenRadialMenu?.(clientX, clientY, pointerId);
+		}, RADIAL_LONG_PRESS_MS);
+	}
+
+	private trackTouchMove(e: PointerEvent): void {
+		const start = this.longPressStart;
+		if (!start || start.pointerId !== e.pointerId) return;
+		if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > RADIAL_LONG_PRESS_SLOP) this.clearLongPress();
+	}
+
+	private trackTouchUp(e: PointerEvent): void {
+		this.activeTouchIds.delete(e.pointerId);
+		if (this.longPressStart?.pointerId === e.pointerId) this.clearLongPress();
+	}
+
+	private clearLongPress(): void {
+		if (this.longPressTimer !== null) {
+			this.win().clearTimeout(this.longPressTimer);
+			this.longPressTimer = null;
+		}
+		this.longPressStart = null;
+	}
+
 	/** The shape tool always snaps on hold; pen and highlighter only if enabled in settings. */
 	private holdRecognitionEnabled(ink: InkSettings): boolean {
 		return this.currentStyle.tool === 'shape' || ink.shapeRecognition;
 	}
 
 	private onPointerMove = (e: PointerEvent): void => {
+		if (e.pointerType === 'touch') this.trackTouchMove(e);
 		// Cancel the lasso hold-to-paste timer once the pointer travels
 		if (this.lassoHoldTimer !== null && this.lassoHoldStartPoint) {
 			const p = this.getCanvasPoint(e);
@@ -898,6 +1000,12 @@ export class PageCanvas {
 	};
 
 	private onPointerUp = (e: PointerEvent): void => {
+		if (e.pointerType === 'touch' && e.type !== 'lostpointercapture') this.trackTouchUp(e);
+		this.handlePointerUp(e);
+		this.restoreToolOverride();
+	};
+
+	private handlePointerUp(e: PointerEvent): void {
 		this.clearLassoHoldTimer();
 		if (e.type !== 'lostpointercapture') this.safeReleasePointerCapture(e.pointerId);
 
@@ -979,6 +1087,7 @@ export class PageCanvas {
 		this.safeReleasePointerCapture();
 		this.activePointerId = null;
 		this.pointerRect = null;
+		this.restoreToolOverride();
 	}
 
 	private finishStroke(completed: boolean): void {
@@ -1357,6 +1466,11 @@ export class PageCanvas {
 	}
 
 	private onContextMenu = (e: MouseEvent): void => {
+		// The pen's side button already did its job (radial menu / temporary tool)
+		if (performance.now() < this.suppressContextMenuUntil) {
+			e.preventDefault();
+			return;
+		}
 		const { x, y } = this.getCanvasPoint(e);
 
 		const hitImage = this.findImageAt(x, y);

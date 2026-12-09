@@ -128,6 +128,28 @@ export default class BetterNotebookPlugin extends Plugin {
 		});
 
 		this.addCommand({
+			id: 'toggle-toolbar',
+			name: t('command_toggle_toolbar'),
+			checkCallback: (checking) => {
+				const view = this.app.workspace.getActiveViewOfType(DrawingView);
+				if (!view) return false;
+				if (!checking) view.toggleToolbar();
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: 'open-radial-menu',
+			name: t('command_open_radial_menu'),
+			checkCallback: (checking) => {
+				const view = this.app.workspace.getActiveViewOfType(DrawingView);
+				if (!view) return false;
+				if (!checking) view.openRadialMenu();
+				return true;
+			},
+		});
+
+		this.addCommand({
 			id: 'run-performance-benchmark',
 			name: 'Run performance benchmark (test tool)',
 			callback: () => {
