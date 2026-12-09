@@ -30,10 +30,10 @@
 	container: bn-root / inline-size;
 }
 
-/* Obsidian styles every <button> as a raised control; ours are flat icons */
-.betternotebook-view-root button,
-.betternotebook-tool-popover button,
-.betternotebook-lasso-popover button {
+/* Obsidian and many themes style every <button> as a raised control
+   (button:not(.clickable-icon)). Our controls are flat: the :is() prefix on the
+   button rules below gives them enough weight to win against theme styles. */
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover) button:not(.bn-x):not(.bn-y) {
 	box-shadow: none;
 	font: inherit;
 }
@@ -102,7 +102,7 @@
 
 @container bn-root (max-width: 720px) {
 	.betternotebook-save-status > span:not(.betternotebook-save-icon),
-	.betternotebook-toolbar-group.zoom-controls .betternotebook-action-btn {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-toolbar-group.zoom-controls .betternotebook-action-btn {
 		display: none;
 	}
 
@@ -133,8 +133,8 @@
 	display: none;
 }
 
-.betternotebook-tool-btn,
-.betternotebook-action-btn {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-tool-btn,
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-action-btn {
 	position: relative;
 	display: inline-flex;
 	align-items: center;
@@ -152,44 +152,44 @@
 	transition: background-color 0.12s ease, color 0.12s ease;
 }
 
-.betternotebook-tool-btn svg,
-.betternotebook-action-btn svg {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-tool-btn svg,
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-action-btn svg {
 	width: 18px;
 	height: 18px;
 	display: block;
 }
 
-.betternotebook-tool-btn:hover,
-.betternotebook-action-btn:hover {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-tool-btn:hover,
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-action-btn:hover {
 	background-color: var(--bn-hover);
 	color: var(--text-normal);
 }
 
-.betternotebook-tool-btn:focus-visible,
-.betternotebook-action-btn:focus-visible,
-.betternotebook-tool-caret-btn:focus-visible {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-tool-btn:focus-visible,
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-action-btn:focus-visible,
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-tool-caret-btn:focus-visible {
 	outline: 2px solid var(--interactive-accent);
 	outline-offset: -2px;
 }
 
 /* Sidebar toggle */
-.betternotebook-toolbar-zone.is-start > .betternotebook-tool-btn.is-active {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-toolbar-zone.is-start > .betternotebook-tool-btn.is-active {
 	color: var(--text-normal);
 }
 
-.betternotebook-action-btn.small-caret {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-action-btn.small-caret {
 	width: 18px;
 	min-width: 18px;
 	margin-inline-start: -2px;
 }
 
-.betternotebook-action-btn.small-caret svg {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-action-btn.small-caret svg {
 	width: 14px;
 	height: 14px;
 }
 
-.betternotebook-action-btn.is-disabled,
-.betternotebook-action-btn:disabled {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-action-btn.is-disabled,
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-action-btn:disabled {
 	opacity: 0.35;
 	cursor: default;
 	pointer-events: none;
@@ -208,12 +208,12 @@
 	background-color: var(--bn-hover);
 }
 
-.betternotebook-tool-dropdown-wrapper .betternotebook-tool-btn,
-.betternotebook-tool-dropdown-wrapper .betternotebook-tool-btn:hover {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-tool-dropdown-wrapper .betternotebook-tool-btn,
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-tool-dropdown-wrapper .betternotebook-tool-btn:hover {
 	background: transparent;
 }
 
-.betternotebook-tool-caret-btn {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-tool-caret-btn {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -231,12 +231,31 @@
 	transition: color 0.12s ease;
 }
 
-.betternotebook-tool-caret-btn:hover {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-tool-caret-btn:hover {
 	color: var(--text-normal);
 	background: transparent;
 }
 
-.betternotebook-tool-caret-btn svg {
+/* The options chevron only shows on the active tool (or on hover), so the row
+   of tools reads as icons, not as a row of dropdowns */
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-tool-caret-btn {
+	opacity: 0;
+	transition: opacity 0.12s ease, color 0.12s ease;
+}
+
+.betternotebook-tool-dropdown-wrapper:hover :is(.betternotebook-tool-caret-btn),
+.betternotebook-tool-dropdown-wrapper.is-active :is(.betternotebook-tool-caret-btn),
+.betternotebook-tool-dropdown-wrapper :is(.betternotebook-tool-caret-btn):focus-visible {
+	opacity: 1;
+}
+
+@media (hover: none) {
+	.betternotebook-tool-dropdown-wrapper :is(.betternotebook-tool-caret-btn) {
+		opacity: 1;
+	}
+}
+
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-tool-caret-btn svg {
 	width: 12px;
 	height: 12px;
 	display: block;
@@ -247,13 +266,13 @@
 	background-color: var(--bn-active-bg);
 }
 
-.betternotebook-tool-dropdown-wrapper.is-active .betternotebook-tool-btn,
-.betternotebook-tool-dropdown-wrapper.is-active .betternotebook-tool-caret-btn {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-tool-dropdown-wrapper.is-active .betternotebook-tool-btn,
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-tool-dropdown-wrapper.is-active .betternotebook-tool-caret-btn {
 	color: var(--bn-active-fg);
 }
 
 /* Pen in stylus-only mode: small marker */
-.betternotebook-tool-btn.has-stylus-mode::after {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-tool-btn.has-stylus-mode::after {
 	content: '';
 	position: absolute;
 	bottom: 4px;
@@ -312,7 +331,7 @@
 	flex-shrink: 0;
 }
 
-button.betternotebook-color-nav-btn {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) button.betternotebook-color-nav-btn {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -329,17 +348,17 @@ button.betternotebook-color-nav-btn {
 	flex-shrink: 0;
 }
 
-button.betternotebook-color-nav-btn:hover:not(.is-disabled) {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) button.betternotebook-color-nav-btn:hover:not(.is-disabled) {
 	background-color: var(--bn-hover);
 	color: var(--text-normal);
 }
 
-button.betternotebook-color-nav-btn.is-disabled {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) button.betternotebook-color-nav-btn.is-disabled {
 	opacity: 0;
 	pointer-events: none;
 }
 
-button.betternotebook-color-nav-btn svg {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) button.betternotebook-color-nav-btn svg {
 	width: 14px;
 	height: 14px;
 	display: block;
@@ -353,7 +372,7 @@ button.betternotebook-color-nav-btn svg {
 	flex-shrink: 0;
 }
 
-button.betternotebook-color-btn {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) button.betternotebook-color-btn {
 	display: inline-block;
 	width: 20px;
 	height: 20px;
@@ -369,15 +388,15 @@ button.betternotebook-color-btn {
 	transition: box-shadow 0.12s ease;
 }
 
-button.betternotebook-color-btn:hover {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) button.betternotebook-color-btn:hover {
 	box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18), 0 0 0 2px var(--background-primary), 0 0 0 3.5px var(--bn-border);
 }
 
-button.betternotebook-color-btn.is-active {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) button.betternotebook-color-btn.is-active {
 	box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18), 0 0 0 2px var(--background-primary), 0 0 0 3.5px var(--text-normal);
 }
 
-button.betternotebook-add-color-btn {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) button.betternotebook-add-color-btn {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -394,20 +413,20 @@ button.betternotebook-add-color-btn {
 	flex-shrink: 0;
 }
 
-button.betternotebook-add-color-btn:hover {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) button.betternotebook-add-color-btn:hover {
 	border-style: solid;
 	color: var(--text-normal);
 	background: var(--bn-hover);
 }
 
-button.betternotebook-add-color-btn svg {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) button.betternotebook-add-color-btn svg {
 	width: 12px;
 	height: 12px;
 	display: block;
 }
 
 /* ---- Stroke / eraser size slots ---- */
-.betternotebook-width-btn {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-width-btn {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -423,11 +442,11 @@ button.betternotebook-add-color-btn svg {
 	transition: background-color 0.12s ease;
 }
 
-.betternotebook-width-btn:hover {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-width-btn:hover {
 	background-color: var(--bn-hover);
 }
 
-.betternotebook-width-btn.is-active {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-width-btn.is-active {
 	background-color: var(--bn-active-bg);
 }
 
@@ -444,7 +463,7 @@ button.betternotebook-add-color-btn svg {
 }
 
 /* ---- Line style buttons (used in popovers) ---- */
-.betternotebook-line-style-btn {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-line-style-btn {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -457,7 +476,7 @@ button.betternotebook-add-color-btn svg {
 	cursor: pointer;
 }
 
-.betternotebook-line-style-btn svg {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-line-style-btn svg {
 	width: 38px;
 	height: 12px;
 	display: block;
@@ -465,7 +484,7 @@ button.betternotebook-add-color-btn svg {
 }
 
 /* ---- Notebook selector ---- */
-.betternotebook-notebook-selector-btn {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-notebook-selector-btn {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
@@ -484,7 +503,7 @@ button.betternotebook-add-color-btn svg {
 	min-width: 0;
 }
 
-.betternotebook-notebook-selector-btn:hover {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-notebook-selector-btn:hover {
 	background: var(--bn-hover);
 }
 
@@ -625,7 +644,7 @@ button.betternotebook-add-color-btn svg {
 	margin-top: 6px;
 }
 
-.betternotebook-size-preset-btn {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-size-preset-btn {
 	flex: 1;
 	height: 26px;
 	padding: 0;
@@ -638,12 +657,12 @@ button.betternotebook-add-color-btn svg {
 	cursor: pointer;
 }
 
-.betternotebook-size-preset-btn:hover {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-size-preset-btn:hover {
 	background-color: var(--bn-hover);
 	color: var(--text-normal);
 }
 
-.betternotebook-size-preset-btn.is-active {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-size-preset-btn.is-active {
 	border-color: transparent;
 	background-color: var(--bn-active-bg);
 	color: var(--bn-active-fg);
@@ -708,7 +727,7 @@ button.betternotebook-add-color-btn svg {
 	white-space: nowrap;
 }
 
-.betternotebook-sidebar-icon-btn {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-sidebar-icon-btn {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -723,7 +742,7 @@ button.betternotebook-add-color-btn svg {
 	flex-shrink: 0;
 }
 
-.betternotebook-sidebar-icon-btn:hover {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-sidebar-icon-btn:hover {
 	background-color: var(--bn-hover);
 	color: var(--text-normal);
 }
@@ -1003,7 +1022,7 @@ button.betternotebook-add-color-btn svg {
 	}
 }
 
-.betternotebook-card-btn {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-card-btn {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -1017,17 +1036,17 @@ button.betternotebook-add-color-btn svg {
 	cursor: pointer;
 }
 
-.betternotebook-card-btn svg {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-card-btn svg {
 	width: 15px;
 	height: 15px;
 }
 
-.betternotebook-card-btn:hover {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-card-btn:hover {
 	background-color: var(--bn-hover);
 	color: var(--text-normal);
 }
 
-.betternotebook-card-btn.delete:hover {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-card-btn.delete:hover {
 	color: var(--text-error);
 }
 
@@ -1083,7 +1102,7 @@ button.betternotebook-add-color-btn svg {
 	flex-shrink: 0;
 }
 
-.betternotebook-bottom-add-btn {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-bottom-add-btn {
 	display: inline-flex;
 	align-items: center;
 	gap: 8px;
@@ -1098,12 +1117,12 @@ button.betternotebook-add-color-btn svg {
 	transition: all 0.15s ease;
 }
 
-.betternotebook-bottom-add-btn svg {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-bottom-add-btn svg {
 	width: 16px;
 	height: 16px;
 }
 
-.betternotebook-bottom-add-btn:hover {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-bottom-add-btn:hover {
 	border-color: var(--interactive-accent);
 	color: var(--interactive-accent);
 	background-color: var(--background-modifier-hover);
@@ -1271,7 +1290,7 @@ button.betternotebook-add-color-btn svg {
 	}
 }
 
-.betternotebook-shape-bar-btn {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-shape-bar-btn {
 	background: transparent;
 	border: none;
 	cursor: pointer;
@@ -1286,17 +1305,17 @@ button.betternotebook-add-color-btn svg {
 	transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-.betternotebook-shape-bar-btn:hover {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-shape-bar-btn:hover {
 	background-color: var(--background-modifier-hover);
 	color: var(--text-accent);
 }
 
-.betternotebook-shape-bar-btn.is-active {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-shape-bar-btn.is-active {
 	background-color: var(--background-modifier-active-hover);
 	color: var(--interactive-accent);
 }
 
-.betternotebook-shape-bar-btn.is-danger:hover {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-shape-bar-btn.is-danger:hover {
 	background-color: rgba(220, 38, 38, 0.15);
 	color: #dc2626;
 }
@@ -1686,7 +1705,7 @@ button.betternotebook-add-color-btn svg {
 	text-transform: uppercase;
 }
 
-.betternotebook-picker-btn {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-picker-btn {
 	padding: 4px 14px;
 	font-size: 12px;
 }
@@ -1849,7 +1868,7 @@ input.betternotebook-hidden-input,
 	animation: shapeBarFadeIn 0.15s ease-out;
 }
 
-.betternotebook-lasso-action-btn {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-lasso-action-btn {
 	background: transparent;
 	border: none;
 	cursor: pointer;
@@ -1864,22 +1883,22 @@ input.betternotebook-hidden-input,
 	transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-.betternotebook-lasso-action-btn svg {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-lasso-action-btn svg {
 	width: 13px;
 	height: 13px;
 	display: block;
 }
 
-.betternotebook-lasso-action-btn:hover {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-lasso-action-btn:hover {
 	background-color: var(--background-modifier-hover);
 	color: var(--text-normal);
 }
 
-.betternotebook-lasso-action-btn.is-danger {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-lasso-action-btn.is-danger {
 	color: var(--text-error, #e53935);
 }
 
-.betternotebook-lasso-action-btn.is-danger:hover {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-lasso-action-btn.is-danger:hover {
 	background-color: rgba(229, 57, 53, 0.12);
 }
 
@@ -1898,7 +1917,7 @@ input.betternotebook-hidden-input,
 	animation: shapeBarFadeIn 0.12s ease-out;
 }
 
-.betternotebook-lasso-color-swatch {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-lasso-color-swatch {
 	width: 20px;
 	height: 20px;
 	border-radius: 50%;
@@ -1909,7 +1928,7 @@ input.betternotebook-hidden-input,
 	transition: transform 0.15s ease;
 }
 
-.betternotebook-lasso-color-swatch:hover {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-lasso-color-swatch:hover {
 	transform: scale(1.25);
 	box-shadow: 0 0 0 2px var(--interactive-accent);
 }
@@ -1993,7 +2012,7 @@ input.betternotebook-hidden-input,
 	white-space: nowrap;
 }
 
-.betternotebook-lasso-popover-close {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-lasso-popover-close {
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -2008,12 +2027,12 @@ input.betternotebook-hidden-input,
 	flex-shrink: 0;
 }
 
-.betternotebook-lasso-popover-close:hover {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-lasso-popover-close:hover {
 	background-color: var(--bn-hover);
 	color: var(--text-normal);
 }
 
-.betternotebook-lasso-popover-close svg {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-lasso-popover-close svg {
 	width: 14px;
 	height: 14px;
 }
@@ -2030,7 +2049,7 @@ input.betternotebook-hidden-input,
 	box-sizing: border-box;
 }
 
-.betternotebook-lasso-seg-btn {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-lasso-seg-btn {
 	flex: 1 1 0;
 	min-width: 0;
 	height: 28px;
@@ -2052,32 +2071,32 @@ input.betternotebook-hidden-input,
 	transition: background-color 0.12s ease, color 0.12s ease;
 }
 
-.betternotebook-lasso-seg-btn span:not(.seg-icon) {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-lasso-seg-btn span:not(.seg-icon) {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
 
-.betternotebook-lasso-seg-btn .seg-icon {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-lasso-seg-btn .seg-icon {
 	display: flex;
 }
 
-.betternotebook-lasso-seg-btn .seg-icon svg {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-lasso-seg-btn .seg-icon svg {
 	width: 14px;
 	height: 14px;
 }
 
-.betternotebook-lasso-seg-btn:hover {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-lasso-seg-btn:hover {
 	color: var(--text-normal);
 }
 
-.betternotebook-lasso-seg-btn.is-active {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-lasso-seg-btn.is-active {
 	background-color: var(--background-primary);
 	color: var(--text-normal);
 	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
 }
 
-.betternotebook-lasso-seg-btn.betternotebook-line-style-btn {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-lasso-seg-btn.betternotebook-line-style-btn {
 	height: 30px;
 }
 
@@ -2106,7 +2125,7 @@ input.betternotebook-hidden-input,
 	margin-bottom: 0;
 }
 
-.betternotebook-lasso-all-btn {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-lasso-all-btn {
 	height: 22px;
 	padding: 0 8px;
 	border: 0;
@@ -2117,12 +2136,12 @@ input.betternotebook-hidden-input,
 	cursor: pointer;
 }
 
-.betternotebook-lasso-all-btn:hover {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-lasso-all-btn:hover {
 	background: var(--bn-hover);
 	color: var(--text-normal);
 }
 
-.betternotebook-lasso-all-btn.is-active {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-lasso-all-btn.is-active {
 	background-color: var(--bn-active-bg);
 	color: var(--bn-active-fg);
 }
@@ -2211,8 +2230,8 @@ input.betternotebook-hidden-input,
 	color: var(--text-faint, var(--text-muted));
 }
 
-.betternotebook-tool-action-btn,
-.betternotebook-lasso-paste-pop-btn {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-tool-action-btn,
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-lasso-paste-pop-btn {
 	width: 100%;
 	height: 30px;
 	display: flex;
@@ -2229,16 +2248,16 @@ input.betternotebook-hidden-input,
 	cursor: pointer;
 }
 
-.betternotebook-tool-action-btn:hover,
-.betternotebook-lasso-paste-pop-btn:hover {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-tool-action-btn:hover,
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-lasso-paste-pop-btn:hover {
 	background-color: var(--bn-hover);
 }
 
-.betternotebook-tool-action-btn.is-danger {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-tool-action-btn.is-danger {
 	color: var(--text-error);
 }
 
-.betternotebook-tool-action-btn.is-danger:hover {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-tool-action-btn.is-danger:hover {
 	background-color: color-mix(in srgb, var(--text-error) 12%, transparent);
 	border-color: transparent;
 }
@@ -2247,13 +2266,13 @@ input.betternotebook-hidden-input,
 	margin-top: 4px;
 }
 
-.betternotebook-lasso-paste-pop-btn .paste-icon,
-.betternotebook-tool-action-btn .btn-icon {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-lasso-paste-pop-btn .paste-icon,
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-tool-action-btn .btn-icon {
 	display: flex;
 }
 
-.betternotebook-lasso-paste-pop-btn .paste-icon svg,
-.betternotebook-tool-action-btn .btn-icon svg {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-lasso-paste-pop-btn .paste-icon svg,
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-tool-action-btn .btn-icon svg {
 	width: 14px;
 	height: 14px;
 }
