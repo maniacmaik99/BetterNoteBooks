@@ -98,6 +98,12 @@ Organize multi-page digital notebooks directly inside your Obsidian vault, sketc
 
 ---
 
+## 📝 What's New in v1.6.0
+
+- **Export as PDF or PNG** – the whole notebook, the current page or a selection such as `1-3, 5`, with or without paper lines. Handwriting stays sharp in the PDF at any zoom. On desktop you choose where to save; on mobile the file is saved next to the notebook.
+- **New page templates** – Cornell notes, music staves and a weekly planner.
+- **Your own paper** – use any image from your vault as the page background.
+
 ## 📝 What's New in v1.5.1
 
 - **All 14 languages are complete** – menus, settings and messages no longer fall back to English. Found a wrong or odd translation? Please [open an issue](https://github.com/maniacmaik99/BetterNoteBooks/issues).
