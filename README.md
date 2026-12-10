@@ -98,6 +98,12 @@ Organize multi-page digital notebooks directly inside your Obsidian vault, sketc
 
 ---
 
+## 📝 What's New in v1.5.0
+
+- **Embed notebook pages in notes** – `![[Notebook.bnp#2]]` shows page 2 inside any note. Copy the link from the page's link button or right-click menu in the sidebar.
+- Embeds update when the notebook changes and are only drawn while visible. Click one to open the notebook at that page.
+- Pages can also be referenced by title, and `|400` limits the width.
+
 ## 📝 What's New in v1.4.0
 
 - **Page thumbnails** in the sidebar. They are drawn lazily while visible and idle, so they cost nothing while writing.
