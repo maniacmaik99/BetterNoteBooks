@@ -1,6 +1,6 @@
 import { NotebookPage, PageImage, Stroke } from '../types';
 import { getPageDimensions } from '../utils/geometry';
-import { applyStrokeStyle, drawBackgroundPattern, drawGeometricShape } from './stroke-renderer';
+import { applyStrokeStyle, drawBackgroundPattern, drawGeometricShape, drawStroke } from './stroke-renderer';
 
 /** Thumbnail width in CSS pixels. */
 export const THUMB_WIDTH = 56;
@@ -135,29 +135,7 @@ export class PageThumbnails {
 		}
 		const ctx = canvas.getContext('2d');
 		if (!ctx) return;
-
-		const s = w / dims.width;
-		ctx.setTransform(1, 0, 0, 1, 0, 0);
-		ctx.globalAlpha = 1;
-		ctx.globalCompositeOperation = 'source-over';
-		ctx.fillStyle = '#ffffff';
-		ctx.fillRect(0, 0, w, h);
-		ctx.setTransform(s, 0, 0, s, 0, 0);
-		const all = { minX: 0, minY: 0, maxX: dims.width, maxY: dims.height };
-		drawBackgroundPattern(ctx, page.background, dims.width, dims.height, all);
-
-		for (const img of page.images) {
-			const el = this.image(img, pageId);
-			if (el?.complete && el.naturalWidth > 0) ctx.drawImage(el, img.x, img.y, img.width, img.height);
-		}
-		// At this scale real stroke widths fall below one pixel and break up:
-		// draw plain polylines at least one device pixel wide instead
-		const minWidth = 1 / s;
-		for (const st of page.strokes) if (st.style.tool === 'highlighter') drawThumbStroke(ctx, st, minWidth);
-		for (const st of page.strokes) if (st.style.tool !== 'highlighter') drawThumbStroke(ctx, st, minWidth);
-		ctx.setTransform(1, 0, 0, 1, 0, 0);
-		ctx.globalAlpha = 1;
-		ctx.globalCompositeOperation = 'source-over';
+		drawWholePage(ctx, page, w / dims.width, (img) => this.image(img, pageId), true);
 	}
 
 	/** Image elements shared across thumbnails; a late load redraws the page. */
@@ -174,6 +152,50 @@ export class PageThumbnails {
 		}
 		return el;
 	}
+}
+
+/**
+ * Draws a complete page (paper, pattern, images, strokes) at `scale` device
+ * pixels per page unit. `thin` = small preview: strokes become simple lines
+ * at least one device pixel wide, because real widths would break up.
+ */
+export function drawWholePage(
+	ctx: CanvasRenderingContext2D,
+	page: NotebookPage,
+	scale: number,
+	getImage: (img: PageImage) => HTMLImageElement | null,
+	thin: boolean,
+): void {
+	const dims = getPageDimensions(page.format, page.orientation);
+	ctx.setTransform(1, 0, 0, 1, 0, 0);
+	ctx.globalAlpha = 1;
+	ctx.globalCompositeOperation = 'source-over';
+	ctx.fillStyle = '#ffffff';
+	ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+	ctx.setTransform(scale, 0, 0, scale, 0, 0);
+	const all = { minX: 0, minY: 0, maxX: dims.width, maxY: dims.height };
+	drawBackgroundPattern(ctx, page.background, dims.width, dims.height, all);
+
+	for (const img of page.images) {
+		const el = getImage(img);
+		if (el?.complete && el.naturalWidth > 0) {
+			ctx.globalAlpha = 1;
+			ctx.globalCompositeOperation = 'source-over';
+			ctx.drawImage(el, img.x, img.y, img.width, img.height);
+		}
+	}
+	// Highlighters go underneath pen strokes, like on the page itself
+	const minWidth = 1 / scale;
+	for (const pass of [true, false]) {
+		for (const st of page.strokes) {
+			if ((st.style.tool === 'highlighter') !== pass) continue;
+			if (thin) drawThumbStroke(ctx, st, minWidth);
+			else drawStroke(ctx, st);
+		}
+	}
+	ctx.setTransform(1, 0, 0, 1, 0, 0);
+	ctx.globalAlpha = 1;
+	ctx.globalCompositeOperation = 'source-over';
 }
 
 function drawThumbStroke(ctx: CanvasRenderingContext2D, stroke: Stroke, minWidth: number): void {

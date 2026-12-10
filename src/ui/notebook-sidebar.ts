@@ -12,6 +12,7 @@ export interface NotebookSidebarCallbacks {
 	onDuplicatePage: (pageId: string) => void;
 	onGroupChanged: (pageId: string, newGroup: string) => void;
 	onFormatChangeRequested: (pageId: string) => void;
+	onCopyEmbedLink: (pageId: string) => void;
 }
 
 export class NotebookSidebar {
@@ -430,6 +431,16 @@ export class NotebookSidebar {
 			cls: 'betternotebook-page-card-actions',
 		});
 
+		const linkBtn = actions.createEl('button', {
+			cls: 'betternotebook-card-btn',
+			title: t('embed_copy_link'),
+		});
+		setIcon(linkBtn, 'link');
+		linkBtn.addEventListener('click', (e) => {
+			e.stopPropagation();
+			this.callbacks.onCopyEmbedLink(page.id);
+		});
+
 		const dupBtn = actions.createEl('button', {
 			cls: 'betternotebook-card-btn',
 			title: t('sidebar_duplicate_page'),
@@ -465,6 +476,25 @@ export class NotebookSidebar {
 					.onClick(() => {
 						this.callbacks.onDeletePage(page.id);
 					}),
+			);
+			menu.showAtMouseEvent(e);
+		});
+
+		// Right click / long press: page menu
+		card.addEventListener('contextmenu', (e) => {
+			e.preventDefault();
+			const menu = new Menu();
+			menu.addItem((item) =>
+				item.setTitle(t('embed_copy_link')).setIcon('link').onClick(() => this.callbacks.onCopyEmbedLink(page.id)),
+			);
+			menu.addItem((item) =>
+				item.setTitle(t('sidebar_duplicate_page')).setIcon('copy').onClick(() => this.callbacks.onDuplicatePage(page.id)),
+			);
+			menu.addItem((item) =>
+				item
+					.setTitle(t('sidebar_change_format_bg'))
+					.setIcon('sliders')
+					.onClick(() => this.callbacks.onFormatChangeRequested(page.id)),
 			);
 			menu.showAtMouseEvent(e);
 		});
