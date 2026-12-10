@@ -1,6 +1,7 @@
 import { App, Modal, Setting } from 'obsidian';
 import type BetterNotebookPlugin from '../main';
-import { PageFormat, PageOrientation, PageBackground } from '../types';
+import { PageFormat, PageOrientation, PagePattern } from '../types';
+import { patternOptions } from './page-patterns';
 import { t } from '../i18n';
 
 export class DefaultPageSettingsModal extends Modal {
@@ -62,14 +63,11 @@ export class DefaultPageSettingsModal extends Modal {
 			.setDesc(t('settings_default_background_desc'))
 			.addDropdown((dropdown) =>
 				dropdown
-					.addOption('ruled', t('background_ruled'))
-					.addOption('grid', t('background_grid'))
-					.addOption('dotted', t('background_dotted'))
-					.addOption('blank', t('background_blank'))
+					.addOptions(patternOptions())
 					.setValue(this.plugin.settings.defaultBackground)
 					.onChange(async (val) => {
 						this.plugin.settings.defaultBackground =
-							val as PageBackground;
+							val as PagePattern;
 						await this.plugin.saveSettings();
 					}),
 			);

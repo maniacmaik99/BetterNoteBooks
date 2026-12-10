@@ -13,6 +13,7 @@ export interface NotebookSidebarCallbacks {
 	onGroupChanged: (pageId: string, newGroup: string) => void;
 	onFormatChangeRequested: (pageId: string) => void;
 	onCopyEmbedLink: (pageId: string) => void;
+	onExportPage: (pageId: string) => void;
 }
 
 export class NotebookSidebar {
@@ -495,6 +496,9 @@ export class NotebookSidebar {
 					.setTitle(t('sidebar_change_format_bg'))
 					.setIcon('sliders')
 					.onClick(() => this.callbacks.onFormatChangeRequested(page.id)),
+			);
+			menu.addItem((item) =>
+				item.setTitle(`${t('export_page')}…`).setIcon('download').onClick(() => this.callbacks.onExportPage(page.id)),
 			);
 			menu.showAtMouseEvent(e);
 		});

@@ -1,6 +1,6 @@
 import { NotebookPage, PageImage, Stroke } from '../types';
 import { getPageDimensions } from '../utils/geometry';
-import { applyStrokeStyle, drawBackgroundPattern, drawGeometricShape, drawStroke } from './stroke-renderer';
+import { applyStrokeStyle, drawBackgroundPattern, drawGeometricShape, drawStroke, fitToPage } from './stroke-renderer';
 
 /** Thumbnail width in CSS pixels. */
 export const THUMB_WIDTH = 56;
@@ -176,6 +176,13 @@ export function drawWholePage(
 	const all = { minX: 0, minY: 0, maxX: dims.width, maxY: dims.height };
 	drawBackgroundPattern(ctx, page.background, dims.width, dims.height, all);
 
+	if (page.background === 'image' && page.backgroundImage) {
+		const el = getImage(page.backgroundImage);
+		if (el?.complete && el.naturalWidth > 0) {
+			const r = fitToPage(el.naturalWidth, el.naturalHeight, dims.width, dims.height);
+			ctx.drawImage(el, r.x, r.y, r.width, r.height);
+		}
+	}
 	for (const img of page.images) {
 		const el = getImage(img);
 		if (el?.complete && el.naturalWidth > 0) {

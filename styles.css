@@ -2604,3 +2604,7 @@ input.betternotebook-hidden-input,
 	border-radius: 6px;
 	color: var(--text-error);
 }
+
+.betternotebook-notice-btn {
+	margin-top: 8px;
+}

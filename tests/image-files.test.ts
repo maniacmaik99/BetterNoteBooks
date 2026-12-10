@@ -123,3 +123,22 @@ test('an undo that brings back the embedded image does not write a second file',
 	assert.equal(files.size, 1);
 	assert.equal(snapshot.vaultPath, before.vaultPath);
 });
+
+test('a paper image is stored as a file and kept through save and load', async () => {
+	const { app, files } = fakeApp();
+	const store = new ImageFiles(app);
+	const doc = docWith([]);
+	doc.pages[0]!.background = 'image';
+	doc.pages[0]!.backgroundImage = img({ id: 'paper' });
+	await store.externalize(doc, 'Notebooks/A.bnp', 'A');
+	assert.equal(files.size, 1);
+	const json = JSON.stringify(doc, store.replacer());
+	assert.ok(!json.includes('base64'));
+
+	const loaded = NotebookEngine.deserialize(json);
+	assert.equal(loaded.pages[0]!.background, 'image');
+	assert.equal(loaded.pages[0]!.backgroundImage?.src, '');
+	const changed = await store.loadDocument(loaded, 'Notebooks/A.bnp');
+	assert.ok(changed.has(loaded.pages[0]!.id));
+	assert.equal(loaded.pages[0]!.backgroundImage?.src, PNG);
+});

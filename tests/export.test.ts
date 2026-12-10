@@ -1,0 +1,121 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { inflateSync } from 'node:zlib';
+import { NotebookEngine } from '../src/engine/notebook-engine';
+import { fitToPage } from '../src/engine/stroke-renderer';
+import { drawPdfPage } from '../src/export/notebook-export';
+import { PdfDocument, pdfColor } from '../src/export/pdf-writer';
+import { freeName } from '../src/export/export-target';
+import { parsePageRange } from '../src/export/page-range';
+import { PAGE_PATTERNS, Stroke, StrokeStyle } from '../src/types';
+import { getPageDimensions } from '../src/utils/geometry';
+
+const style = (over: Partial<StrokeStyle> = {}): StrokeStyle => ({ color: '#1a56db', width: 3, tool: 'pen', smoothing: 0, ...over });
+
+function wave(y: number, over: Partial<StrokeStyle> = {}): Stroke {
+	const points = Array.from({ length: 60 }, (_, i) => ({
+		x: 100 + i * 8,
+		y: y + Math.sin(i / 4) * 30,
+		pressure: 0.2 + (i / 60) * 0.8,
+		time: i,
+	}));
+	return { id: `s${y}`, points, style: style(over) };
+}
+
+/** Text of a PDF with its compressed streams unpacked. */
+function readable(pdf: Uint8Array): string {
+	const raw = Buffer.from(pdf);
+	const text = raw.toString('latin1');
+	return text.replace(/\/FlateDecode \/Length (\d+) >>\nstream\n/g, (head, length: string, at: number) => {
+		const start = at + head.length;
+		return `${head}${inflateSync(raw.subarray(start, start + Number(length))).toString('latin1')}\n`;
+	});
+}
+
+async function samplePdf(): Promise<Uint8Array> {
+	const engine = new NotebookEngine();
+	const pdf = new PdfDocument('Übung: Größe');
+	for (const pattern of PAGE_PATTERNS) {
+		const page = engine.createPage('a4', pattern === 'weekly' ? 'landscape' : 'portrait', pattern);
+		page.strokes.push(
+			wave(200, { pressureSensitivity: 1 }),
+			wave(300, { dashStyle: 'dashed', color: '#d92525' }),
+			wave(400, { dashStyle: 'dotted', color: '#16a34a' }),
+			wave(200, { tool: 'highlighter', color: '#eab308', width: 24 }),
+			{ id: 'dot', points: [{ x: 60, y: 60, pressure: 0.5, time: 0 }], style: style({ width: 12 }) },
+			{
+				id: 'circle',
+				points: [],
+				style: style(),
+				shape: { type: 'circle', handles: [], isClosed: true, center: { x: 300, y: 560 }, radiusX: 120, radiusY: 60, hasFill: true },
+			},
+		);
+		const { width, height } = getPageDimensions(page.format, page.orientation);
+		drawPdfPage(pdf.addPage(width, height), page, [], true);
+	}
+	return pdf.build();
+}
+
+describe('PDF export', () => {
+	it('writes a well-formed file with correct object offsets', async () => {
+		const pdf = await samplePdf();
+		if (process.env.PDF_OUT) writeFileSync(process.env.PDF_OUT, pdf);
+		const text = Buffer.from(pdf).toString('latin1');
+		assert.ok(text.startsWith('%PDF-1.4'));
+		const xref = Number(/startxref\n(\d+)\n%%EOF\n$/.exec(text)![1]);
+		assert.equal(text.slice(xref, xref + 4), 'xref');
+		const offsets = [...text.slice(xref).matchAll(/^(\d{10}) 00000 n $/gm)].map((m) => Number(m[1]));
+		offsets.forEach((offset, i) => assert.ok(text.startsWith(`${i + 1} 0 obj`, offset), `object ${i + 1}`));
+		assert.match(text, new RegExp(`/Count ${PAGE_PATTERNS.length} `));
+		// A4 in points
+		assert.match(text, /\/MediaBox \[0 0 595\.5 842\.25\]/);
+	});
+
+	it('keeps strokes as vectors and blends the highlighter', async () => {
+		const text = readable(await samplePdf());
+		assert.match(text, /\/BM \/Multiply/);
+		assert.match(text, /0\.102 0\.337 0\.859 rg/);
+		assert.doesNotMatch(text, /NaN|undefined|Infinity/);
+		assert.doesNotMatch(text, /\/Subtype \/Image/);
+	});
+
+	it('reuses an image that is on several pages', async () => {
+		const pdf = new PdfDocument('x');
+		const image = { width: 1, height: 1, jpeg: new Uint8Array([1]), alpha: new Uint8Array([128]) };
+		pdf.addPage(100, 100).drawImage(image, 0, 0, 10, 10);
+		pdf.addPage(100, 100).drawImage(image, 5, 5, 10, 10);
+		const text = Buffer.from(await pdf.build()).toString('latin1');
+		assert.equal(text.match(/\/Filter \/DCTDecode/g)?.length, 1);
+		assert.equal(text.match(/\/SMask /g)?.length, 1);
+	});
+
+	it('understands the colour notations in use', () => {
+		assert.equal(pdfColor('#ff0000'), '1 0 0');
+		assert.equal(pdfColor('#0f0'), '0 1 0');
+		assert.equal(pdfColor('rgb(0, 0, 255)'), '0 0 1');
+		assert.equal(pdfColor('nonsense'), '0 0 0');
+	});
+});
+
+describe('page selection', () => {
+	it('parses ranges and lists', () => {
+		assert.deepEqual(parsePageRange('1-3, 5', 6), [1, 2, 3, 5]);
+		assert.deepEqual(parsePageRange('5,2,2', 6), [2, 5]);
+		assert.deepEqual(parsePageRange('١-٣، ٥', 6), [1, 2, 3, 5]);
+		assert.deepEqual(parsePageRange('۲, ३, ৪', 6), [2, 3, 4]);
+	});
+	it('rejects anything outside the notebook', () => {
+		for (const bad of ['', '0', '7', '3-1', '2-9', 'a', '1,,2']) assert.equal(parsePageRange(bad, 6), null, bad);
+	});
+});
+
+it('paper images are fitted and centred', () => {
+	assert.deepEqual(fitToPage(100, 100, 200, 400), { x: 0, y: 100, width: 200, height: 200 });
+});
+
+it('exports never reuse a taken name', () => {
+	const taken = new Set(['a.pdf', 'a 2.pdf']);
+	assert.equal(freeName('a', '.pdf', (p) => taken.has(p)), 'a 3.pdf');
+	assert.equal(freeName('b', '.pdf', (p) => taken.has(p)), 'b.pdf');
+});

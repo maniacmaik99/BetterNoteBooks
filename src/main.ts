@@ -161,6 +161,17 @@ export default class BetterNotebookPlugin extends Plugin {
 		});
 
 		this.addCommand({
+			id: 'export-notebook',
+			name: t('export_title'),
+			checkCallback: (checking) => {
+				const view = this.app.workspace.getActiveViewOfType(DrawingView);
+				if (!view?.file) return false;
+				if (!checking) view.openExport();
+				return true;
+			},
+		});
+
+		this.addCommand({
 			id: 'toggle-pen-diagnostics',
 			name: t('command_pen_diagnostics'),
 			callback: () => {

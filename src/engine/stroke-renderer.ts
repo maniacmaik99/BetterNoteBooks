@@ -180,14 +180,40 @@ export function invalidateStrokeCache(stroke: Stroke): void {
 	pathCache.delete(stroke);
 }
 
-function buildCenterlinePath(points: Point[]): Path2D {
-	const path = new Path2D();
+/** The path commands strokes are built from (Path2D, a canvas or the PDF writer). */
+type PathSink = Pick<Path2D, 'moveTo' | 'lineTo' | 'quadraticCurveTo' | 'arc' | 'closePath'>;
+
+/**
+ * The part of the canvas API used for drawing page content. The PDF export
+ * implements it too, so pages look the same there.
+ */
+export type DrawContext = PathSink &
+	Pick<
+		CanvasRenderingContext2D,
+		| 'save'
+		| 'restore'
+		| 'beginPath'
+		| 'ellipse'
+		| 'fill'
+		| 'stroke'
+		| 'setLineDash'
+		| 'lineDashOffset'
+		| 'lineCap'
+		| 'lineJoin'
+		| 'lineWidth'
+		| 'strokeStyle'
+		| 'fillStyle'
+		| 'globalAlpha'
+		| 'globalCompositeOperation'
+	>;
+
+function traceCenterline(path: PathSink, points: Point[]): void {
 	const first = points[0]!;
 	path.moveTo(first.x, first.y);
 	if (points.length === 2) {
 		const second = points[1]!;
 		path.lineTo(second.x, second.y);
-		return path;
+		return;
 	}
 	for (let i = 1; i < points.length - 1; i++) {
 		const cur = points[i]!;
@@ -196,11 +222,9 @@ function buildCenterlinePath(points: Point[]): Path2D {
 	}
 	const last = points[points.length - 1]!;
 	path.lineTo(last.x, last.y);
-	return path;
 }
 
-function buildOutlinePath(outline: StrokeOutline): Path2D {
-	const path = new Path2D();
+function traceOutline(path: PathSink, outline: StrokeOutline): void {
 	const { left, right, start, end } = outline;
 	const n = left.length;
 
@@ -227,28 +251,24 @@ function buildOutlinePath(outline: StrokeOutline): Path2D {
 	// Start cap: from the right edge, round the back of the stroke, to the left edge
 	path.arc(start.x, start.y, start.r, start.angle + Math.PI, start.angle, true);
 	path.closePath();
-	return path;
 }
 
-function getStrokePath(stroke: Stroke): CachedPath | null {
-	const pts = stroke.points;
-	if (pts.length < 2) return null;
-	const cached = pathCache.get(stroke);
-	if (cached && cached.pointCount === pts.length) return cached;
+/** Adds a freehand stroke to `path`. Returns true if the path must be filled, false if stroked. */
+function traceFreehand(path: PathSink, stroke: Stroke): boolean {
+	const outline = usesVariableWidth(stroke)
+		? buildStrokeOutline(stroke.points, stroke.style.width, stroke.style.pressureSensitivity ?? 1)
+		: null;
+	if (outline) traceOutline(path, outline);
+	else traceCenterline(path, stroke.points);
+	return outline !== null;
+}
 
-	let entry: CachedPath;
-	if (usesVariableWidth(stroke)) {
-		const outline = buildStrokeOutline(
-			pts,
-			stroke.style.width,
-			stroke.style.pressureSensitivity ?? 1,
-		);
-		entry = outline
-			? { path: buildOutlinePath(outline), fill: true, pointCount: pts.length }
-			: { path: buildCenterlinePath(pts), fill: false, pointCount: pts.length };
-	} else {
-		entry = { path: buildCenterlinePath(pts), fill: false, pointCount: pts.length };
-	}
+function getStrokePath(stroke: Stroke): CachedPath {
+	const cached = pathCache.get(stroke);
+	if (cached && cached.pointCount === stroke.points.length) return cached;
+	const path = new Path2D();
+	const fill = traceFreehand(path, stroke);
+	const entry: CachedPath = { path, fill, pointCount: stroke.points.length };
 	pathCache.set(stroke, entry);
 	return entry;
 }
@@ -260,7 +280,7 @@ function getStrokePath(stroke: Stroke): CachedPath | null {
 export const HIGHLIGHTER_ALPHA = 0.55;
 
 export function applyStrokeStyle(
-	ctx: CanvasRenderingContext2D,
+	ctx: DrawContext,
 	style: StrokeStyle,
 	shape?: GeometricShape,
 	/** Live layer: highlighter blending is done by CSS, so draw it normally. */
@@ -294,9 +314,11 @@ export function applyStrokeStyle(
 
 /** Draws a freehand (non-shape) stroke. */
 export function drawFreehandStroke(
-	ctx: CanvasRenderingContext2D,
+	ctx: DrawContext,
 	stroke: Stroke,
 	forLiveLayer = false,
+	/** False for contexts that cannot draw a Path2D (PDF export). */
+	usePathCache = true,
 ): void {
 	const pts = stroke.points;
 	if (pts.length === 0) return;
@@ -312,20 +334,21 @@ export function drawFreehandStroke(
 		return;
 	}
 
-	const entry = getStrokePath(stroke);
-	if (entry) {
-		if (entry.fill) {
-			ctx.fill(entry.path, 'nonzero');
-		} else {
-			ctx.lineWidth = stroke.style.width;
-			ctx.stroke(entry.path);
-		}
+	ctx.lineWidth = stroke.style.width;
+	if (usePathCache) {
+		const entry = getStrokePath(stroke);
+		if (entry.fill) ctx.fill(entry.path, 'nonzero');
+		else ctx.stroke(entry.path);
+	} else {
+		ctx.beginPath();
+		if (traceFreehand(ctx, stroke)) ctx.fill();
+		else ctx.stroke();
 	}
 	ctx.restore();
 }
 
 export function drawGeometricShape(
-	ctx: CanvasRenderingContext2D,
+	ctx: DrawContext,
 	shape: GeometricShape,
 	style: StrokeStyle,
 	forLiveLayer = false,
@@ -386,7 +409,7 @@ export function drawGeometricShape(
 	ctx.restore();
 }
 
-function traceClosedShape(ctx: CanvasRenderingContext2D, shape: GeometricShape): boolean {
+function traceClosedShape(ctx: DrawContext, shape: GeometricShape): boolean {
 	if (shape.type === 'circle') {
 		if (!shape.center) return false;
 		const rx = shape.radiusX ?? 30;
@@ -405,26 +428,28 @@ function traceClosedShape(ctx: CanvasRenderingContext2D, shape: GeometricShape):
 }
 
 export function drawStroke(
-	ctx: CanvasRenderingContext2D,
+	ctx: DrawContext,
 	stroke: Stroke,
 	forLiveLayer = false,
+	/** False for contexts that cannot draw a Path2D (PDF export). */
+	usePathCache = true,
 ): void {
 	if (stroke.shape) {
 		drawGeometricShape(ctx, stroke.shape, stroke.style, forLiveLayer);
 	} else {
-		drawFreehandStroke(ctx, stroke, forLiveLayer);
+		drawFreehandStroke(ctx, stroke, forLiveLayer, usePathCache);
 	}
 }
 
 /** Draws the page pattern, iterating only lines/dots inside `region` (CSS px). */
 export function drawBackgroundPattern(
-	ctx: CanvasRenderingContext2D,
+	ctx: DrawContext,
 	background: PageBackground,
 	width: number,
 	height: number,
 	region: BoundingBox,
 ): void {
-	if (background === 'blank') return;
+	if (background === 'blank' || background === 'image') return;
 	ctx.save();
 	ctx.globalCompositeOperation = 'source-over';
 	ctx.globalAlpha = 1;
@@ -471,6 +496,87 @@ export function drawBackgroundPattern(
 			}
 		}
 		ctx.fill();
+	} else {
+		drawTemplate(ctx, background, width, height);
 	}
 	ctx.restore();
+}
+
+const TEMPLATE_LINE = '#e2e8f0';
+const TEMPLATE_DIVIDER = '#a8b4c4';
+
+type Segment = [x1: number, y1: number, x2: number, y2: number];
+
+function drawSegments(ctx: DrawContext, segments: Segment[], color: string, lineWidth: number): void {
+	ctx.strokeStyle = color;
+	ctx.lineWidth = lineWidth;
+	ctx.beginPath();
+	for (const [x1, y1, x2, y2] of segments) {
+		ctx.moveTo(x1, y1);
+		ctx.lineTo(x2, y2);
+	}
+	ctx.stroke();
+}
+
+/** Templates consist of few lines, so they are always drawn whole (the caller clips). */
+function drawTemplate(ctx: DrawContext, template: PageBackground, width: number, height: number): void {
+	const m = 32;
+	if (template === 'cornell') {
+		// Title on top, cue column on the left, summary at the bottom
+		const top = 90;
+		const cue = Math.round(width * 0.29);
+		const summary = Math.round(height * 0.82);
+		const lines: Segment[] = [];
+		for (let y = top + 34; y < summary - 10; y += 34) lines.push([cue + 12, y, width - m, y]);
+		for (let y = summary + 34; y < height - 20; y += 34) lines.push([m, y, width - m, y]);
+		drawSegments(ctx, lines, TEMPLATE_LINE, 1);
+		drawSegments(
+			ctx,
+			[
+				[m, top, width - m, top],
+				[cue, top, cue, summary],
+				[m, summary, width - m, summary],
+			],
+			TEMPLATE_DIVIDER,
+			1.5,
+		);
+	} else if (template === 'music') {
+		const gap = 9;
+		const staff = gap * 4;
+		const lines: Segment[] = [];
+		for (let top = 80; top + staff < height - 40; top += staff + 52) {
+			for (let i = 0; i < 5; i++) lines.push([m, top + i * gap, width - m, top + i * gap]);
+		}
+		drawSegments(ctx, lines, TEMPLATE_DIVIDER, 1);
+	} else if (template === 'weekly') {
+		// Seven days plus one box for notes; headings are left free to write in
+		const cols = width > height ? 4 : 2;
+		const rows = 8 / cols;
+		const top = 80;
+		const boxW = (width - 2 * m) / cols;
+		const boxH = (height - top - m) / rows;
+		const frame: Segment[] = [];
+		const headings: Segment[] = [];
+		for (let c = 0; c <= cols; c++) frame.push([m + c * boxW, top, m + c * boxW, top + rows * boxH]);
+		for (let r = 0; r <= rows; r++) {
+			const y = top + r * boxH;
+			frame.push([m, y, width - m, y]);
+			if (r < rows) headings.push([m, y + 30, width - m, y + 30]);
+		}
+		drawSegments(ctx, headings, TEMPLATE_LINE, 1);
+		drawSegments(ctx, frame, TEMPLATE_DIVIDER, 1.5);
+	}
+}
+
+/** Largest centred rectangle with the image's proportions that fits the page. */
+export function fitToPage(
+	imageWidth: number,
+	imageHeight: number,
+	pageWidth: number,
+	pageHeight: number,
+): { x: number; y: number; width: number; height: number } {
+	const ratio = Math.min(pageWidth / imageWidth, pageHeight / imageHeight);
+	const width = imageWidth * ratio;
+	const height = imageHeight * ratio;
+	return { x: (pageWidth - width) / 2, y: (pageHeight - height) / 2, width, height };
 }

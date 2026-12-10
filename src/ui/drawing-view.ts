@@ -7,6 +7,9 @@ import {
 	NotebookPage,
 	PageFormat,
 	PageBackground,
+	PageOrientation,
+	PagePattern,
+	PAGE_PATTERNS,
 	EraserMode,
 	DashStyle,
 	LassoSelectionMode,
@@ -22,6 +25,8 @@ import { NotebookStore } from '../storage/notebook-store';
 import { PageSettingsModal } from './page-settings-modal';
 import { DefaultPageSettingsModal } from './default-page-settings-modal';
 import { ColorPickerModal } from './color-picker-modal';
+import { ExportModal } from './export-modal';
+import { patternLabel } from './page-patterns';
 import { VaultImageModal } from './vault-image-modal';
 import { findEmbeddedPage } from './page-embed';
 import { ImageFiles, downscaleImage, mimeForExtension } from '../storage/image-files';
@@ -38,6 +43,10 @@ import {
 import { t, isRtl } from '../i18n';
 
 export const VIEW_TYPE_DRAWING = 'drawing-view';
+
+function newTemplateId(): string {
+	return `paper_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+}
 
 export class DrawingView extends TextFileView {
 	private plugin: BetterNotebookPlugin;
@@ -278,6 +287,7 @@ export class DrawingView extends TextFileView {
 				},
 				onFormatChangeRequested: (pageId) => this.openPageSettings(pageId),
 				onCopyEmbedLink: (pageId) => this.copyEmbedLink(pageId),
+				onExportPage: (pageId) => this.openExport(pageId),
 			},
 		);
 		this.sidebar.setShowThumbnails(this.plugin.settings?.showPageThumbnails ?? true);
@@ -814,13 +824,7 @@ export class DrawingView extends TextFileView {
 
 		const curFormat = (this.plugin.settings?.defaultPageFormat || 'a4').toUpperCase();
 		const curBg = this.plugin.settings?.defaultBackground || 'ruled';
-		const bgLabels: Record<string, string> = {
-			ruled: t('background_ruled'),
-			grid: t('background_grid'),
-			dotted: t('background_dotted'),
-			blank: t('background_blank'),
-		};
-		const curBgLabel = bgLabels[curBg] || curBg;
+		const curBgLabel = patternLabel(curBg);
 
 		const addPageBtn = pageGroup.createEl('button', {
 			cls: 'betternotebook-action-btn',
@@ -851,30 +855,14 @@ export class DrawingView extends TextFileView {
 			menu.addSeparator();
 
 			// 2. Insert one-off page with specific template
-			menu.addItem((item) =>
-				item
-					.setTitle(`A4 • ${t('background_ruled')}`)
-					.setIcon('file-text')
-					.onClick(() => this.addNewPage('a4', 'ruled')),
-			);
-			menu.addItem((item) =>
-				item
-					.setTitle(`A4 • ${t('background_grid')}`)
-					.setIcon('file-text')
-					.onClick(() => this.addNewPage('a4', 'grid')),
-			);
-			menu.addItem((item) =>
-				item
-					.setTitle(`A4 • ${t('background_dotted')}`)
-					.setIcon('file-text')
-					.onClick(() => this.addNewPage('a4', 'dotted')),
-			);
-			menu.addItem((item) =>
-				item
-					.setTitle(`A4 • ${t('background_blank')}`)
-					.setIcon('file-text')
-					.onClick(() => this.addNewPage('a4', 'blank')),
-			);
+			for (const pattern of PAGE_PATTERNS) {
+				menu.addItem((item) =>
+					item
+						.setTitle(`A4 • ${patternLabel(pattern)}`)
+						.setIcon('file-text')
+						.onClick(() => this.addNewPage('a4', pattern)),
+				);
+			}
 			menu.addItem((item) =>
 				item
 					.setTitle(`A5 • ${t('background_ruled')}`)
@@ -888,10 +876,26 @@ export class DrawingView extends TextFileView {
 					.onClick(() => this.addNewPage('a3', 'grid')),
 			);
 
+			// Own paper: templates already used in this notebook, or a new image
+			for (const image of this.usedTemplates()) {
+				menu.addItem((item) =>
+					item
+						.setTitle(image.vaultPath?.split('/').pop() ?? t('background_image'))
+						.setIcon('image')
+						.onClick(() => void this.addPageWithTemplate(image)),
+				);
+			}
+			menu.addItem((item) =>
+				item
+					.setTitle(`${t('background_image')}…`)
+					.setIcon('image-plus')
+					.onClick(() => this.pickBackgroundImage((image) => void this.addPageWithTemplate(image))),
+			);
+
 			menu.addSeparator();
 
 			// 3. Set standard layout for future '+ Seite' creations
-			const setAsDefault = async (format: PageFormat, bg: PageBackground, label: string) => {
+			const setAsDefault = async (format: PageFormat, bg: PagePattern, label: string) => {
 				this.plugin.settings.defaultPageFormat = format;
 				this.plugin.settings.defaultBackground = bg;
 				await this.plugin.saveSettings();
@@ -1352,17 +1356,17 @@ export class DrawingView extends TextFileView {
 		return pc;
 	}
 
-	public addNewPage(formatOverride?: PageFormat, bgOverride?: PageBackground): NotebookPage {
+	public addNewPage(
+		formatOverride?: PageFormat,
+		bgOverride?: PageBackground,
+		template?: { image: PageImage; orientation: PageOrientation },
+	): NotebookPage {
 		// Strict adherence to user's configured defaults in settings
 		const format = formatOverride || this.plugin.settings?.defaultPageFormat || 'a4';
-		const orientation = this.plugin.settings?.defaultOrientation || 'portrait';
+		const orientation = template?.orientation ?? (this.plugin.settings?.defaultOrientation || 'portrait');
 		const background = bgOverride || this.plugin.settings?.defaultBackground || 'ruled';
 
-		const newPage = this.engine.createPage(
-			format,
-			orientation,
-			background,
-		);
+		const newPage = this.engine.createPage(format, orientation, background, undefined, template?.image);
 
 		if (this.bottomAddButtonEl) {
 			this.bottomAddButtonEl.remove();
@@ -1386,6 +1390,49 @@ export class DrawingView extends TextFileView {
 
 		new Notice(`${t('sidebar_page')} ${newPage.pageNumber} (${t('notice_page_added')})`);
 		return newPage;
+	}
+
+	/** Lets the user choose a vault image as paper. */
+	private pickBackgroundImage(onPicked: (image: PageImage) => void): void {
+		new VaultImageModal(this.app, (file) => {
+			void this.imageFiles.load(file.path, this.file?.path ?? '').then((loaded) => {
+				if (!loaded) {
+					new Notice(`${t('img_load_error')} ${file.path}`);
+					return;
+				}
+				onPicked({ id: newTemplateId(), src: loaded.src, vaultPath: loaded.path, x: 0, y: 0, width: 0, height: 0 });
+			});
+		}).open();
+	}
+
+	/** The different paper images used in this notebook. */
+	private usedTemplates(): PageImage[] {
+		const byPath = new Map<string, PageImage>();
+		for (const { backgroundImage } of this.engine.getPages()) {
+			if (backgroundImage?.vaultPath && backgroundImage.src) byPath.set(backgroundImage.vaultPath, backgroundImage);
+		}
+		return [...byPath.values()];
+	}
+
+	/** Adds a page with an image as paper, turned to match the image. */
+	private async addPageWithTemplate(image: PageImage): Promise<void> {
+		const el = new Image();
+		el.src = image.src;
+		try {
+			await el.decode();
+		} catch {
+			new Notice(`${t('img_load_error')} ${image.vaultPath ?? ''}`);
+			return;
+		}
+		const orientation = el.naturalWidth > el.naturalHeight ? 'landscape' : 'portrait';
+		this.addNewPage(undefined, 'image', { image: { ...image, id: newTemplateId() }, orientation });
+	}
+
+	/** Opens the export dialog, for one page if `pageId` is given. */
+	public openExport(pageId?: string): void {
+		if (!this.file) return;
+		const current = this.engine.getPage(pageId ?? this.activePageId ?? '');
+		new ExportModal(this.app, this.file, this.engine.getPages(), current, pageId ? 'current' : 'all').open();
 	}
 
 	public deletePage(pageId: string): void {
@@ -1450,6 +1497,7 @@ export class DrawingView extends TextFileView {
 			this.plugin.app,
 			page,
 			this.engine.getGroups(),
+			(onPicked) => this.pickBackgroundImage(onPicked),
 			(updatedPage) => {
 				const pc = this.pageCanvases.get(updatedPage.id);
 				if (pc) {
@@ -2361,6 +2409,13 @@ export class DrawingView extends TextFileView {
 					.onClick(() => {
 						this.promptRenameNotebook();
 					}),
+			);
+
+			menu.addItem((item) =>
+				item
+					.setTitle(`${t('export_title')}…`)
+					.setIcon('download')
+					.onClick(() => this.openExport()),
 			);
 
 			menu.showAtMouseEvent(e);
