@@ -98,6 +98,11 @@ Organize multi-page digital notebooks directly inside your Obsidian vault, sketc
 
 ---
 
+## 📝 What's New in v1.5.1
+
+- **All 14 languages are complete** – menus, settings and messages no longer fall back to English. Found a wrong or odd translation? Please [open an issue](https://github.com/maniacmaik99/BetterNoteBooks/issues).
+- Page titles in the sidebar have more room next to the thumbnails.
+
 ## 📝 What's New in v1.5.0
 
 - **Embed notebook pages in notes** – `![[Notebook.bnp#2]]` shows page 2 inside any note. Copy the link from the page's link button or right-click menu in the sidebar.
