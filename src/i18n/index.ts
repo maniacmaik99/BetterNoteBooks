@@ -17,7 +17,7 @@ import { sdh } from './locales/sdh';
 
 export * from './types';
 
-const TRANSLATIONS: Record<string, Partial<TranslationDict>> = {
+const TRANSLATIONS: Record<string, TranslationDict> = {
 	de,
 	en,
 	zh,
