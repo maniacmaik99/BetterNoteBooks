@@ -146,7 +146,7 @@ export class NotebookPageEmbed extends Component {
 	private async loadImages(page: NotebookPage): Promise<void> {
 		const next = new Map<string, HTMLImageElement>();
 		await Promise.all(
-			page.images.map(
+			[...page.images, ...(page.backgroundImage ? [page.backgroundImage] : [])].map(
 				(img) =>
 					new Promise<void>((resolve) => {
 						if (!img.src) return resolve();

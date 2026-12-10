@@ -125,6 +125,7 @@ export class NotebookEngine {
 		orientation: PageOrientation = 'portrait',
 		background: PageBackground = 'ruled',
 		group?: string,
+		backgroundImage?: PageImage,
 	): NotebookPage {
 		const pageNumber = this.document.pages.length + 1;
 		if (!this.document.groups || !Array.isArray(this.document.groups) || this.document.groups.length === 0) {
@@ -139,6 +140,7 @@ export class NotebookEngine {
 			format: format || 'a4',
 			orientation: orientation || 'portrait',
 			background: background || 'ruled',
+			...(backgroundImage ? { backgroundImage } : {}),
 			strokes: [],
 			images: [],
 		};
@@ -399,6 +401,7 @@ export class NotebookEngine {
 			if (!p.images) p.images = [];
 			// Images stored as files get their src at runtime
 			for (const img of p.images) if (typeof img.src !== 'string') img.src = '';
+			if (p.backgroundImage && typeof p.backgroundImage.src !== 'string') p.backgroundImage.src = '';
 			if (!p.pageNumber) p.pageNumber = i + 1;
 		}
 		return parsed;

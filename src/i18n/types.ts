@@ -323,4 +323,24 @@ export interface TranslationDict {
 	embed_link_copied: string;
 	embed_page_not_found: string;
 	embed_unreadable: string;
+	background_cornell: string;
+	background_music: string;
+	background_weekly: string;
+	background_image: string;
+	export_title: string;
+	export_location: string;
+	export_page: string;
+	export_format: string;
+	export_png: string;
+	export_pages: string;
+	export_pages_all: string;
+	export_pages_current: string;
+	export_pages_custom: string;
+	export_range_invalid: string;
+	export_pattern: string;
+	export_pattern_desc: string;
+	export_button: string;
+	export_running: string;
+	export_done: string;
+	export_failed: string;
 }

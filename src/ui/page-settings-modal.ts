@@ -1,5 +1,6 @@
-import { App, Modal, Setting } from 'obsidian';
-import { NotebookPage, PageFormat, PageOrientation, PageBackground } from '../types';
+import { App, ExtraButtonComponent, Modal, Setting } from 'obsidian';
+import { NotebookPage, PageFormat, PageImage, PageOrientation, PageBackground } from '../types';
+import { patternOptions } from './page-patterns';
 import { t } from '../i18n';
 
 export class PageSettingsModal extends Modal {
@@ -10,7 +11,8 @@ export class PageSettingsModal extends Modal {
 	constructor(
 		app: App,
 		page: NotebookPage,
-		availableGroups: string[] = [],
+		availableGroups: string[],
+		private readonly pickBackgroundImage: (onPicked: (image: PageImage) => void) => void,
 		onSave: (page: NotebookPage) => void,
 	) {
 		super(app);
@@ -100,20 +102,40 @@ export class PageSettingsModal extends Modal {
 					}),
 			);
 
+		let chooseButton: ExtraButtonComponent | null = null;
+		let openPicker: (() => void) | null = null;
 		new Setting(contentEl)
 			.setName(t('settings_default_background'))
 			.setDesc(t('settings_default_background_desc'))
-			.addDropdown((dropdown) =>
+			.addDropdown((dropdown) => {
+				const pickImage = () => {
+					this.pickBackgroundImage((image) => {
+						this.page.backgroundImage = image;
+						this.page.background = 'image';
+						dropdown.setValue('image');
+						chooseButton?.extraSettingsEl.show();
+					});
+				};
 				dropdown
-					.addOption('ruled', t('background_ruled'))
-					.addOption('grid', t('background_grid'))
-					.addOption('dotted', t('background_dotted'))
-					.addOption('blank', t('background_blank'))
+					.addOptions({ ...patternOptions(), image: t('background_image') })
 					.setValue(this.page.background)
 					.onChange((val) => {
+						if (val === 'image' && !this.page.backgroundImage) {
+							// Stays on the old paper until an image was chosen
+							dropdown.setValue(this.page.background);
+							pickImage();
+							return;
+						}
 						this.page.background = val as PageBackground;
-					}),
-			);
+						chooseButton?.extraSettingsEl.toggle(val === 'image');
+					});
+				openPicker = pickImage;
+			})
+			.addExtraButton((button) => {
+				chooseButton = button;
+				button.setIcon('image').setTooltip(t('img_source_vault')).onClick(() => openPicker?.());
+				button.extraSettingsEl.toggle(this.page.background === 'image');
+			});
 
 		const footer = contentEl.createDiv({
 			cls: 'betternotebook-modal-footer',

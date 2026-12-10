@@ -1,0 +1,241 @@
+import { App, TFile, normalizePath } from 'obsidian';
+import { drawWholePage } from '../engine/page-thumbnail';
+import { drawBackgroundPattern, drawStroke, fitToPage } from '../engine/stroke-renderer';
+import { mimeForExtension } from '../storage/image-files';
+import { NotebookPage, PageImage } from '../types';
+import { getPageDimensions } from '../utils/geometry';
+import { PdfDocument, PdfImage, PdfPage } from './pdf-writer';
+import { t } from '../i18n';
+
+export type ExportFormat = 'pdf' | 'png';
+
+export interface ExportOptions {
+	format: ExportFormat;
+	pages: NotebookPage[];
+	/** Whether the pages are the complete notebook (decides the file name). */
+	wholeNotebook: boolean;
+	/** Include lines, grid or template; images used as paper are always included. */
+	withPattern: boolean;
+	onProgress?: (done: number, total: number) => void;
+}
+
+/** PNG resolution in pixels per page unit (2 = 192 dpi). */
+const PNG_SCALE = 2;
+/** Longest image side in a PDF: enough for print without huge files. */
+const MAX_EXPORT_SIDE = 2400;
+
+/** Writes the pages next to the notebook and returns the new files. Never overwrites a file. */
+export async function exportPages(app: App, notebook: TFile, options: ExportOptions): Promise<TFile[]> {
+	const { pages, format, wholeNotebook } = options;
+	const folder = notebook.parent?.path ?? '';
+	const images = new ExportImages(app);
+	try {
+		if (format === 'pdf') {
+			const name = wholeNotebook ? notebook.basename : `${notebook.basename} - ${pageLabel(pages)}`;
+			const data = await buildPdf(notebook.basename, images, options);
+			const path = await freePath(app, folder, name, '.pdf');
+			return [await app.vault.createBinary(path, toArrayBuffer(data))];
+		}
+
+		// Several images get their own folder
+		let target = folder;
+		if (pages.length > 1) {
+			target = await freePath(app, folder, `${notebook.basename} - PNG`, '');
+			await app.vault.createFolder(target);
+		}
+		const files: TFile[] = [];
+		for (const page of pages) {
+			const data = await renderPng(page, images, options.withPattern);
+			const path = await freePath(app, target, `${notebook.basename} - ${pageLabel([page])}`, '.png');
+			files.push(await app.vault.createBinary(path, data));
+			options.onProgress?.(files.length, pages.length);
+			await nextTask();
+		}
+		return files;
+	} finally {
+		images.dispose();
+	}
+}
+
+async function buildPdf(title: string, images: ExportImages, options: ExportOptions): Promise<Uint8Array> {
+	const pdf = new PdfDocument(title);
+	let done = 0;
+	for (const page of options.pages) {
+		const dims = getPageDimensions(page.format, page.orientation);
+		const out = pdf.addPage(dims.width, dims.height);
+		if (page.background === 'image' && page.backgroundImage) {
+			const image = await images.forPdf(page.backgroundImage, dims.width);
+			if (image) {
+				const r = fitToPage(image.width, image.height, dims.width, dims.height);
+				out.drawImage(image, r.x, r.y, r.width, r.height);
+			}
+		}
+		const placed: { image: PdfImage; at: PageImage }[] = [];
+		for (const at of page.images) {
+			const image = await images.forPdf(at, at.width);
+			if (image) placed.push({ image, at });
+		}
+		drawPdfPage(out, page, placed, options.withPattern);
+		options.onProgress?.(++done, options.pages.length);
+		await nextTask();
+	}
+	return pdf.build();
+}
+
+/** Same layer order as on screen: paper, images, highlighter, ink. */
+export function drawPdfPage(
+	out: PdfPage,
+	page: NotebookPage,
+	images: { image: PdfImage; at: PageImage }[],
+	withPattern: boolean,
+): void {
+	const { width, height } = out;
+	if (withPattern) drawBackgroundPattern(out, page.background, width, height, { minX: 0, minY: 0, maxX: width, maxY: height });
+	for (const { image, at } of images) out.drawImage(image, at.x, at.y, at.width, at.height);
+	for (const highlighter of [true, false]) {
+		for (const stroke of page.strokes) {
+			if ((stroke.style.tool === 'highlighter') === highlighter) drawStroke(out, stroke, false, false);
+		}
+	}
+}
+
+async function renderPng(page: NotebookPage, images: ExportImages, withPattern: boolean): Promise<ArrayBuffer> {
+	const dims = getPageDimensions(page.format, page.orientation);
+	const elements = new Map<string, HTMLImageElement>();
+	for (const img of [...page.images, ...(page.backgroundImage ? [page.backgroundImage] : [])]) {
+		const el = await images.element(img);
+		if (el) elements.set(img.id, el);
+	}
+	const canvas = createEl('canvas');
+	canvas.width = Math.round(dims.width * PNG_SCALE);
+	canvas.height = Math.round(dims.height * PNG_SCALE);
+	try {
+		const ctx = canvas.getContext('2d');
+		if (!ctx) throw new Error(t('crop_no_context'));
+		const shown: NotebookPage = withPattern || page.background === 'image' ? page : { ...page, background: 'blank' };
+		drawWholePage(ctx, shown, PNG_SCALE, (img) => elements.get(img.id) ?? null, false);
+		return await (await canvasBlob(canvas, 'image/png')).arrayBuffer();
+	} finally {
+		canvas.width = 0;
+		canvas.height = 0;
+	}
+}
+
+/** Loads images once per export, at full resolution where the vault has the file. */
+class ExportImages {
+	private elements = new Map<string, Promise<HTMLImageElement | null>>();
+	private encoded = new Map<string, Promise<PdfImage | null>>();
+	private urls: string[] = [];
+
+	constructor(private readonly app: App) {}
+
+	element(img: PageImage): Promise<HTMLImageElement | null> {
+		const key = img.vaultPath ?? img.src;
+		let el = this.elements.get(key);
+		if (!el) {
+			el = this.load(img);
+			this.elements.set(key, el);
+		}
+		return el;
+	}
+
+	forPdf(img: PageImage, shownWidth: number): Promise<PdfImage | null> {
+		const key = img.vaultPath ?? img.src;
+		let image = this.encoded.get(key);
+		if (!image) {
+			const isSvg = /\.svg$/i.test(img.vaultPath ?? '') || img.src.startsWith('data:image/svg');
+			image = this.element(img).then((el) => (el ? encodeImage(el, isSvg ? shownWidth * 3 : el.naturalWidth) : null));
+			this.encoded.set(key, image);
+		}
+		return image;
+	}
+
+	dispose(): void {
+		for (const url of this.urls) URL.revokeObjectURL(url);
+	}
+
+	private async load(img: PageImage): Promise<HTMLImageElement | null> {
+		const file = img.vaultPath ? this.app.vault.getAbstractFileByPath(img.vaultPath) : null;
+		if (file instanceof TFile) {
+			const data = await this.app.vault.readBinary(file);
+			const url = URL.createObjectURL(new Blob([data], { type: mimeForExtension(file.extension) }));
+			this.urls.push(url);
+			const el = await loadElement(url);
+			if (el) return el;
+		}
+		return img.src ? loadElement(img.src) : null;
+	}
+}
+
+function loadElement(src: string): Promise<HTMLImageElement | null> {
+	return new Promise((resolve) => {
+		const el = new Image();
+		el.onload = () => resolve(el.naturalWidth > 0 ? el : null);
+		el.onerror = () => resolve(null);
+		el.src = src;
+	});
+}
+
+async function encodeImage(el: HTMLImageElement, targetWidth: number): Promise<PdfImage> {
+	const ratio = Math.min(targetWidth / el.naturalWidth, MAX_EXPORT_SIDE / Math.max(el.naturalWidth, el.naturalHeight));
+	const canvas = createEl('canvas');
+	const width = (canvas.width = Math.max(1, Math.round(el.naturalWidth * ratio)));
+	const height = (canvas.height = Math.max(1, Math.round(el.naturalHeight * ratio)));
+	try {
+		const ctx = canvas.getContext('2d', { willReadFrequently: true });
+		if (!ctx) throw new Error(t('crop_no_context'));
+		ctx.imageSmoothingQuality = 'high';
+		ctx.drawImage(el, 0, 0, width, height);
+
+		// JPEG has no transparency: store it separately as a mask
+		const pixels = ctx.getImageData(0, 0, width, height);
+		const alpha = new Uint8Array(width * height);
+		let transparent = false;
+		for (let i = 0; i < alpha.length; i++) {
+			const a = pixels.data[i * 4 + 3]!;
+			alpha[i] = a;
+			if (a < 255) transparent = true;
+			pixels.data[i * 4 + 3] = 255;
+		}
+		if (transparent) ctx.putImageData(pixels, 0, 0);
+
+		const blob = await canvasBlob(canvas, 'image/jpeg', 0.92);
+		const jpeg = new Uint8Array(await blob.arrayBuffer());
+		return { width, height, jpeg, alpha: transparent ? alpha : undefined };
+	} finally {
+		canvas.width = 0;
+		canvas.height = 0;
+	}
+}
+
+function canvasBlob(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob> {
+	return new Promise((resolve, reject) => {
+		canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error(`${type}: no data`))), type, quality);
+	});
+}
+
+function pageLabel(pages: NotebookPage[]): string {
+	const numbers = pages.map((p) => p.pageNumber);
+	const first = numbers[0] ?? 1;
+	const last = numbers[numbers.length - 1] ?? first;
+	const consecutive = last - first === numbers.length - 1;
+	const label = first === last ? `${first}` : consecutive ? `${first}-${last}` : numbers.slice(0, 8).join(', ');
+	return `${t('sidebar_page')} ${label}`;
+}
+
+/** `Name.pdf`, or `Name 2.pdf` … if that exists already. */
+async function freePath(app: App, folder: string, name: string, extension: string): Promise<string> {
+	for (let n = 1; ; n++) {
+		const path = normalizePath(`${folder}/${name}${n > 1 ? ` ${n}` : ''}${extension}`);
+		if (!(await app.vault.adapter.exists(path))) return path;
+	}
+}
+
+function toArrayBuffer(data: Uint8Array): ArrayBuffer {
+	return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
+}
+
+/** Lets the interface update between pages. */
+function nextTask(): Promise<void> {
+	return new Promise((resolve) => window.setTimeout(resolve, 0));
+}

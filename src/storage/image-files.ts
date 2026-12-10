@@ -1,5 +1,5 @@
 import { App, TFile } from 'obsidian';
-import { NotebookDocument, PageImage } from '../types';
+import { NotebookDocument, NotebookPage, PageImage } from '../types';
 
 /** Longest image side kept in memory; larger images cost CPU on every redraw. */
 export const MAX_IMAGE_SIDE = 1600;
@@ -24,6 +24,12 @@ const EXT_BY_MIME: Record<string, string> = {
 	'image/bmp': 'bmp',
 	'image/avif': 'avif',
 };
+
+/** Every image of a page that may live in a file, including its paper template. */
+function pageImages(page: NotebookPage): PageImage[] {
+	const images = page.images ?? [];
+	return page.backgroundImage ? [...images, page.backgroundImage] : images;
+}
 
 export function mimeForExtension(ext: string): string {
 	return MIME_BY_EXT[ext.toLowerCase()] ?? 'image/png';
@@ -80,7 +86,7 @@ export class ImageFiles {
 	public async loadDocument(doc: NotebookDocument, sourcePath: string): Promise<Set<string>> {
 		const changed = new Set<string>();
 		for (const page of doc.pages) {
-			for (const img of page.images ?? []) {
+			for (const img of pageImages(page)) {
 				if (img.vaultPath && !img.src) {
 					const loaded = await this.load(img.vaultPath, sourcePath);
 					if (loaded) {
@@ -123,7 +129,7 @@ export class ImageFiles {
 	private async externalizeNow(doc: NotebookDocument, sourcePath: string, baseName: string): Promise<boolean> {
 		let wrote = false;
 		for (const page of doc.pages) {
-			for (const img of page.images ?? []) {
+			for (const img of pageImages(page)) {
 				if (img.src?.startsWith('data:') && !this.isInSync(img.vaultPath, img.src)) {
 					const path = await this.write(img.src, sourcePath, baseName);
 					if (path) {
@@ -166,7 +172,7 @@ export class ImageFiles {
 	}
 
 	/** Finds the file (also after it was moved: by name) and makes a runtime URL. */
-	private async load(path: string, sourcePath: string): Promise<{ path: string; src: string } | null> {
+	public async load(path: string, sourcePath: string): Promise<{ path: string; src: string } | null> {
 		let file = this.app.vault.getAbstractFileByPath(path);
 		if (!(file instanceof TFile)) {
 			const name = path.split('/').pop() ?? path;

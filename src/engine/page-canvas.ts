@@ -31,6 +31,7 @@ import {
 	drawStroke,
 	drawGeometricShape,
 	drawBackgroundPattern,
+	fitToPage,
 	rectsIntersect,
 	unionRect,
 	smoothPoint,
@@ -476,6 +477,14 @@ export class PageCanvas {
 
 		drawBackgroundPattern(ctx, this.page.background, this.cssWidth, this.cssHeight, area);
 
+		if (this.page.background === 'image' && this.page.backgroundImage?.src) {
+			const el = this.getImageElement(this.page.backgroundImage);
+			if (el.complete && el.naturalWidth > 0) {
+				const r = fitToPage(el.naturalWidth, el.naturalHeight, this.cssWidth, this.cssHeight);
+				ctx.drawImage(el, r.x, r.y, r.width, r.height);
+			}
+		}
+
 		for (const img of this.page.images) {
 			if (!rectsIntersect(imageRect(img), area)) continue;
 			const el = this.getImageElement(img);
@@ -508,7 +517,7 @@ export class PageCanvas {
 			created.dataset.src = img.src;
 			created.onload = () => {
 				if (this.imageElements.get(img.id) === created) {
-					this.requestRedraw(imageRect(img));
+					this.requestRedraw(img === this.page.backgroundImage ? null : imageRect(img));
 				}
 			};
 			created.src = img.src;

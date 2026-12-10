@@ -20,7 +20,11 @@ export const DEFAULT_LASSO_FILTER: LassoFilterSettings = {
 
 export type PageFormat = 'a4' | 'a3' | 'a5' | 'letter';
 export type PageOrientation = 'portrait' | 'landscape';
-export type PageBackground = 'blank' | 'ruled' | 'grid' | 'dotted';
+/** Paper patterns drawn by the plugin. */
+export const PAGE_PATTERNS = ['ruled', 'grid', 'dotted', 'blank', 'cornell', 'music', 'weekly'] as const;
+export type PagePattern = (typeof PAGE_PATTERNS)[number];
+/** 'image' = the page's own `backgroundImage`. */
+export type PageBackground = PagePattern | 'image';
 
 export interface BoundingBox {
 	minX: number;
@@ -133,6 +137,8 @@ export interface NotebookPage {
 	format: PageFormat;
 	orientation: PageOrientation;
 	background: PageBackground;
+	/** Paper template from an image file, fitted to the page (background 'image'). */
+	backgroundImage?: PageImage;
 	strokes: Stroke[];
 	images: PageImage[];
 }
@@ -154,7 +160,7 @@ export interface BetterNotebookSettings {
 	pressureSensitivity: number;
 	defaultPageFormat: PageFormat;
 	defaultOrientation: PageOrientation;
-	defaultBackground: PageBackground;
+	defaultBackground: PagePattern;
 	autosaveIntervalSeconds: number;
 	customColors: string[];
 	shapeRecognitionEnabled: boolean;
