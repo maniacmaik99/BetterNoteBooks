@@ -311,4 +311,6 @@ export const sdh: TranslationDict = {
 	export_running: 'دەرکریەێ…',
 	export_done: 'دەرکریا:',
 	export_failed: 'دەرکردن نەوی:',
+	export_location_desktop: 'لە هەنگاو دمایی جی پاشەکەوت کردن هەڵوژێری.',
+	export_reveal: 'نیشاندان لە پۆشە',
 };

@@ -1,9 +1,10 @@
-import { App, TFile, normalizePath } from 'obsidian';
+import { App, TFile } from 'obsidian';
 import { drawWholePage } from '../engine/page-thumbnail';
 import { drawBackgroundPattern, drawStroke, fitToPage } from '../engine/stroke-renderer';
 import { mimeForExtension } from '../storage/image-files';
 import { NotebookPage, PageImage } from '../types';
 import { getPageDimensions } from '../utils/geometry';
+import type { ExportTarget } from './export-target';
 import { PdfDocument, PdfImage, PdfPage } from './pdf-writer';
 import { t } from '../i18n';
 
@@ -24,34 +25,27 @@ const PNG_SCALE = 2;
 /** Longest image side in a PDF: enough for print without huge files. */
 const MAX_EXPORT_SIDE = 2400;
 
-/** Writes the pages next to the notebook and returns the new files. Never overwrites a file. */
-export async function exportPages(app: App, notebook: TFile, options: ExportOptions): Promise<TFile[]> {
-	const { pages, format, wholeNotebook } = options;
-	const folder = notebook.parent?.path ?? '';
+/** File or folder name of an export, without extension. */
+export function exportName(notebook: TFile, options: ExportOptions): string {
+	return options.wholeNotebook ? notebook.basename : `${notebook.basename} - ${pageLabel(options.pages)}`;
+}
+
+/** Renders the pages and hands each finished file to `target`. */
+export async function exportPages(app: App, notebook: TFile, options: ExportOptions, target: ExportTarget): Promise<void> {
 	const images = new ExportImages(app);
 	try {
-		if (format === 'pdf') {
-			const name = wholeNotebook ? notebook.basename : `${notebook.basename} - ${pageLabel(pages)}`;
+		if (options.format === 'pdf') {
 			const data = await buildPdf(notebook.basename, images, options);
-			const path = await freePath(app, folder, name, '.pdf');
-			return [await app.vault.createBinary(path, toArrayBuffer(data))];
+			await target.write(`${exportName(notebook, options)}.pdf`, toArrayBuffer(data));
+			return;
 		}
-
-		// Several images get their own folder
-		let target = folder;
-		if (pages.length > 1) {
-			target = await freePath(app, folder, `${notebook.basename} - PNG`, '');
-			await app.vault.createFolder(target);
-		}
-		const files: TFile[] = [];
-		for (const page of pages) {
+		let done = 0;
+		for (const page of options.pages) {
 			const data = await renderPng(page, images, options.withPattern);
-			const path = await freePath(app, target, `${notebook.basename} - ${pageLabel([page])}`, '.png');
-			files.push(await app.vault.createBinary(path, data));
-			options.onProgress?.(files.length, pages.length);
+			await target.write(`${notebook.basename} - ${pageLabel([page])}.png`, data);
+			options.onProgress?.(++done, options.pages.length);
 			await nextTask();
 		}
-		return files;
 	} finally {
 		images.dispose();
 	}
@@ -221,14 +215,6 @@ function pageLabel(pages: NotebookPage[]): string {
 	const consecutive = last - first === numbers.length - 1;
 	const label = first === last ? `${first}` : consecutive ? `${first}-${last}` : numbers.slice(0, 8).join(', ');
 	return `${t('sidebar_page')} ${label}`;
-}
-
-/** `Name.pdf`, or `Name 2.pdf` … if that exists already. */
-async function freePath(app: App, folder: string, name: string, extension: string): Promise<string> {
-	for (let n = 1; ; n++) {
-		const path = normalizePath(`${folder}/${name}${n > 1 ? ` ${n}` : ''}${extension}`);
-		if (!(await app.vault.adapter.exists(path))) return path;
-	}
 }
 
 function toArrayBuffer(data: Uint8Array): ArrayBuffer {

@@ -343,4 +343,6 @@ export interface TranslationDict {
 	export_running: string;
 	export_done: string;
 	export_failed: string;
+	export_location_desktop: string;
+	export_reveal: string;
 }

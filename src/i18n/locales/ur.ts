@@ -311,4 +311,6 @@ export const ur: TranslationDict = {
 	export_running: 'ایکسپورٹ ہو رہا ہے…',
 	export_done: 'ایکسپورٹ ہو گیا:',
 	export_failed: 'ایکسپورٹ ناکام:',
+	export_location_desktop: 'اگلے مرحلے میں آپ محفوظ کرنے کی جگہ منتخب کریں گے۔',
+	export_reveal: 'فولڈر میں دکھائیں',
 };

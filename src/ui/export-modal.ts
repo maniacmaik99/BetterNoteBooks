@@ -1,12 +1,13 @@
 import { App, Modal, Notice, Setting, TFile } from 'obsidian';
-import { ExportFormat, exportPages } from '../export/notebook-export';
+import { ExportTarget, chooseExportTarget, savesToComputer } from '../export/export-target';
+import { ExportFormat, ExportOptions, exportName, exportPages } from '../export/notebook-export';
 import { parsePageRange } from '../export/page-range';
 import { NotebookPage } from '../types';
 import { t } from '../i18n';
 
 type PageChoice = 'all' | 'current' | 'custom';
 
-/** Asks what to export, then writes it next to the notebook and opens it. */
+/** Asks what to export and where to save it. */
 export class ExportModal extends Modal {
 	private format: ExportFormat = 'pdf';
 	private range = '';
@@ -27,7 +28,7 @@ export class ExportModal extends Modal {
 		contentEl.empty();
 		contentEl.addClass('betternotebook-modal');
 		contentEl.createEl('h2', { text: t('export_title') });
-		contentEl.createEl('p', { cls: 'betternotebook-modal-desc', text: t('export_location') });
+		contentEl.createEl('p', { cls: 'betternotebook-modal-desc', text: t(savesToComputer() ? 'export_location_desktop' : 'export_location') });
 
 		new Setting(contentEl).setName(t('export_format')).addDropdown((dropdown) =>
 			dropdown
@@ -91,24 +92,37 @@ export class ExportModal extends Modal {
 	}
 
 	private async run(pages: NotebookPage[]): Promise<void> {
-		const progress = new Notice(t('export_running'), 0);
+		let progress: Notice | null = null;
+		const options: ExportOptions = {
+			format: this.format,
+			pages,
+			wholeNotebook: pages.length === this.pages.length,
+			withPattern: this.withPattern,
+			onProgress: (done, total) => progress?.setMessage(`${t('export_running')} ${done}/${total}`),
+		};
 		try {
-			const files = await exportPages(this.app, this.notebook, {
-				format: this.format,
-				pages,
-				wholeNotebook: pages.length === this.pages.length,
-				withPattern: this.withPattern,
-				onProgress: (done, total) => progress.setMessage(`${t('export_running')} ${done}/${total}`),
-			});
-			const first = files[0];
-			if (!first) return;
-			new Notice(`${t('export_done')} ${files.length > 1 ? (first.parent?.path ?? '') : first.path}`, 8000);
-			if (files.length === 1) await this.app.workspace.getLeaf('tab').openFile(first);
+			const severalFiles = this.format === 'png' && pages.length > 1;
+			const name = exportName(this.notebook, options);
+			const target = await chooseExportTarget(this.app, this.notebook, name, this.format, severalFiles);
+			if (!target) return;
+			progress = new Notice(t('export_running'), 0);
+			await exportPages(this.app, this.notebook, options, target);
+			this.showResult(target);
 		} catch (err) {
 			console.error('BetterNoteBooks: export failed', err);
 			new Notice(`${t('export_failed')} ${err instanceof Error ? err.message : String(err)}`, 8000);
 		} finally {
-			progress.hide();
+			progress?.hide();
 		}
+	}
+
+	private showResult(target: ExportTarget): void {
+		const message = createFragment((el) => {
+			el.createDiv({ text: `${t('export_done')} ${target.location()}` });
+			if (target.reveal) {
+				el.createEl('button', { cls: 'betternotebook-notice-btn', text: t('export_reveal') }).addEventListener('click', () => target.reveal?.());
+			}
+		});
+		new Notice(message, 10000);
 	}
 }

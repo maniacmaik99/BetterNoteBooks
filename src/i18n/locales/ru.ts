@@ -311,4 +311,6 @@ export const ru: TranslationDict = {
 	export_running: 'Экспорт…',
 	export_done: 'Экспортировано:',
 	export_failed: 'Ошибка экспорта:',
+	export_location_desktop: 'На следующем шаге вы выберете место сохранения.',
+	export_reveal: 'Показать в папке',
 };

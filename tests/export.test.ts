@@ -6,6 +6,7 @@ import { NotebookEngine } from '../src/engine/notebook-engine';
 import { fitToPage } from '../src/engine/stroke-renderer';
 import { drawPdfPage } from '../src/export/notebook-export';
 import { PdfDocument, pdfColor } from '../src/export/pdf-writer';
+import { freeName } from '../src/export/export-target';
 import { parsePageRange } from '../src/export/page-range';
 import { PAGE_PATTERNS, Stroke, StrokeStyle } from '../src/types';
 import { getPageDimensions } from '../src/utils/geometry';
@@ -111,4 +112,10 @@ describe('page selection', () => {
 
 it('paper images are fitted and centred', () => {
 	assert.deepEqual(fitToPage(100, 100, 200, 400), { x: 0, y: 100, width: 200, height: 200 });
+});
+
+it('exports never reuse a taken name', () => {
+	const taken = new Set(['a.pdf', 'a 2.pdf']);
+	assert.equal(freeName('a', '.pdf', (p) => taken.has(p)), 'a 3.pdf');
+	assert.equal(freeName('b', '.pdf', (p) => taken.has(p)), 'b.pdf');
 });

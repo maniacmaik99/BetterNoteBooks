@@ -311,4 +311,6 @@ export const zh: TranslationDict = {
 	export_running: '正在导出…',
 	export_done: '已导出：',
 	export_failed: '导出失败：',
+	export_location_desktop: '下一步选择保存位置。',
+	export_reveal: '在文件夹中显示',
 };

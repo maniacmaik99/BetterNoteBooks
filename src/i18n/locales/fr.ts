@@ -311,4 +311,6 @@ export const fr: TranslationDict = {
 	export_running: 'Exportation…',
 	export_done: 'Exporté :',
 	export_failed: 'Échec de l’exportation :',
+	export_location_desktop: 'Vous choisissez l’emplacement à l’étape suivante.',
+	export_reveal: 'Afficher dans le dossier',
 };

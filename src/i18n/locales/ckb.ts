@@ -311,4 +311,6 @@ export const ckb: TranslationDict = {
 	export_running: 'هەناردە دەکرێت…',
 	export_done: 'هەناردە کرا:',
 	export_failed: 'هەناردەکردن سەرکەوتوو نەبوو:',
+	export_location_desktop: 'لە هەنگاوی داهاتوودا شوێنی پاشەکەوتکردن هەڵدەبژێریت.',
+	export_reveal: 'پیشاندان لە بوخچەدا',
 };

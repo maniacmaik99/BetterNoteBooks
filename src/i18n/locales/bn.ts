@@ -311,4 +311,6 @@ export const bn: TranslationDict = {
 	export_running: 'এক্সপোর্ট হচ্ছে…',
 	export_done: 'এক্সপোর্ট হয়েছে:',
 	export_failed: 'এক্সপোর্ট ব্যর্থ:',
+	export_location_desktop: 'পরের ধাপে সংরক্ষণের জায়গা বাছবেন।',
+	export_reveal: 'ফোল্ডারে দেখান',
 };

@@ -311,4 +311,6 @@ export const hi: TranslationDict = {
 	export_running: 'निर्यात हो रहा है…',
 	export_done: 'निर्यात किया गया:',
 	export_failed: 'निर्यात विफल:',
+	export_location_desktop: 'अगले चरण में आप सहेजने की जगह चुनेंगे।',
+	export_reveal: 'फ़ोल्डर में दिखाएं',
 };

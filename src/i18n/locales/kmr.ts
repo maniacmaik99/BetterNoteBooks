@@ -311,4 +311,6 @@ export const kmr: TranslationDict = {
 	export_running: 'Tê derxistin…',
 	export_done: 'Hate derxistin:',
 	export_failed: 'Derxistin bi ser neket:',
+	export_location_desktop: 'Di gava din de tu cihê tomarkirinê hildibijêrî.',
+	export_reveal: 'Di peldankê de nîşan bide',
 };
