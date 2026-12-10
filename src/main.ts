@@ -6,6 +6,14 @@ import { NotebookStore } from './storage/notebook-store';
 import { setLanguage, t } from './i18n';
 import { runAllBenchmarks } from './utils/benchmark';
 import { PenDiagnostics } from './ui/pen-diagnostics';
+import { EmbedContext, NotebookPageEmbed } from './ui/page-embed';
+
+/** Obsidian's (undocumented) registry for ![[embeds]] of custom file types. */
+interface EmbedRegistry {
+	isExtensionRegistered(ext: string): boolean;
+	registerExtension(ext: string, creator: (ctx: EmbedContext, file: TFile, subpath: string) => unknown): void;
+	unregisterExtension(ext: string): void;
+}
 
 export { VIEW_TYPE_DRAWING };
 
@@ -23,6 +31,7 @@ export default class BetterNotebookPlugin extends Plugin {
 		);
 
 		this.registerExtensions(['bnp'], VIEW_TYPE_DRAWING);
+		this.registerPageEmbeds();
 
 		this.addRibbonIcon('pencil', t('ribbon_open_betternotebooks'), () => {
 			void this.activateView();
@@ -208,6 +217,8 @@ export default class BetterNotebookPlugin extends Plugin {
 
 	onunload(): void {
 		this.penDiagnostics?.close();
+		const embeds = this.embedRegistry();
+		if (embeds?.isExtensionRegistered('bnp')) embeds.unregisterExtension('bnp');
 	}
 
 	async loadSettings(): Promise<void> {
@@ -223,6 +234,28 @@ export default class BetterNotebookPlugin extends Plugin {
 	}
 
 	/** Re-renders open notebooks after a display setting changed. */
+	private embedRegistry(): EmbedRegistry | null {
+		const registry = (this.app as unknown as { embedRegistry?: EmbedRegistry }).embedRegistry;
+		return registry && typeof registry.registerExtension === 'function' ? registry : null;
+	}
+
+	/** `![[Notebook.bnp#2]]` in a note shows that page. */
+	private registerPageEmbeds(): void {
+		const registry = this.embedRegistry();
+		if (!registry || registry.isExtensionRegistered('bnp')) return;
+		registry.registerExtension(
+			'bnp',
+			(ctx, file, subpath) => new NotebookPageEmbed(ctx, file, subpath, (f, sub, newLeaf) => void this.openNotebookAt(f, sub, newLeaf)),
+		);
+	}
+
+	/** Opens a notebook scrolled to the page a link points to. */
+	public async openNotebookAt(file: TFile, subpath: string, newLeaf: boolean): Promise<void> {
+		const leaf = this.app.workspace.getLeaf(newLeaf ? 'tab' : false);
+		await leaf.openFile(file, { eState: { subpath } });
+		this.app.workspace.setActiveLeaf(leaf, { focus: true });
+	}
+
 	public refreshAllViews(): void {
 		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_DRAWING)) {
 			if (leaf.view instanceof DrawingView) {

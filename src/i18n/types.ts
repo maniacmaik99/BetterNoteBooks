@@ -319,4 +319,8 @@ export interface TranslationDict {
 	settings_page_thumbnails_desc: string;
 	settings_images_as_files: string;
 	settings_images_as_files_desc: string;
+	embed_copy_link: string;
+	embed_link_copied: string;
+	embed_page_not_found: string;
+	embed_unreadable: string;
 }

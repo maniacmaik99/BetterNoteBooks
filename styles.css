@@ -2559,3 +2559,41 @@ input.betternotebook-hidden-input,
 .betternotebook-sidebar.has-thumbnails .betternotebook-page-card-info {
 	flex: 1;
 }
+
+/* Notebook page embedded in a note: ![[Notebook.bnp#2]] */
+.internal-embed.betternotebook-embed {
+	display: block;
+	width: 100%;
+	cursor: pointer;
+	margin: 0.5em 0;
+}
+.betternotebook-embed-frame {
+	display: flex;
+	justify-content: center;
+}
+.betternotebook-embed-canvas {
+	display: block;
+	max-width: 100%;
+	border-radius: 4px;
+	background-color: #ffffff;
+	box-shadow: 0 0 0 1px var(--background-modifier-border), 0 2px 10px rgba(0, 0, 0, 0.12);
+	transition: box-shadow 0.12s ease;
+}
+.betternotebook-embed:hover .betternotebook-embed-canvas {
+	box-shadow: 0 0 0 2px var(--interactive-accent), 0 2px 10px rgba(0, 0, 0, 0.12);
+}
+.betternotebook-embed-caption {
+	margin-top: 6px;
+	text-align: center;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+.betternotebook-embed.is-error .betternotebook-embed-frame {
+	display: none;
+}
+.betternotebook-embed.is-error .betternotebook-embed-caption {
+	padding: 10px;
+	border: 1px dashed var(--background-modifier-border);
+	border-radius: 6px;
+	color: var(--text-error);
+}

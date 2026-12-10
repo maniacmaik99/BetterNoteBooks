@@ -23,6 +23,7 @@ import { PageSettingsModal } from './page-settings-modal';
 import { DefaultPageSettingsModal } from './default-page-settings-modal';
 import { ColorPickerModal } from './color-picker-modal';
 import { VaultImageModal } from './vault-image-modal';
+import { findEmbeddedPage } from './page-embed';
 import { ImageFiles, downscaleImage, mimeForExtension } from '../storage/image-files';
 import { ZoomController } from './zoom-controller';
 import { PromptModal } from './prompt-modal';
@@ -226,6 +227,7 @@ export class DrawingView extends TextFileView {
 			this.updateNotebookTitleUI();
 			this.renderAllPages();
 			this.updateSaveStatus('saved');
+			this.applyPendingSubpath();
 		}
 	}
 
@@ -275,6 +277,7 @@ export class DrawingView extends TextFileView {
 					this.scheduleSave();
 				},
 				onFormatChangeRequested: (pageId) => this.openPageSettings(pageId),
+				onCopyEmbedLink: (pageId) => this.copyEmbedLink(pageId),
 			},
 		);
 		this.sidebar.setShowThumbnails(this.plugin.settings?.showPageThumbnails ?? true);
@@ -1457,6 +1460,37 @@ export class DrawingView extends TextFileView {
 				this.scheduleSave();
 			},
 		).open();
+	}
+
+	/** Page a link asked for (`Notebook.bnp#3`), applied once the pages exist. */
+	private pendingSubpath: string | null = null;
+
+	public override setEphemeralState(state: unknown): void {
+		super.setEphemeralState(state);
+		const subpath = (state as { subpath?: unknown } | null)?.subpath;
+		if (typeof subpath !== 'string' || !subpath) return;
+		this.pendingSubpath = subpath;
+		this.applyPendingSubpath();
+	}
+
+	private applyPendingSubpath(): void {
+		if (!this.pendingSubpath) return;
+		const page = findEmbeddedPage(this.engine.getDocument(), this.pendingSubpath);
+		if (!page || !this.pageCanvases.has(page.id)) return;
+		this.pendingSubpath = null;
+		// Wait one frame so the page layout exists before measuring
+		window.requestAnimationFrame(() => this.scrollToPage(page.id));
+	}
+
+	/** Copies `![[Notebook.bnp#3]]` for embedding a page in a note. */
+	private copyEmbedLink(pageId: string): void {
+		const page = this.engine.getPage(pageId);
+		if (!page || !this.file) return;
+		const link = this.app.fileManager.generateMarkdownLink(this.file, '', `#${page.pageNumber}`);
+		void navigator.clipboard.writeText(`!${link}`).then(
+			() => new Notice(t('embed_link_copied')),
+			() => new Notice(`!${link}`),
+		);
 	}
 
 	public scrollToPage(pageId: string): void {

@@ -287,4 +287,8 @@ export const en: TranslationDict = {
 	settings_page_thumbnails_desc: 'Show a small preview of each page in the sidebar.',
 	settings_images_as_files: 'Save images as files',
 	settings_images_as_files_desc: 'Inserted images are saved in your attachment folder instead of inside the notebook. Keeps notebooks small and syncs faster. Existing notebooks are converted on their next save.',
+	embed_copy_link: 'Copy embed link',
+	embed_link_copied: 'Embed link copied – paste it into a note',
+	embed_page_not_found: 'page not found',
+	embed_unreadable: 'notebook could not be read',
 };

@@ -287,4 +287,8 @@ export const de: TranslationDict = {
 	settings_page_thumbnails_desc: 'Zeigt in der Seitenleiste eine kleine Vorschau jeder Seite.',
 	settings_images_as_files: 'Bilder als Dateien speichern',
 	settings_images_as_files_desc: 'Eingefügte Bilder werden im Anhangsordner gespeichert statt im Notizbuch. Hält Notizbücher klein und synchronisiert schneller. Bestehende Notizbücher werden beim nächsten Speichern umgestellt.',
+	embed_copy_link: 'Einbettungslink kopieren',
+	embed_link_copied: 'Einbettungslink kopiert – füge ihn in eine Notiz ein',
+	embed_page_not_found: 'Seite nicht gefunden',
+	embed_unreadable: 'Notizbuch konnte nicht gelesen werden',
 };
