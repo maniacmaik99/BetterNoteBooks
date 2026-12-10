@@ -2551,13 +2551,20 @@ input.betternotebook-hidden-input,
 	width: 56px;
 	height: 79px;
 }
+/* Actions get their own row so they do not take width from the title */
 .betternotebook-sidebar.has-thumbnails .betternotebook-page-card {
-	justify-content: flex-start;
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	grid-template-rows: 1fr auto;
 	align-items: center;
-	gap: 10px;
+	gap: 2px 10px;
 }
-.betternotebook-sidebar.has-thumbnails .betternotebook-page-card-info {
-	flex: 1;
+.betternotebook-sidebar.has-thumbnails .betternotebook-page-thumb-frame {
+	grid-row: 1 / -1;
+}
+.betternotebook-sidebar.has-thumbnails .betternotebook-page-card-actions {
+	grid-column: 2;
+	justify-content: flex-end;
 }
 
 /* Notebook page embedded in a note: ![[Notebook.bnp#2]] */
