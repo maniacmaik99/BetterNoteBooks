@@ -8,8 +8,11 @@
 
 /** Touches within this time after the pen was seen (also hovering) are a resting hand. */
 export const PEN_GRACE_MS = 700;
-/** Contacts at least this wide or tall (CSS px) are a palm, not a fingertip. */
-export const PALM_CONTACT_SIZE = 38;
+/**
+ * Contacts at least this wide or tall (CSS px) are a palm, not a fingertip.
+ * Kept high: some drivers report a fixed 50 px for every finger.
+ */
+export const PALM_CONTACT_SIZE = 80;
 
 let lastPenActivity = -Infinity;
 

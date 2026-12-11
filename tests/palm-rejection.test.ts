@@ -13,5 +13,6 @@ it('treats touches shortly after the pen as a resting hand', () => {
 it('tells a palm from a fingertip by its contact size', () => {
 	assert.equal(isPalmContact({ width: 12, height: 14 }), false);
 	assert.equal(isPalmContact({ width: 1, height: 1 }), false);
-	assert.equal(isPalmContact({ width: 55, height: 70 }), true);
+	assert.equal(isPalmContact({ width: 50, height: 50 }), false); // driver default
+	assert.equal(isPalmContact({ width: 90, height: 120 }), true);
 });
