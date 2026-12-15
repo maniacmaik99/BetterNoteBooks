@@ -3,6 +3,7 @@ import { PdfBackgroundSlot } from './pdf-background-slot';
 import { LongPress } from './long-press';
 import { dragEllipseHandle, scaleEllipse } from '../utils/ellipse-edit';
 import { pageAreaInView, placeFloatingBar } from '../utils/floating-bar';
+import { drawPlacedImage, imageBounds } from '../utils/rotation';
 import { App, Notice, setIcon, Menu } from 'obsidian';
 import {
 	NotebookPage,
@@ -105,8 +106,9 @@ const DEFAULT_INK: InkSettings = {
 
 type Rect = BoundingBox;
 
+/** The image as drawn, turned included. */
 function imageRect(img: PageImage): Rect {
-	return { minX: img.x, minY: img.y, maxX: img.x + img.width, maxY: img.y + img.height };
+	return imageBounds(img);
 }
 
 export class PageCanvas {
@@ -554,7 +556,7 @@ export class PageCanvas {
 				if (!rectsIntersect(imageRect(img), area)) continue;
 				const el = this.getImageElement(img);
 				if (el.complete && el.naturalWidth > 0) {
-					ctx.drawImage(el, img.x, img.y, img.width, img.height);
+					drawPlacedImage(ctx, el, img);
 				}
 			}
 		};

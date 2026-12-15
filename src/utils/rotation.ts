@@ -166,3 +166,26 @@ export function shapeLocalBox(shape: GeometricShape): BoundingBox {
 export function rotateButtonPoint(c: P, localBox: BoundingBox, angle: number, offset: number): P {
 	return rotatePoint({ x: (localBox.minX + localBox.maxX) / 2, y: localBox.minY - offset }, c, angle);
 }
+
+/** Draws an image turned about the centre of its box. */
+export function drawPlacedImage<E>(
+	ctx: {
+		save(): void;
+		restore(): void;
+		translate(x: number, y: number): void;
+		rotate(a: number): void;
+		drawImage(el: E, x: number, y: number, w: number, h: number): void;
+	},
+	el: E,
+	img: PageImage,
+): void {
+	if (!img.rotation) {
+		ctx.drawImage(el, img.x, img.y, img.width, img.height);
+		return;
+	}
+	ctx.save();
+	ctx.translate(img.x + img.width / 2, img.y + img.height / 2);
+	ctx.rotate(img.rotation);
+	ctx.drawImage(el, -img.width / 2, -img.height / 2, img.width, img.height);
+	ctx.restore();
+}
