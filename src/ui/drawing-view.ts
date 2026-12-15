@@ -1,4 +1,5 @@
-import { TextFileView, WorkspaceLeaf, setIcon, Notice, TFile, TFolder, Menu, Scope, normalizePath } from 'obsidian';
+import { App, TextFileView, WorkspaceLeaf, setIcon, Notice, TFile, TFolder, Menu, Scope, normalizePath } from 'obsidian';
+import { pdfSourceFor } from '../pdf/pdf-source';
 import type BetterNotebookPlugin from '../main';
 import {
 	StrokeStyle,
@@ -278,6 +279,12 @@ export class DrawingView extends TextFileView {
 		);
 		this.pageCanvases.forEach((pc) => pc.destroy());
 		this.pageCanvases.clear();
+		releaseUnusedPdfs(this.app);
+	}
+
+	/** PDF paths this notebook shows. */
+	public pdfPaths(): string[] {
+		return this.engine.getPages().flatMap((p) => (p.background === 'pdf' && p.pdf ? [p.pdf.path] : []));
 	}
 
 	public async onOpen(): Promise<void> {
@@ -2914,7 +2921,23 @@ export class DrawingView extends TextFileView {
 		this.imageFiles.dispose();
 
 		await super.onClose();
+		releaseUnusedPdfs(this.app, this);
 	}
+}
+
+/**
+ * Closes the PDFs no open notebook shows (after a notebook closed or switched
+ * files). Waits a moment so a newly opened notebook's pages count.
+ */
+function releaseUnusedPdfs(app: App, closing?: DrawingView): void {
+	window.setTimeout(() => {
+		const keep = new Set<string>();
+		for (const leaf of app.workspace.getLeavesOfType(VIEW_TYPE_DRAWING)) {
+			const view = leaf.view;
+			if (view instanceof DrawingView && view !== closing) for (const path of view.pdfPaths()) keep.add(path);
+		}
+		pdfSourceFor(app).retainOnly(keep);
+	}, 2000);
 }
 
 /** Longest side of an inserted image. Larger photos only bloat the notebook file. */

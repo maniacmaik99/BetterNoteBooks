@@ -54,7 +54,8 @@ const PX_PER_PT = 1 / 0.75;
 /**
  * Loads PDFs from the vault with Obsidian's PDF.js and renders their pages
  * into canvases. One instance per app, shared by pages, thumbnails, embeds
- * and the export. Documents stay open until `forget` or `dispose`.
+ * and the export. Documents stay open while a notebook shows them
+ * (`retainOnly`), until `forget` or `dispose`.
  */
 export class PdfSource {
 	private lib: Promise<PdfJs> | null = null;
@@ -192,6 +193,13 @@ export class PdfSource {
 		void doc?.then((d) => d.destroy()).catch(() => undefined);
 		for (const key of [...this.cache.keys()]) {
 			if (key.startsWith(`${path}#`)) this.cache.delete(key);
+		}
+	}
+
+	/** Closes every PDF not in `keep` (no open notebook shows it any more). */
+	public retainOnly(keep: Set<string>): void {
+		for (const path of [...this.docs.keys()]) {
+			if (!keep.has(path)) this.forget(path);
 		}
 	}
 

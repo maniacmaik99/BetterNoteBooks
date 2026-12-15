@@ -1,3 +1,4 @@
+import { PdfBackgroundSlot } from './pdf-background-slot';
 import { App, Notice, setIcon, Menu } from 'obsidian';
 import {
 	NotebookPage,
@@ -124,8 +125,7 @@ export class PageCanvas {
 	private scale = 1;
 	private isVisible = false;
 	/** Rendered PDF page under this page (background 'pdf'), and what it shows. */
-	private pdfBitmap: { canvas: HTMLCanvasElement; key: string } | null = null;
-	private pdfRequestKey: string | null = null;
+	private pdfSlot = new PdfBackgroundSlot<HTMLCanvasElement>();
 	private pdfError: string | null = null;
 	private needsFullRedraw = true;
 
@@ -348,7 +348,7 @@ export class PageCanvas {
 	private releaseBackingStore(): void {
 		this.canvas.width = 0;
 		this.canvas.height = 0;
-		this.pdfBitmap = null;
+		this.pdfSlot.release();
 		if (this.liveCanvas && !this.isDrawing) {
 			this.liveCanvas.remove();
 			this.liveCanvas = null;
@@ -390,31 +390,26 @@ export class PageCanvas {
 		if (!ref || !this.app || !this.isVisible) return;
 		const scale = this.targetScale();
 		const key = `${ref.path}#${ref.page}@${scale}`;
-		const current = this.pdfBitmap;
-		if ((current?.key === key && current.canvas.width > 0) || this.pdfRequestKey === key) return;
-		this.pdfRequestKey = key;
+		if (!this.pdfSlot.want(key)) return;
 		pdfSourceFor(this.app)
 			.render(ref, scale)
 			.then((canvas) => {
-				if (this.pdfRequestKey !== key) return;
-				this.pdfBitmap = { canvas, key };
+				// Dropped if the page was hidden or zoomed meanwhile
+				if (!this.pdfSlot.deliver(key, canvas)) return;
 				this.pdfError = null;
 				this.requestRedraw(null);
 			})
 			.catch((err: unknown) => {
-				if (this.pdfRequestKey !== key) return;
+				if (!this.pdfSlot.fail(key)) return;
 				this.pdfError = err instanceof PdfMissingError ? `${t('pdf_missing')} ${ref.path}` : t('pdf_render_failed');
 				this.requestRedraw(null);
-			})
-			.finally(() => {
-				if (this.pdfRequestKey === key) this.pdfRequestKey = null;
 			});
 	}
 
 	/** Draws the PDF page (or why it is missing) as the paper of this page. */
 	private drawPdfBackground(ctx: CanvasRenderingContext2D): void {
 		if (this.page.background !== 'pdf') return;
-		const bitmap = this.pdfBitmap?.canvas;
+		const bitmap = this.pdfSlot.bitmap?.value;
 		if (bitmap && bitmap.width > 0) {
 			ctx.drawImage(bitmap, 0, 0, this.cssWidth, this.cssHeight);
 		} else if (this.pdfError) {
