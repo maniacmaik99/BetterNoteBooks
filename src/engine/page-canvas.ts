@@ -1,3 +1,4 @@
+import { splitImageLayers } from '../utils/image-layers';
 import { PdfBackgroundSlot } from './pdf-background-slot';
 import { App, Notice, setIcon, Menu } from 'obsidian';
 import {
@@ -540,13 +541,17 @@ export class PageCanvas {
 			}
 		}
 
-		for (const img of this.page.images) {
-			if (!rectsIntersect(imageRect(img), area)) continue;
-			const el = this.getImageElement(img);
-			if (el.complete && el.naturalWidth > 0) {
-				ctx.drawImage(el, img.x, img.y, img.width, img.height);
+		const layers = splitImageLayers(this.page.images);
+		const drawImages = (images: PageImage[]) => {
+			for (const img of images) {
+				if (!rectsIntersect(imageRect(img), area)) continue;
+				const el = this.getImageElement(img);
+				if (el.complete && el.naturalWidth > 0) {
+					ctx.drawImage(el, img.x, img.y, img.width, img.height);
+				}
 			}
-		}
+		};
+		drawImages(layers.behind);
 
 		// Highlighters are layered underneath pen strokes (GoodNotes behaviour)
 		const strokes = this.page.strokes;
@@ -562,6 +567,7 @@ export class PageCanvas {
 				drawStroke(ctx, st);
 			}
 		}
+		drawImages(layers.front);
 		ctx.restore();
 	}
 

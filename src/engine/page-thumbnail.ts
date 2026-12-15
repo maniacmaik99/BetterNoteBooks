@@ -1,3 +1,4 @@
+import { splitImageLayers } from '../utils/image-layers';
 import type { App } from 'obsidian';
 import { NotebookPage, PageImage, Stroke } from '../types';
 import { pageDimensions } from '../utils/geometry';
@@ -214,14 +215,18 @@ export function drawWholePage(
 			ctx.drawImage(el, r.x, r.y, r.width, r.height);
 		}
 	}
-	for (const img of page.images) {
-		const el = getImage(img);
-		if (el?.complete && el.naturalWidth > 0) {
-			ctx.globalAlpha = 1;
-			ctx.globalCompositeOperation = 'source-over';
-			ctx.drawImage(el, img.x, img.y, img.width, img.height);
+	const layers = splitImageLayers(page.images);
+	const drawImages = (images: PageImage[]) => {
+		for (const img of images) {
+			const el = getImage(img);
+			if (el?.complete && el.naturalWidth > 0) {
+				ctx.globalAlpha = 1;
+				ctx.globalCompositeOperation = 'source-over';
+				ctx.drawImage(el, img.x, img.y, img.width, img.height);
+			}
 		}
-	}
+	};
+	drawImages(layers.behind);
 	// Highlighters go underneath pen strokes, like on the page itself
 	const minWidth = 1 / scale;
 	for (const pass of [true, false]) {
@@ -231,6 +236,7 @@ export function drawWholePage(
 			else drawStroke(ctx, st);
 		}
 	}
+	drawImages(layers.front);
 	ctx.setTransform(1, 0, 0, 1, 0, 0);
 	ctx.globalAlpha = 1;
 	ctx.globalCompositeOperation = 'source-over';
