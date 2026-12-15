@@ -2,6 +2,7 @@ import { frontImageOverlaps, splitImageLayers } from '../utils/image-layers';
 import { PdfBackgroundSlot } from './pdf-background-slot';
 import { LongPress } from './long-press';
 import { dragEllipseHandle, scaleEllipse } from '../utils/ellipse-edit';
+import { placeFloatingBar } from '../utils/floating-bar';
 import { App, Notice, setIcon, Menu } from 'obsidian';
 import {
 	NotebookPage,
@@ -2134,29 +2135,47 @@ export class PageCanvas {
 		this.placeFloatingBar(this.floatingBarEl, minX, minY, maxX, maxY);
 	}
 
-	/** Puts a floating bar above the box (below it near the top edge), clamped to the page. */
+	/** Puts a floating bar above the box (below it when there is no room), inside the visible part of the page. */
 	private placeFloatingBar(bar: HTMLElement, minX: number, minY: number, maxX: number, maxY: number): void {
 		// The bar keeps its size on screen (see --bnb-ui-scale), so its
 		// measurements in page px shrink as the zoom grows
 		const ui = 1 / Math.max(0.1, this.currentZoom);
-		const spaceAbove = minY;
-		const spaceBelow = this.cssHeight - maxY;
-		// Near the top edge, place the bar below the shape
-		const isFlippedBelow = spaceAbove < 95 * ui ? spaceBelow >= 50 * ui || spaceBelow > spaceAbove : false;
-		const barY = isFlippedBelow ? maxY + 14 * ui : minY - 14 * ui;
-		// Measured width (the layout width ignores the scale transform)
-		const halfBarWidth = ((bar.offsetWidth || 270) * ui) / 2;
-		const margin = 14 * ui;
-		const centerX = (minX + maxX) / 2;
-		// A bar wider than the page stays centred on the shape
-		const clampedX =
-			this.cssWidth > 2 * (halfBarWidth + margin)
-				? Math.max(halfBarWidth + margin, Math.min(this.cssWidth - halfBarWidth - margin, centerX))
-				: centerX;
+		// Measured size (the layout size ignores the scale transform)
+		const p = placeFloatingBar({
+			box: { minX, minY, maxX, maxY },
+			barWidth: (bar.offsetWidth || 270) * ui,
+			barHeight: (bar.offsetHeight || 34) * ui,
+			visible: this.visiblePageArea(),
+			margin: 14 * ui,
+			gap: 14 * ui,
+		});
+		bar.style.left = `${p.x}px`;
+		bar.style.top = `${p.y}px`;
+		bar.toggleClass('is-flipped-below', p.below);
+	}
 
-		bar.style.left = `${clampedX}px`;
-		bar.style.top = `${barY}px`;
-		bar.toggleClass('is-flipped-below', isFlippedBelow);
+	/** The part of the page the scroll container shows, in page px (the whole page outside one). */
+	private visiblePageArea(): { minX: number; minY: number; maxX: number; maxY: number } {
+		const page = { minX: 0, minY: 0, maxX: this.cssWidth, maxY: this.cssHeight };
+		const scroller = this.pageEl.closest('.betternotebook-scroll-container');
+		if (!scroller) return page;
+		const view = scroller.getBoundingClientRect();
+		const r = this.canvas.getBoundingClientRect();
+		if (!r.width || !r.height) return page;
+		const sx = this.cssWidth / r.width;
+		const sy = this.cssHeight / r.height;
+		return {
+			minX: Math.max(0, (view.left - r.left) * sx),
+			minY: Math.max(0, (view.top - r.top) * sy),
+			maxX: Math.min(this.cssWidth, (view.right - r.left) * sx),
+			maxY: Math.min(this.cssHeight, (view.bottom - r.top) * sy),
+		};
+	}
+
+	/** Keeps open floating bars in view, e.g. after the notebook scrolled. */
+	public refreshFloatingBars(): void {
+		this.updateFloatingBarPosition();
+		this.updateImageBarPosition();
 	}
 
 	public deleteShapeStroke(stroke: Stroke): void {

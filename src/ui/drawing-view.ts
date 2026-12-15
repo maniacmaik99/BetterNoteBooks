@@ -1696,6 +1696,7 @@ export class DrawingView extends TextFileView {
 			const pc = this.pageCanvases.get(pageId);
 			const page = pc?.page;
 			if (!pc || !page) continue;
+			pc.refreshFloatingBars();
 			const r = pc.pageEl.getBoundingClientRect();
 			const diff = Math.abs(r.top - containerRect.top);
 			if (diff < minDiff) {
