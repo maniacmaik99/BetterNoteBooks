@@ -274,6 +274,7 @@ export class PageCanvas {
 	public setZoom(zoom: number): void {
 		this.currentZoom = Math.max(0.1, zoom);
 		if (this.floatingBarEl) this.updateFloatingBarPosition();
+		this.lassoManager.setZoom(this.currentZoom);
 		if (!this.events.isGestureActive?.()) {
 			this.updateResolution();
 		}
@@ -2077,13 +2078,22 @@ export class PageCanvas {
 		}
 		if (minX === Infinity) return;
 
+		// The bar keeps its size on screen (see --bnb-ui-scale), so its
+		// measurements in page px shrink as the zoom grows
+		const ui = 1 / Math.max(0.1, this.currentZoom);
 		const spaceAbove = minY;
 		const spaceBelow = this.cssHeight - maxY;
 		// Near the top edge, place the bar below the shape
-		const isFlippedBelow = spaceAbove < 95 ? spaceBelow >= 50 || spaceBelow > spaceAbove : false;
-		const barY = isFlippedBelow ? maxY + 14 : minY - 14;
-		const halfBarWidth = 135;
-		const clampedX = Math.max(halfBarWidth + 14, Math.min(this.cssWidth - halfBarWidth - 14, (minX + maxX) / 2));
+		const isFlippedBelow = spaceAbove < 95 * ui ? spaceBelow >= 50 * ui || spaceBelow > spaceAbove : false;
+		const barY = isFlippedBelow ? maxY + 14 * ui : minY - 14 * ui;
+		const halfBarWidth = 135 * ui;
+		const margin = 14 * ui;
+		const centerX = (minX + maxX) / 2;
+		// A bar wider than the page stays centred on the shape
+		const clampedX =
+			this.cssWidth > 2 * (halfBarWidth + margin)
+				? Math.max(halfBarWidth + margin, Math.min(this.cssWidth - halfBarWidth - margin, centerX))
+				: centerX;
 
 		this.floatingBarEl.style.left = `${clampedX}px`;
 		this.floatingBarEl.style.top = `${barY}px`;
