@@ -1,3 +1,5 @@
+import { isPalmContact, notePenActivity, penRecentlyActive } from '../engine/palm-rejection';
+
 export interface ZoomControllerOptions {
 	scrollContainerEl: HTMLElement;
 	zoomSizerEl: HTMLElement;
@@ -26,40 +28,23 @@ export class ZoomController {
 	private isPinching = false;
 	private pinchCooldownUntil = 0;
 
-	// Single finger touch panning (for stylusOnlyMode)
-	private isSingleTouchPanning = false;
-	private singleTouchLastX = 0;
-	private singleTouchLastY = 0;
-	private singlePointerLastX = 0;
-	private singlePointerLastY = 0;
-
-	// Touch tracking
-	private touchStartDistance = 1;
-	private touchStartMidX = 0;
-	private touchStartMidY = 0;
-	private touchLastMidX = 0;
-	private touchLastMidY = 0;
-	private touchStartZoom = 1.0;
+	/** Fingers on the screen that may steer the view (resting hands are left out). */
+	private fingers = new Map<number, { x: number; y: number; onPage: boolean }>();
+	/** Every touch on the screen, including ignored ones. */
+	private touches = new Set<number>();
+	/** Set once a resting hand was detected; cleared when all touches are lifted. */
+	private handResting = false;
+	private panPointerId: number | null = null;
+	private pinchStartDistance = 1;
+	private pinchStartZoom = 1;
+	private lastMidX = 0;
+	private lastMidY = 0;
 
 	private wheelDebounceTimer: number | null = null;
 
 	// Layout measurements, refreshed by updateLayout() and reused while zooming
 	private cachedBaseWidth = 0;
 	private cachedNaturalHeight = 0;
-
-	/**
-	 * Touchscreens fire both touch and pointer events. Gestures are handled via
-	 * touch events where available; the pointer path is only a fallback, otherwise
-	 * every pinch/pan step would be applied twice.
-	 */
-	private readonly usePointerGestureFallback = !('ontouchstart' in window);
-
-	// PointerEvents tracking fallback (for touchscreen laptops / Windows touch)
-	private activeTouchPointers = new Map<number, { clientX: number; clientY: number }>();
-	private pointerStartDistance = 1;
-	private pointerStartZoom = 1.0;
-	private pointerLastMidX = 0;
-	private pointerLastMidY = 0;
 
 	constructor(options: ZoomControllerOptions) {
 		this.options = options;
@@ -78,8 +63,14 @@ export class ZoomController {
 		this.stylusOnlyMode = enabled;
 	}
 
+	/** True for a touch that is a resting hand or part of a pinch: it must not draw. */
+	public isTouchIgnored(pointerId: number): boolean {
+		return !this.fingers.has(pointerId) || this.isPinching;
+	}
+
+	/** True while fingers steer the view; a touch must then not draw. */
 	public isGestureActive(): boolean {
-		return this.isPinching || this.wheelDebounceTimer !== null || Date.now() < this.pinchCooldownUntil;
+		return this.isPinching || this.panPointerId !== null || this.wheelDebounceTimer !== null || Date.now() < this.pinchCooldownUntil;
 	}
 
 	public setZoom(targetZoom: number, pivotClientX?: number, pivotClientY?: number): void {
@@ -184,40 +175,13 @@ export class ZoomController {
 	}
 
 	private attachEvents(): void {
-		// 1. Touchpad (Trackpad) pinch-to-zoom OR Ctrl + Mouse Wheel
+		// Touchpad pinch (reported as Ctrl + wheel) or Ctrl + mouse wheel
 		this.scrollContainerEl.addEventListener('wheel', this.onWheel, { passive: false });
-
-		// 2. Touchscreen 2-Finger Pinch & Pan
-		this.scrollContainerEl.addEventListener('touchstart', this.onTouchStart, {
-			capture: true,
-			passive: false,
-		});
-		this.scrollContainerEl.addEventListener('touchmove', this.onTouchMove, {
-			capture: true,
-			passive: false,
-		});
-		this.scrollContainerEl.addEventListener('touchend', this.onTouchEnd, {
-			capture: true,
-			passive: false,
-		});
-		this.scrollContainerEl.addEventListener('touchcancel', this.onTouchEnd, {
-			capture: true,
-			passive: false,
-		});
-
-		// 3. PointerEvents fallback for touchscreen laptops
-		this.scrollContainerEl.addEventListener('pointerdown', this.onPointerDown, {
-			capture: true,
-		});
-		this.scrollContainerEl.addEventListener('pointermove', this.onPointerMove, {
-			capture: true,
-		});
-		this.scrollContainerEl.addEventListener('pointerup', this.onPointerUp, {
-			capture: true,
-		});
-		this.scrollContainerEl.addEventListener('pointercancel', this.onPointerUp, {
-			capture: true,
-		});
+		// Finger gestures use pointer events only: every platform reports touches that way
+		this.scrollContainerEl.addEventListener('pointerdown', this.onPointerDown, { capture: true });
+		this.scrollContainerEl.addEventListener('pointermove', this.onPointerMove, { capture: true });
+		this.scrollContainerEl.addEventListener('pointerup', this.onPointerUp, { capture: true });
+		this.scrollContainerEl.addEventListener('pointercancel', this.onPointerUp, { capture: true });
 	}
 
 	private onWheel = (e: WheelEvent): void => {
@@ -243,160 +207,104 @@ export class ZoomController {
 		}
 	};
 
-	private onTouchStart = (e: TouchEvent): void => {
-		if (e.touches.length >= 2) {
-			this.isSingleTouchPanning = false;
-			this.isPinching = true;
-			this.options.cancelActiveStrokes?.();
-			this.options.onGestureStart?.();
-
-			const t1 = e.touches[0];
-			const t2 = e.touches[1];
-			if (!t1 || !t2) return;
-
-			this.touchStartDistance = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1;
-			this.touchStartMidX = (t1.clientX + t2.clientX) / 2;
-			this.touchStartMidY = (t1.clientY + t2.clientY) / 2;
-			this.touchLastMidX = this.touchStartMidX;
-			this.touchLastMidY = this.touchStartMidY;
-			this.touchStartZoom = this.zoom;
-		} else if (e.touches.length === 1 && this.stylusOnlyMode) {
-			const t = e.touches[0];
-			if (t) {
-				this.singleTouchLastX = t.clientX;
-				this.singleTouchLastY = t.clientY;
-				this.isSingleTouchPanning = true;
-			}
-		}
-	};
-
-	private onTouchMove = (e: TouchEvent): void => {
-		if (e.touches.length >= 2 && this.isPinching) {
-			e.preventDefault();
-			e.stopPropagation();
-
-			const t1 = e.touches[0];
-			const t2 = e.touches[1];
-			if (!t1 || !t2) return;
-
-			const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1;
-			const midX = (t1.clientX + t2.clientX) / 2;
-			const midY = (t1.clientY + t2.clientY) / 2;
-
-			const scaleRatio = dist / this.touchStartDistance;
-			const targetZoom = this.touchStartZoom * scaleRatio;
-
-			// Zoom centered around current midpoint
-			this.setZoom(targetZoom, midX, midY);
-
-			// Two-finger pan (scrolling)
-			const deltaX = midX - this.touchLastMidX;
-			const deltaY = midY - this.touchLastMidY;
-			this.scrollContainerEl.scrollLeft -= deltaX;
-			this.scrollContainerEl.scrollTop -= deltaY;
-
-			this.touchLastMidX = midX;
-			this.touchLastMidY = midY;
-		} else if (e.touches.length === 1 && this.isSingleTouchPanning && this.stylusOnlyMode) {
-			const t = e.touches[0];
-			if (t) {
-				const deltaX = t.clientX - this.singleTouchLastX;
-				const deltaY = t.clientY - this.singleTouchLastY;
-				this.scrollContainerEl.scrollLeft -= deltaX;
-				this.scrollContainerEl.scrollTop -= deltaY;
-				this.singleTouchLastX = t.clientX;
-				this.singleTouchLastY = t.clientY;
-			}
-		}
-	};
-
-	private onTouchEnd = (e: TouchEvent): void => {
-		if (e.touches.length === 0) {
-			this.isSingleTouchPanning = false;
-		}
-		if (e.touches.length < 2 && this.isPinching) {
-			this.isPinching = false;
-			this.pinchCooldownUntil = Date.now() + 150;
-			this.options.onGestureEnd?.();
-		}
-	};
-
 	private onPointerDown = (e: PointerEvent): void => {
-		if (e.pointerType === 'touch' && this.usePointerGestureFallback) {
-			this.activeTouchPointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+		if (e.pointerType === 'pen') {
+			notePenActivity(e.timeStamp);
+			// The pen takes over: stop any finger gesture
+			this.endGesture();
+			this.fingers.clear();
+			this.panPointerId = null;
+			return;
+		}
+		if (e.pointerType !== 'touch') return;
+		this.touches.add(e.pointerId);
 
-			if (this.activeTouchPointers.size >= 2) {
-				this.isPinching = true;
-				this.options.cancelActiveStrokes?.();
-				this.options.onGestureStart?.();
+		if (isPalmContact(e) || penRecentlyActive(e.timeStamp) || this.fingers.size >= 2 || this.handResting) {
+			this.handResting = true;
+			this.endGesture();
+			this.fingers.clear();
+			this.panPointerId = null;
+			return;
+		}
 
-				const pts = Array.from(this.activeTouchPointers.values());
-				const p1 = pts[0];
-				const p2 = pts[1];
-				if (!p1 || !p2) return;
+		const onPage = (e.target as HTMLElement | null)?.closest?.('.betternotebook-canvas') != null;
+		this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, onPage });
 
-				this.pointerStartDistance = Math.hypot(p2.clientX - p1.clientX, p2.clientY - p1.clientY) || 1;
-				this.pointerLastMidX = (p1.clientX + p2.clientX) / 2;
-				this.pointerLastMidY = (p1.clientY + p2.clientY) / 2;
-				this.pointerStartZoom = this.zoom;
-			} else if (this.activeTouchPointers.size === 1 && this.stylusOnlyMode) {
-				this.singlePointerLastX = e.clientX;
-				this.singlePointerLastY = e.clientY;
-			}
+		if (this.fingers.size === 2) {
+			this.panPointerId = null;
+			this.startPinch();
+		} else if (this.stylusOnlyMode || !onPage) {
+			// One finger scrolls where it does not draw
+			this.panPointerId = e.pointerId;
+			this.lastMidX = e.clientX;
+			this.lastMidY = e.clientY;
 		}
 	};
 
 	private onPointerMove = (e: PointerEvent): void => {
-		if (
-			e.pointerType === 'touch' &&
-			this.usePointerGestureFallback &&
-			this.activeTouchPointers.has(e.pointerId)
-		) {
-			this.activeTouchPointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+		if (e.pointerType === 'pen') {
+			notePenActivity(e.timeStamp); // hovering counts: the hand is about to rest
+			return;
+		}
+		const finger = this.fingers.get(e.pointerId);
+		if (e.pointerType !== 'touch' || !finger) return;
+		finger.x = e.clientX;
+		finger.y = e.clientY;
 
-			if (this.activeTouchPointers.size >= 2 && this.isPinching) {
-				const pts = Array.from(this.activeTouchPointers.values());
-				const p1 = pts[0];
-				const p2 = pts[1];
-				if (!p1 || !p2) return;
-
-				const dist = Math.hypot(p2.clientX - p1.clientX, p2.clientY - p1.clientY) || 1;
-				const midX = (p1.clientX + p2.clientX) / 2;
-				const midY = (p1.clientY + p2.clientY) / 2;
-
-				const scaleRatio = dist / this.pointerStartDistance;
-				const targetZoom = this.pointerStartZoom * scaleRatio;
-
-				this.setZoom(targetZoom, midX, midY);
-
-				const deltaX = midX - this.pointerLastMidX;
-				const deltaY = midY - this.pointerLastMidY;
-				this.scrollContainerEl.scrollLeft -= deltaX;
-				this.scrollContainerEl.scrollTop -= deltaY;
-
-				this.pointerLastMidX = midX;
-				this.pointerLastMidY = midY;
-			} else if (this.activeTouchPointers.size === 1 && this.stylusOnlyMode && !this.isPinching) {
-				const deltaX = e.clientX - this.singlePointerLastX;
-				const deltaY = e.clientY - this.singlePointerLastY;
-				this.scrollContainerEl.scrollLeft -= deltaX;
-				this.scrollContainerEl.scrollTop -= deltaY;
-				this.singlePointerLastX = e.clientX;
-				this.singlePointerLastY = e.clientY;
-			}
+		if (this.isPinching) {
+			e.preventDefault();
+			const [a, b] = [...this.fingers.values()];
+			if (!a || !b) return;
+			const distance = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+			const midX = (a.x + b.x) / 2;
+			const midY = (a.y + b.y) / 2;
+			this.setZoom(this.pinchStartZoom * (distance / this.pinchStartDistance), midX, midY);
+			this.scrollBy(midX, midY);
+		} else if (this.panPointerId === e.pointerId) {
+			e.preventDefault();
+			this.scrollBy(e.clientX, e.clientY);
 		}
 	};
 
 	private onPointerUp = (e: PointerEvent): void => {
-		if (e.pointerType === 'touch') {
-			this.activeTouchPointers.delete(e.pointerId);
-			if (this.activeTouchPointers.size < 2 && this.isPinching) {
-				this.isPinching = false;
-				this.pinchCooldownUntil = Date.now() + 150;
-				this.options.onGestureEnd?.();
-			}
+		if (e.pointerType !== 'touch') return;
+		this.touches.delete(e.pointerId);
+		this.fingers.delete(e.pointerId);
+		if (this.panPointerId === e.pointerId) this.panPointerId = null;
+		if (this.isPinching && this.fingers.size < 2) {
+			this.endGesture();
+			// The remaining finger must not start drawing or panning
+			this.fingers.clear();
 		}
+		if (this.touches.size === 0) this.handResting = false;
 	};
+
+	private startPinch(): void {
+		const [a, b] = [...this.fingers.values()];
+		if (!a || !b) return;
+		this.isPinching = true;
+		this.options.cancelActiveStrokes?.();
+		this.options.onGestureStart?.();
+		this.pinchStartDistance = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+		this.pinchStartZoom = this.zoom;
+		this.lastMidX = (a.x + b.x) / 2;
+		this.lastMidY = (a.y + b.y) / 2;
+	}
+
+	private endGesture(): void {
+		if (!this.isPinching) return;
+		this.isPinching = false;
+		this.pinchCooldownUntil = Date.now() + 150;
+		this.options.onGestureEnd?.();
+	}
+
+	/** Moves the view along with the fingers. */
+	private scrollBy(x: number, y: number): void {
+		this.scrollContainerEl.scrollLeft -= x - this.lastMidX;
+		this.scrollContainerEl.scrollTop -= y - this.lastMidY;
+		this.lastMidX = x;
+		this.lastMidY = y;
+	}
 
 	public destroy(): void {
 		if (this.wheelDebounceTimer !== null) {
@@ -404,14 +312,11 @@ export class ZoomController {
 			this.wheelDebounceTimer = null;
 		}
 		this.scrollContainerEl.removeEventListener('wheel', this.onWheel);
-		this.scrollContainerEl.removeEventListener('touchstart', this.onTouchStart, { capture: true });
-		this.scrollContainerEl.removeEventListener('touchmove', this.onTouchMove, { capture: true });
-		this.scrollContainerEl.removeEventListener('touchend', this.onTouchEnd, { capture: true });
-		this.scrollContainerEl.removeEventListener('touchcancel', this.onTouchEnd, { capture: true });
 		this.scrollContainerEl.removeEventListener('pointerdown', this.onPointerDown, { capture: true });
 		this.scrollContainerEl.removeEventListener('pointermove', this.onPointerMove, { capture: true });
 		this.scrollContainerEl.removeEventListener('pointerup', this.onPointerUp, { capture: true });
 		this.scrollContainerEl.removeEventListener('pointercancel', this.onPointerUp, { capture: true });
-		this.activeTouchPointers.clear();
+		this.fingers.clear();
+		this.touches.clear();
 	}
 }

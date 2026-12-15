@@ -1328,6 +1328,7 @@ export class DrawingView extends TextFileView {
 					this.sidebar?.invalidatePage(pageId);
 					this.scheduleSave();
 				},
+				isTouchIgnored: (pointerId) => this.zoomController?.isTouchIgnored(pointerId) ?? false,
 				isGestureActive: () => {
 					return this.zoomController?.isGestureActive() ?? false;
 				},

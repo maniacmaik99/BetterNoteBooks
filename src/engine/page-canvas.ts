@@ -38,6 +38,7 @@ import {
 	strokeBoundsPadding,
 	invalidateStrokeCache,
 } from './stroke-renderer';
+import { notePenActivity } from './palm-rejection';
 import { cloneStroke, cloneImage } from '../utils/clone';
 import { t } from '../i18n';
 
@@ -71,6 +72,8 @@ export interface PageCanvasEvents {
 	/** Page content changed: schedule a save. */
 	onPageChanged?: (pageId: string) => void;
 	isGestureActive?: () => boolean;
+	/** True for a touch that belongs to a resting hand or a gesture. */
+	isTouchIgnored?: (pointerId: number) => boolean;
 	getCustomColors?: () => string[];
 	getInkSettings?: () => InkSettings;
 }
@@ -183,6 +186,8 @@ export class PageCanvas {
 	private currentZoom = 1.0;
 	private zoomAdaptive = true;
 	private stylusOnlyMode = false;
+	/** Pointer type of the stroke or erase in progress. */
+	private drawingPointerType = '';
 	private eraserCursorEl: HTMLElement;
 	private imageElements = new Map<string, HTMLImageElement>();
 
@@ -735,14 +740,29 @@ export class PageCanvas {
 	}
 
 	private onPointerDown = (e: PointerEvent): void => {
-		if (e.pointerType === 'pen') this.notePen(e);
+		if (e.pointerType === 'pen') {
+			this.notePen(e);
+			this.clearLongPress(); // a finger held while the pen arrives is a resting hand
+		}
 		if (e.pointerType === 'mouse' && e.button !== 0) {
 			this.onMouseButtonFromPen(e);
 			return;
 		}
-		if (e.pointerType === 'touch') this.trackTouchDown(e);
+		if (e.pointerType === 'touch') {
+			// A resting hand neither draws nor opens the menu
+			if (this.events.isTouchIgnored?.(e.pointerId) ?? false) {
+				if (this.drawingPointerType === 'touch') this.cancelCurrentStroke();
+				return;
+			}
+			this.trackTouchDown(e);
+		}
 		if (this.events.isGestureActive?.()) return;
-		if (this.isDrawing || this.isErasing) return; // second finger/pen while drawing
+		if (this.isDrawing || this.isErasing) {
+			// The pen wins over a finger that started drawing (often the side of the hand)
+			if (e.pointerType !== 'pen' || this.drawingPointerType === 'pen') return;
+			this.cancelCurrentStroke();
+		}
+		this.drawingPointerType = e.pointerType;
 
 		// Pen side button / eraser end
 		if (e.pointerType === 'pen') {
@@ -887,6 +907,7 @@ export class PageCanvas {
 	}
 
 	private notePen(e: PointerEvent): void {
+		notePenActivity(e.timeStamp);
 		this.lastPenSeen = { time: performance.now(), x: e.clientX, y: e.clientY };
 	}
 
