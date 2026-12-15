@@ -157,6 +157,9 @@ export interface TranslationDict {
 	notebook_delete: string;
 	notice_notebook_deleted: string;
 	folder_delete_button: string;
+	pdf_missing: string;
+	pdf_render_failed: string;
+	page_bg_pdf: string;
 	notice_folder_deleted: string;
 	sidebar_group_prefix: string;
 	sidebar_remove_group: string;

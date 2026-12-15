@@ -84,6 +84,7 @@ export class PageSettingsModal extends Modal {
 					.addOption('a3', t('format_a3'))
 					.addOption('letter', t('format_letter'))
 					.setValue(this.page.format)
+					.setDisabled(!!this.page.size)
 					.onChange((val) => {
 						this.page.format = val as PageFormat;
 					}),
@@ -97,6 +98,7 @@ export class PageSettingsModal extends Modal {
 					.addOption('portrait', t('orientation_portrait'))
 					.addOption('landscape', t('orientation_landscape'))
 					.setValue(this.page.orientation)
+					.setDisabled(!!this.page.size)
 					.onChange((val) => {
 						this.page.orientation = val as PageOrientation;
 					}),
@@ -117,7 +119,11 @@ export class PageSettingsModal extends Modal {
 					});
 				};
 				dropdown
-					.addOptions({ ...patternOptions(), image: t('background_image') })
+					.addOptions({
+						...(this.page.pdf ? { pdf: t('page_bg_pdf') } : {}),
+						...patternOptions(),
+						image: t('background_image'),
+					})
 					.setValue(this.page.background)
 					.onChange((val) => {
 						if (val === 'image' && !this.page.backgroundImage) {
