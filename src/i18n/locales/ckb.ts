@@ -236,6 +236,7 @@ export const ckb: TranslationDict = {
 	img_bar_front: 'پێشەوە',
 	img_bar_back: 'دواوە',
 	img_bar_crop: 'بڕین',
+	rotate_tip: 'سووڕاندنەوە',
 	img_delete: 'سڕینەوەی وێنە',
 	img_resize: 'گۆڕینی قەبارە',
 	img_locked_badge: 'وێنەکە قوفڵ کراوە (کرتە بکە بۆ کردنەوە)',

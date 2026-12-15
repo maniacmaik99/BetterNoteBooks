@@ -236,6 +236,7 @@ export const ur: TranslationDict = {
 	img_bar_front: 'آگے',
 	img_bar_back: 'پیچھے',
 	img_bar_crop: 'کاٹیں',
+	rotate_tip: 'گھمائیں',
 	img_delete: 'تصویر حذف کریں',
 	img_resize: 'سائز بدلیں',
 	img_locked_badge: 'تصویر لاک ہے (ان لاک کرنے کے لیے کلک کریں)',

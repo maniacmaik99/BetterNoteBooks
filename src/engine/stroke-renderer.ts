@@ -414,7 +414,7 @@ function traceClosedShape(ctx: DrawContext, shape: GeometricShape): boolean {
 		if (!shape.center) return false;
 		const rx = shape.radiusX ?? 30;
 		const ry = shape.radiusY ?? rx;
-		ctx.ellipse(shape.center.x, shape.center.y, Math.max(5, rx), Math.max(5, ry), 0, 0, Math.PI * 2);
+		ctx.ellipse(shape.center.x, shape.center.y, Math.max(5, rx), Math.max(5, ry), shape.rotation ?? 0, 0, Math.PI * 2);
 		return true;
 	}
 	const corners = shape.handles.filter((h) => h.role === 'corner');

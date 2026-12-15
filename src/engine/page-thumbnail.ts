@@ -1,4 +1,5 @@
 import { splitImageLayers } from '../utils/image-layers';
+import { drawPlacedImage } from '../utils/rotation';
 import type { App } from 'obsidian';
 import { NotebookPage, PageImage, Stroke } from '../types';
 import { pageDimensions } from '../utils/geometry';
@@ -222,7 +223,7 @@ export function drawWholePage(
 			if (el?.complete && el.naturalWidth > 0) {
 				ctx.globalAlpha = 1;
 				ctx.globalCompositeOperation = 'source-over';
-				ctx.drawImage(el, img.x, img.y, img.width, img.height);
+				drawPlacedImage(ctx, el, img);
 			}
 		}
 	};

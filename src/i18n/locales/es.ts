@@ -236,6 +236,7 @@ export const es: TranslationDict = {
 	img_bar_front: 'Al frente',
 	img_bar_back: 'Al fondo',
 	img_bar_crop: 'Recortar',
+	rotate_tip: 'Girar',
 	img_delete: 'Eliminar imagen',
 	img_resize: 'Cambiar tamaño',
 	img_locked_badge: 'Imagen bloqueada (clic para desbloquear)',

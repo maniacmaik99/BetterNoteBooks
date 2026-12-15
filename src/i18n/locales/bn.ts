@@ -236,6 +236,7 @@ export const bn: TranslationDict = {
 	img_bar_front: 'সামনে',
 	img_bar_back: 'পিছনে',
 	img_bar_crop: 'ক্রপ',
+	rotate_tip: 'ঘোরান',
 	img_delete: 'ছবি মুছুন',
 	img_resize: 'আকার পরিবর্তন করুন',
 	img_locked_badge: 'ছবি লক করা আছে (আনলক করতে ক্লিক করুন)',

@@ -1,3 +1,4 @@
+import { rotatePoint } from './rotation';
 import {
 	Point,
 	Stroke,
@@ -150,21 +151,38 @@ export function computeShapeBoundingBox(
 	strokeWidth = 2.5,
 ): BoundingBox {
 	const pad = strokeWidth + 14;
+	const b = shapeOutlineBox(shape);
+	return { minX: b.minX - pad, minY: b.minY - pad, maxX: b.maxX + pad, maxY: b.maxY + pad };
+}
+
+/** The drawn outline of a shape (turned included), without padding. */
+export function shapeOutlineBox(shape: GeometricShape): BoundingBox {
+	const pad = 0;
 	if (shape.type === 'circle' && shape.center) {
 		const rx = shape.radiusX ?? 30;
 		const ry = shape.radiusY ?? rx;
+		// Half extents of the turned ellipse
+		const cos = Math.cos(shape.rotation ?? 0);
+		const sin = Math.sin(shape.rotation ?? 0);
+		const hx = Math.sqrt(rx * rx * cos * cos + ry * ry * sin * sin);
+		const hy = Math.sqrt(rx * rx * sin * sin + ry * ry * cos * cos);
 		return {
-			minX: shape.center.x - rx - pad,
-			minY: shape.center.y - ry - pad,
-			maxX: shape.center.x + rx + pad,
-			maxY: shape.center.y + ry + pad,
+			minX: shape.center.x - hx - pad,
+			minY: shape.center.y - hy - pad,
+			maxX: shape.center.x + hx + pad,
+			maxY: shape.center.y + hy + pad,
 		};
 	}
 	let minX = Infinity;
 	let minY = Infinity;
 	let maxX = -Infinity;
 	let maxY = -Infinity;
-	for (const h of shape.handles) {
+	// A bent line bulges past its handles: bound the drawn curve as well
+	const start = shape.type === 'line' ? shape.handles.find((h) => h.role === 'start') : undefined;
+	const end = shape.type === 'line' ? shape.handles.find((h) => h.role === 'end') : undefined;
+	const curve =
+		start && end ? lineShapePoints(start, shape.handles.find((h) => h.role === 'mid'), end) : [];
+	for (const h of [...shape.handles, ...curve]) {
 		if (h.x < minX) minX = h.x;
 		if (h.x > maxX) maxX = h.x;
 		if (h.y < minY) minY = h.y;
@@ -203,6 +221,38 @@ export function isPointInPolygon(
 }
 
 /**
+ * The polyline a line shape is drawn along: straight, or the quadratic curve
+ * through the mid handle (control point 2*mid - chord middle, as rendered).
+ */
+export function lineShapePoints(
+	start: { x: number; y: number },
+	mid: { x: number; y: number } | undefined,
+	end: { x: number; y: number },
+	segments = 24,
+): { x: number; y: number }[] {
+	const chordX = (start.x + end.x) / 2;
+	const chordY = (start.y + end.y) / 2;
+	if (!mid || Math.hypot(mid.x - chordX, mid.y - chordY) < 4) {
+		return [
+			{ x: start.x, y: start.y },
+			{ x: end.x, y: end.y },
+		];
+	}
+	const cx = 2 * mid.x - chordX;
+	const cy = 2 * mid.y - chordY;
+	const pts: { x: number; y: number }[] = [];
+	for (let i = 0; i <= segments; i++) {
+		const t = i / segments;
+		const u = 1 - t;
+		pts.push({
+			x: u * u * start.x + 2 * u * t * cx + t * t * end.x,
+			y: u * u * start.y + 2 * u * t * cy + t * t * end.y,
+		});
+	}
+	return pts;
+}
+
+/**
  * High-performance stroke hit-testing for vector eraser and shape selection.
  * Supports freehand strokes, lines, arcs, circles, rectangles, and polygons.
  */
@@ -232,30 +282,24 @@ export function isPointNearStroke(
 	if (stroke.shape) {
 		const shape = stroke.shape;
 		if (shape.type === 'circle' && shape.center) {
-			const dx = x - shape.center.x;
-			const dy = y - shape.center.y;
-			const distCenterSq = dx * dx + dy * dy;
-			const rx = shape.radiusX ?? 30;
-			const reach = rx + threshold;
-			// Touches circumference OR inside the circle area
-			return distCenterSq <= reach * reach;
+			const rx = (shape.radiusX ?? 30) + threshold;
+			const ry = (shape.radiusY ?? shape.radiusX ?? 30) + threshold;
+			// In the ellipse's own frame
+			const local = rotatePoint({ x, y }, shape.center, -(shape.rotation ?? 0));
+			const dx = (local.x - shape.center.x) / rx;
+			const dy = (local.y - shape.center.y) / ry;
+			// Touches the outline OR inside the ellipse
+			return dx * dx + dy * dy <= 1;
 		} else if (shape.type === 'line') {
 			const start = shape.handles.find((h) => h.role === 'start');
 			const end = shape.handles.find((h) => h.role === 'end');
 			const mid = shape.handles.find((h) => h.role === 'mid');
 			if (start && end) {
-				if (
-					mid &&
-					Math.hypot(mid.x - (start.x + end.x) / 2, mid.y - (start.y + end.y) / 2) >= 4
-				) {
-					if (
-						distanceToSegmentSquared(x, y, start.x, start.y, mid.x, mid.y) <= thresholdSq ||
-						distanceToSegmentSquared(x, y, mid.x, mid.y, end.x, end.y) <= thresholdSq
-					) {
-						return true;
-					}
-				} else if (distanceToSegmentSquared(x, y, start.x, start.y, end.x, end.y) <= thresholdSq) {
-					return true;
+				const pts = lineShapePoints(start, mid, end);
+				for (let i = 0; i < pts.length - 1; i++) {
+					const a = pts[i]!;
+					const b = pts[i + 1]!;
+					if (distanceToSegmentSquared(x, y, a.x, a.y, b.x, b.y) <= thresholdSq) return true;
 				}
 			}
 			return false;

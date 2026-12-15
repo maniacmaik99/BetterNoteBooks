@@ -173,13 +173,21 @@ export class PdfPage implements DrawContext {
 		);
 	}
 
-	drawImage(image: PdfImage, x: number, y: number, width: number, height: number): void {
+	/** `rotation` turns the image about the centre of its box (clockwise on the page). */
+	drawImage(image: PdfImage, x: number, y: number, width: number, height: number, rotation = 0): void {
 		this.images.add(image);
 		// Images are drawn into a unit square with y pointing up
+		const cos = Math.cos(rotation);
+		const sin = Math.sin(rotation);
+		const cx = x + width / 2;
+		const cy = y + height / 2;
+		const matrix = rotation
+			? [width * cos, width * sin, height * sin, -height * cos, cx - (width / 2) * cos - (height / 2) * sin, cy - (width / 2) * sin + (height / 2) * cos]
+			: [width, 0, 0, -height, x, y + height];
 		this.ops.push(
 			'q',
 			this.graphicsState(),
-			`${num(width)} 0 0 ${num(-height)} ${num(x)} ${num(y + height)} cm`,
+			`${matrix.map(num).join(' ')} cm`,
 			`/${this.imageName(image)} Do`,
 			'Q',
 		);

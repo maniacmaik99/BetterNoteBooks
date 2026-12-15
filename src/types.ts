@@ -92,6 +92,8 @@ export interface GeometricShape {
 	center?: { x: number; y: number };
 	radiusX?: number;
 	radiusY?: number;
+	/** Turn in radians (clockwise on the page) about the shape centre; frame for handles and the rotate button */
+	rotation?: number;
 	dashStyle?: DashStyle;
 	opacity?: number;
 	hasFill?: boolean;
@@ -121,10 +123,11 @@ export interface PageImage {
 	y: number;
 	width: number;
 	height: number;
-	rotation?: number;
 	isLocked?: boolean;
 	/** 'front': drawn over the ink. Missing: under the ink. */
 	layer?: 'front';
+	/** Turn in radians (clockwise on the page) about the centre of the box */
+	rotation?: number;
 }
 
 export interface PageDimensions {

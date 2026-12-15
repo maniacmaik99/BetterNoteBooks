@@ -1,6 +1,23 @@
 import { frontImageOverlaps, splitImageLayers } from '../utils/image-layers';
 import { PdfBackgroundSlot } from './pdf-background-slot';
 import { LongPress } from './long-press';
+import { dragEllipseHandle, scaleEllipse } from '../utils/ellipse-edit';
+import { pageAreaInView, placeFloatingBar } from '../utils/floating-bar';
+import {
+	drawPlacedImage,
+	imageBounds,
+	imageCenter,
+	pointInImage,
+	resizeImageKeepingCorner,
+	rotatePoint,
+	rotateButtonPoint,
+	rotateShapeAbout,
+	shapeCenter,
+	shapeLocalBox,
+	snapAngle,
+	withShapeLocalFrame,
+} from '../utils/rotation';
+import { createRotateButton, placeRotateButton, ROTATE_BUTTON_OFFSET } from './rotate-button';
 import { App, Notice, setIcon, Menu } from 'obsidian';
 import {
 	NotebookPage,
@@ -20,6 +37,7 @@ import {
 import {
 	computeBoundingBox,
 	computeShapeBoundingBox,
+	shapeOutlineBox,
 	isPointNearStroke,
 	isPointInsideOrNearShape,
 	pageDimensions,
@@ -103,8 +121,9 @@ const DEFAULT_INK: InkSettings = {
 
 type Rect = BoundingBox;
 
+/** The image as drawn, turned included. */
 function imageRect(img: PageImage): Rect {
-	return { minX: img.x, minY: img.y, maxX: img.x + img.width, maxY: img.y + img.height };
+	return imageBounds(img);
 }
 
 export class PageCanvas {
@@ -163,6 +182,8 @@ export class PageCanvas {
 	private floatingBarEl: HTMLElement | null = null;
 	/** Bar of the image that was long-pressed. */
 	private imageBarEl: HTMLElement | null = null;
+	private shapeRotateButtonEl: HTMLElement | null = null;
+	private imageRotateButtonEl: HTMLElement | null = null;
 	private imageBarId: string | null = null;
 	private snapAnchor: {
 		cx: number;
@@ -552,7 +573,7 @@ export class PageCanvas {
 				if (!rectsIntersect(imageRect(img), area)) continue;
 				const el = this.getImageElement(img);
 				if (el.complete && el.naturalWidth > 0) {
-					ctx.drawImage(el, img.x, img.y, img.width, img.height);
+					drawPlacedImage(ctx, el, img);
 				}
 			}
 		};
@@ -889,7 +910,8 @@ export class PageCanvas {
 		// 1. Tapping outside the selected shape dismisses it
 		if (this.activeShapeStroke && !isPointInsideOrNearShape(this.activeShapeStroke, x, y, 16)) {
 			this.clearActiveShape();
-			if (e.pointerType === 'touch') return;
+			// A finger on empty space only deselects; on another shape it selects that one (step 2)
+			if (e.pointerType === 'touch' && !this.findShapeAt(x, y, false)) return;
 		}
 
 		// 2. Tap on an unlocked shape (finger, mouse or shape tool) selects it
@@ -1460,20 +1482,14 @@ export class PageCanvas {
 					midH.y = (startH.y + endH.y) / 2;
 				}
 			}
-		} else if (shape.type === 'circle' && shape.center) {
-			const r = Math.max(8, Math.hypot(x - shape.center.x, y - shape.center.y));
-			shape.radiusX = r;
-			shape.radiusY = r;
-			const radXH = handles.find((h) => h.id === 'h_rad_x');
-			const radYH = handles.find((h) => h.id === 'h_rad_y');
-			if (radXH) {
-				radXH.x = shape.center.x + r;
-				radXH.y = shape.center.y;
-			}
-			if (radYH) {
-				radYH.x = shape.center.x;
-				radYH.y = shape.center.y + r;
-			}
+		} else if (shape.type === 'circle' && shape.center && this.snapAnchor) {
+			// Grows and shrinks with the pointer, keeping the drawn proportions
+			const { cx, cy, d0, initialHandles } = this.snapAnchor;
+			const radX = initialHandles.find((h) => h.id === 'h_rad_x');
+			const radY = initialHandles.find((h) => h.id === 'h_rad_y');
+			const rx0 = radX ? Math.abs(radX.x - cx) : shape.radiusX ?? 30;
+			const ry0 = radY ? Math.abs(radY.y - cy) : shape.radiusY ?? rx0;
+			scaleEllipse(shape, rx0, ry0, Math.hypot(x - cx, y - cy) / d0);
 		} else if (shape.type === 'rectangle' && this.snapAnchor) {
 			const { cx, cy } = this.snapAnchor;
 			const halfW = Math.max(12, Math.abs(x - cx));
@@ -1608,7 +1624,7 @@ export class PageCanvas {
 	private findImageAt(x: number, y: number): PageImage | undefined {
 		for (let i = this.page.images.length - 1; i >= 0; i--) {
 			const img = this.page.images[i]!;
-			if (x >= img.x && x <= img.x + img.width && y >= img.y && y <= img.y + img.height) return img;
+			if (pointInImage(img, x, y)) return img;
 		}
 		return undefined;
 	}
@@ -1758,7 +1774,9 @@ export class PageCanvas {
 		}
 	}
 
-	private isInImageCorner(img: PageImage, x: number, y: number): boolean {
+	private isInImageCorner(img: PageImage, px: number, py: number): boolean {
+		// In the image's own frame
+		const { x, y } = rotatePoint({ x: px, y: py }, imageCenter(img), -(img.rotation ?? 0));
 		const cornerW = Math.max(36, Math.min(72, img.width * 0.35));
 		const cornerH = Math.max(36, Math.min(72, img.height * 0.35));
 		return x >= img.x + img.width - cornerW && x <= img.x + img.width + 16 && y >= img.y - 16 && y <= img.y + cornerH;
@@ -1863,7 +1881,16 @@ export class PageCanvas {
 	}
 
 	/** Moves a handle of the active shape to (nx, ny) and keeps dependent handles in sync. */
+	/** Turned rectangles and ellipses are edited in their own frame. */
 	private applyHandleDrag(shape: GeometricShape, handleId: string, nx: number, ny: number): void {
+		if (shape.type === 'rectangle' || shape.type === 'circle') {
+			withShapeLocalFrame(shape, { x: nx, y: ny }, (l) => this.applyAxisHandleDrag(shape, handleId, l.x, l.y));
+		} else {
+			this.applyAxisHandleDrag(shape, handleId, nx, ny);
+		}
+	}
+
+	private applyAxisHandleDrag(shape: GeometricShape, handleId: string, nx: number, ny: number): void {
 		const handle = shape.handles.find((h) => h.id === handleId);
 		if (!handle) return;
 
@@ -1929,19 +1956,7 @@ export class PageCanvas {
 					}
 				}
 			} else if (handle.role === 'radius') {
-				const r = Math.max(8, Math.hypot(nx - shape.center.x, ny - shape.center.y));
-				shape.radiusX = r;
-				shape.radiusY = r;
-				const radXH = shape.handles.find((h) => h.id === 'h_rad_x');
-				const radYH = shape.handles.find((h) => h.id === 'h_rad_y');
-				if (radXH) {
-					radXH.x = shape.center.x + r;
-					radXH.y = shape.center.y;
-				}
-				if (radYH) {
-					radYH.x = shape.center.x;
-					radYH.y = shape.center.y + r;
-				}
+				dragEllipseHandle(shape, handle.id, nx, ny);
 			}
 		}
 	}
@@ -1954,6 +1969,7 @@ export class PageCanvas {
 			if (el) {
 				el.style.left = `${h.x}px`;
 				el.style.top = `${h.y}px`;
+				el.style.setProperty('--bnb-rot', `${shape.rotation ?? 0}rad`);
 			}
 		}
 	}
@@ -1964,7 +1980,7 @@ export class PageCanvas {
 
 		this.activeShapeStroke = stroke;
 		const shape = stroke.shape;
-		this.ensureRectangleHandles(shape);
+		withShapeLocalFrame(shape, { x: 0, y: 0 }, () => this.ensureRectangleHandles(shape));
 
 		const edgeClass: Record<string, string> = {
 			h_edge_t: ' handle-edge-t',
@@ -1981,6 +1997,7 @@ export class PageCanvas {
 			});
 			handleEl.style.left = `${handle.x}px`;
 			handleEl.style.top = `${handle.y}px`;
+			handleEl.style.setProperty('--bnb-rot', `${shape.rotation ?? 0}rad`);
 
 			const handleId = handle.id;
 			let dragging = false;
@@ -2027,6 +2044,33 @@ export class PageCanvas {
 				win.addEventListener('pointercancel', onUp);
 			});
 		}
+
+		let shapeTurnStart = 0;
+		this.shapeRotateButtonEl = createRotateButton(this.shapeOverlayEl, {
+			toPage: (e) => this.getCanvasPoint(e),
+			center: () => shapeCenter(this.activeShapeStroke?.shape ?? shape),
+			begin: () => {
+				const current = this.activeShapeStroke;
+				if (!current?.shape) return false;
+				this.beginEdit();
+				this.detachStroke(current);
+				shapeTurnStart = current.shape.rotation ?? 0;
+				return true;
+			},
+			turn: (delta) => {
+				const live = this.activeShapeStroke;
+				if (!live?.shape) return 0;
+				const target = snapAngle(shapeTurnStart + delta);
+				const before = this.strokeBounds(live);
+				rotateShapeAbout(live.shape, shapeCenter(live.shape), target - (live.shape.rotation ?? 0));
+				live.bbox = computeShapeBoundingBox(live.shape, live.style.width);
+				this.syncHandleElements();
+				this.updateFloatingBarPosition();
+				this.requestRedraw(unionRect(before, live.bbox));
+				return target;
+			},
+			end: () => this.endEdit(),
+		});
 
 		this.renderShapeFloatingBar(shape);
 		this.updateFloatingBarPosition();
@@ -2125,55 +2169,72 @@ export class PageCanvas {
 	}
 
 	private updateFloatingBarPosition(): void {
-		if (!this.floatingBarEl || !this.activeShapeStroke?.shape) return;
-		const shape = this.activeShapeStroke.shape;
-		let minX = Infinity;
-		let minY = Infinity;
-		let maxX = -Infinity;
-		let maxY = -Infinity;
-
-		if (shape.type === 'circle' && shape.center && shape.radiusX) {
-			const rx = shape.radiusX;
-			const ry = shape.radiusY ?? rx;
-			minX = shape.center.x - rx;
-			maxX = shape.center.x + rx;
-			minY = shape.center.y - ry;
-			maxY = shape.center.y + ry;
-		} else {
-			for (const h of shape.handles) {
-				minX = Math.min(minX, h.x);
-				maxX = Math.max(maxX, h.x);
-				minY = Math.min(minY, h.y);
-				maxY = Math.max(maxY, h.y);
-			}
+		const shape = this.activeShapeStroke?.shape;
+		if (!shape) return;
+		const outline = shapeOutlineBox(shape);
+		let { minX, minY, maxX, maxY } = outline;
+		const ui = 1 / Math.max(0.1, this.currentZoom);
+		if (this.shapeRotateButtonEl) {
+			const angle = shape.rotation ?? 0;
+			const at = rotateButtonPoint(shapeCenter(shape), shapeLocalBox(shape), angle, ROTATE_BUTTON_OFFSET * ui);
+			placeRotateButton(this.shapeRotateButtonEl, at, angle);
+			// The bar keeps clear of the button
+			const r = 20 * ui;
+			minX = Math.min(minX, at.x - r);
+			minY = Math.min(minY, at.y - r);
+			maxX = Math.max(maxX, at.x + r);
+			maxY = Math.max(maxY, at.y + r);
 		}
-		if (minX === Infinity) return;
+		if (!this.floatingBarEl) return;
 		this.placeFloatingBar(this.floatingBarEl, minX, minY, maxX, maxY);
 	}
 
-	/** Puts a floating bar above the box (below it near the top edge), clamped to the page. */
+	/** Puts a floating bar above the box (below it when there is no room), inside the visible part of the page. */
 	private placeFloatingBar(bar: HTMLElement, minX: number, minY: number, maxX: number, maxY: number): void {
 		// The bar keeps its size on screen (see --bnb-ui-scale), so its
 		// measurements in page px shrink as the zoom grows
 		const ui = 1 / Math.max(0.1, this.currentZoom);
-		const spaceAbove = minY;
-		const spaceBelow = this.cssHeight - maxY;
-		// Near the top edge, place the bar below the shape
-		const isFlippedBelow = spaceAbove < 95 * ui ? spaceBelow >= 50 * ui || spaceBelow > spaceAbove : false;
-		const barY = isFlippedBelow ? maxY + 14 * ui : minY - 14 * ui;
-		// Measured width (the layout width ignores the scale transform)
-		const halfBarWidth = ((bar.offsetWidth || 270) * ui) / 2;
-		const margin = 14 * ui;
-		const centerX = (minX + maxX) / 2;
-		// A bar wider than the page stays centred on the shape
-		const clampedX =
-			this.cssWidth > 2 * (halfBarWidth + margin)
-				? Math.max(halfBarWidth + margin, Math.min(this.cssWidth - halfBarWidth - margin, centerX))
-				: centerX;
+		// Measured size (the layout size ignores the scale transform)
+		const p = placeFloatingBar({
+			box: { minX, minY, maxX, maxY },
+			barWidth: (bar.offsetWidth || 270) * ui,
+			barHeight: (bar.offsetHeight || 34) * ui,
+			visible: this.visiblePageArea(),
+			margin: 14 * ui,
+			gap: 14 * ui,
+		});
+		bar.style.left = `${p.x}px`;
+		bar.style.top = `${p.y}px`;
+		bar.toggleClass('is-flipped-below', p.below);
+	}
 
-		bar.style.left = `${clampedX}px`;
-		bar.style.top = `${barY}px`;
-		bar.toggleClass('is-flipped-below', isFlippedBelow);
+	/** The part of the page the scroll container shows, in page px (the whole page outside one). */
+	private visiblePageArea(): { minX: number; minY: number; maxX: number; maxY: number } {
+		const page = { minX: 0, minY: 0, maxX: this.cssWidth, maxY: this.cssHeight };
+		const scroller = this.pageEl.closest('.betternotebook-scroll-container');
+		if (!scroller) return page;
+		const r = this.canvas.getBoundingClientRect();
+		if (!r.width || !r.height) return page;
+		const v = scroller.getBoundingClientRect();
+		return pageAreaInView(
+			{
+				left: v.left,
+				top: v.top,
+				clientLeft: scroller.clientLeft,
+				clientTop: scroller.clientTop,
+				clientWidth: scroller.clientWidth,
+				clientHeight: scroller.clientHeight,
+			},
+			r,
+			this.cssWidth,
+			this.cssHeight,
+		);
+	}
+
+	/** Keeps open floating bars in view, e.g. after the notebook scrolled. */
+	public refreshFloatingBars(): void {
+		this.updateFloatingBarPosition();
+		this.updateImageBarPosition();
 	}
 
 	public deleteShapeStroke(stroke: Stroke): void {
@@ -2227,8 +2288,11 @@ export class PageCanvas {
 	public clearActiveShape(): void {
 		this.activeShapeStroke = null;
 		this.floatingBarEl = null;
+		this.shapeRotateButtonEl = null;
 		this.imageBarEl = null;
 		this.imageBarId = null;
+		this.imageRotateButtonEl?.remove();
+		this.imageRotateButtonEl = null;
 		this.shapeOverlayEl.empty();
 	}
 
@@ -2342,6 +2406,8 @@ export class PageCanvas {
 	}
 
 	private hideImageBar(): void {
+		this.imageRotateButtonEl?.remove();
+		this.imageRotateButtonEl = null;
 		this.imageBarEl?.remove();
 		this.imageBarEl = null;
 		this.imageBarId = null;
@@ -2354,7 +2420,59 @@ export class PageCanvas {
 			this.hideImageBar();
 			return;
 		}
-		this.placeFloatingBar(this.imageBarEl, img.x, img.y, img.x + img.width, img.y + img.height);
+		const ui = 1 / Math.max(0.1, this.currentZoom);
+		const offset = ROTATE_BUTTON_OFFSET * ui;
+		const b = imageBounds(img);
+		const at = rotatePoint({ x: img.x + img.width / 2, y: img.y - offset }, imageCenter(img), img.rotation ?? 0);
+		// Beside the bar (not inside the image's clipped overlay), turned with the image
+		if (!img.isLocked) {
+			this.imageRotateButtonEl ??= this.createImageRotateButton(img.id);
+			placeRotateButton(this.imageRotateButtonEl, at, img.rotation ?? 0);
+		} else {
+			this.imageRotateButtonEl?.remove();
+			this.imageRotateButtonEl = null;
+		}
+		const r = 20 * ui;
+		this.placeFloatingBar(
+			this.imageBarEl,
+			Math.min(b.minX, at.x - r),
+			Math.min(b.minY, at.y - r),
+			Math.max(b.maxX, at.x + r),
+			Math.max(b.maxY, at.y + r),
+		);
+	}
+
+	private createImageRotateButton(id: string): HTMLElement {
+		let live: PageImage | null = null;
+		let turnStart = 0;
+		return createRotateButton(this.shapeOverlayEl, {
+			toPage: (e) => this.getCanvasPoint(e),
+			center: () => imageCenter(live ?? this.currentImage(id) ?? { x: 0, y: 0, width: 0, height: 0, id, src: '' }),
+			begin: () => {
+				const current = this.currentImage(id);
+				if (!current) return false;
+				this.beginEdit();
+				live = this.detachImage(current);
+				turnStart = live.rotation ?? 0;
+				return true;
+			},
+			turn: (delta) => {
+				if (!live) return 0;
+				const target = snapAngle(turnStart + delta);
+				const before = imageRect(live);
+				live.rotation = target === 0 ? undefined : target;
+				const wrapper = this.imageOverlayEl.querySelector<HTMLElement>(`[data-image-id="${CSS.escape(id)}"]`);
+				if (wrapper) wrapper.style.transform = target ? `rotate(${target}rad)` : '';
+				this.requestRedraw(unionRect(before, imageRect(live)));
+				this.updateImageBarPosition();
+				return target;
+			},
+			end: () => {
+				if (!live) return;
+				live = null;
+				this.endEdit();
+			},
+		});
 	}
 
 	private buildImageMenu(id: string): Menu {
@@ -2425,6 +2543,7 @@ export class PageCanvas {
 			wrapper.style.top = `${img.y}px`;
 			wrapper.style.width = `${img.width}px`;
 			wrapper.style.height = `${img.height}px`;
+			if (img.rotation) wrapper.style.transform = `rotate(${img.rotation}rad)`;
 
 			if (img.isLocked) {
 				wrapper.addClass('is-locked');
@@ -2489,8 +2608,8 @@ export class PageCanvas {
 				// The crop is new image data: it gets its own file on save.
 				// Resetting to the original points back to the original's file.
 				i.vaultPath = i.src === i.originalSrc ? i.originalVaultPath : undefined;
-				i.width = result.newWidth;
-				i.height = result.newHeight;
+				// A turned image keeps its own top-left corner in place
+				resizeImageKeepingCorner(i, result.newWidth, result.newHeight);
 			});
 		}).open();
 	}
@@ -2578,9 +2697,22 @@ export class PageCanvas {
 				wrapper.style.top = `${target.y}px`;
 			} else {
 				const aspect = (initialW || 1) / (initialH || 1);
-				const newW = Math.max(50, Math.min(this.cssWidth - target.x, initialW + dx));
-				target.width = newW;
-				target.height = Math.max(30, Math.round(newW / aspect));
+				const r = target.rotation ?? 0;
+				let newW: number;
+				if (r) {
+					// Along the image's own width, its own top-left corner stays put
+					const dy = (e.clientY - startY) / screenScale;
+					newW = Math.max(50, initialW + dx * Math.cos(r) + dy * Math.sin(r));
+					target.x = initialLeft;
+					target.y = initialTop;
+					target.width = initialW;
+					target.height = initialH;
+				} else {
+					newW = Math.max(50, Math.min(this.cssWidth - target.x, initialW + dx));
+				}
+				resizeImageKeepingCorner(target, newW, Math.max(30, Math.round(newW / aspect)));
+				wrapper.style.left = `${target.x}px`;
+				wrapper.style.top = `${target.y}px`;
 				wrapper.style.width = `${target.width}px`;
 				wrapper.style.height = `${target.height}px`;
 			}

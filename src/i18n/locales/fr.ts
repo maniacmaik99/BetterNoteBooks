@@ -236,6 +236,7 @@ export const fr: TranslationDict = {
 	img_bar_front: 'Premier plan',
 	img_bar_back: 'Arrière-plan',
 	img_bar_crop: 'Rogner',
+	rotate_tip: 'Faire pivoter',
 	img_delete: 'Supprimer l’image',
 	img_resize: 'Redimensionner',
 	img_locked_badge: 'Image verrouillée (cliquer pour déverrouiller)',

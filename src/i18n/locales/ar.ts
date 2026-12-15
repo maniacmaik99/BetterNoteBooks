@@ -236,6 +236,7 @@ export const ar: TranslationDict = {
 	img_bar_front: 'للأمام',
 	img_bar_back: 'للخلف',
 	img_bar_crop: 'قص',
+	rotate_tip: 'تدوير',
 	img_delete: 'حذف الصورة',
 	img_resize: 'تغيير الحجم',
 	img_locked_badge: 'الصورة مقفلة (انقر لإلغاء القفل)',

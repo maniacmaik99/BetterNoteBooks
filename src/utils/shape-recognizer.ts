@@ -152,6 +152,9 @@ function extractPolygonCorners(points: Point[], diag: number): Point[] {
 	return merged;
 }
 
+/** Drawn ellipses closer than this to round become perfect circles. */
+const ROUND_RATIO = 0.1;
+
 /**
  * GoodNotes-inspired geometric shape recognition.
  * Analyzes rough hand-drawn strokes and snaps them to lines, arcs, circles, rectangles, triangles, or polygons.
@@ -268,7 +271,7 @@ export function recognizeShape(points: Point[]): GeometricShape | null {
 	// Circle / Ellipse: Must have low variance (< 0.10) AND not 3 or 4 sharp corners
 	if (avgVariance < 0.10 && corners.length !== 3 && corners.length !== 4) {
 		const isNearCircle =
-			Math.abs(radiusX - radiusY) / Math.max(radiusX, radiusY) < 0.22;
+			Math.abs(radiusX - radiusY) / Math.max(radiusX, radiusY) < ROUND_RATIO;
 		const finalRadiusX = isNearCircle ? (radiusX + radiusY) / 2 : radiusX;
 		const finalRadiusY = isNearCircle ? (radiusX + radiusY) / 2 : radiusY;
 
@@ -391,7 +394,7 @@ export function recognizeShape(points: Point[]): GeometricShape | null {
 	// Fallback to circle if variance was reasonably smooth and didn't match clear polygon corners
 	if (avgVariance < 0.13) {
 		const isNearCircle =
-			Math.abs(radiusX - radiusY) / Math.max(radiusX, radiusY) < 0.22;
+			Math.abs(radiusX - radiusY) / Math.max(radiusX, radiusY) < ROUND_RATIO;
 		const finalRadiusX = isNearCircle ? (radiusX + radiusY) / 2 : radiusX;
 		const finalRadiusY = isNearCircle ? (radiusX + radiusY) / 2 : radiusY;
 

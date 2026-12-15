@@ -236,6 +236,7 @@ export const kmr: TranslationDict = {
 	img_bar_front: 'Pêş',
 	img_bar_back: 'Paş',
 	img_bar_crop: 'Jê bike',
+	rotate_tip: 'Bizivirîne',
 	img_delete: 'Wêneyê jê bibe',
 	img_resize: 'Mezinahiyê biguherîne',
 	img_locked_badge: 'Wêne kilîtkirî ye (ji bo vekirinê bitikîne)',

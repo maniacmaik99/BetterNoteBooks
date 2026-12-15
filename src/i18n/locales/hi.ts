@@ -236,6 +236,7 @@ export const hi: TranslationDict = {
 	img_bar_front: 'आगे',
 	img_bar_back: 'पीछे',
 	img_bar_crop: 'काटें',
+	rotate_tip: 'घुमाएँ',
 	img_delete: 'चित्र हटाएं',
 	img_resize: 'आकार बदलें',
 	img_locked_badge: 'चित्र लॉक है (अनलॉक करने के लिए क्लिक करें)',
