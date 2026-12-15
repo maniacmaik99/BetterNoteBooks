@@ -250,6 +250,18 @@ export class NotebookStore {
 		return newPath;
 	}
 
+	/**
+	 * Moves a folder below the notebooks folder, with everything in it, to the
+	 * trash (Obsidian's trash setting decides: system trash or .trash).
+	 */
+	public async deleteFolder(folder: TFolder): Promise<void> {
+		const root = await this.getRootFolder();
+		if (!folder.path.startsWith(`${root.path}/`)) {
+			throw new Error('Only folders inside the notebooks folder can be deleted here');
+		}
+		await this.app.fileManager.trashFile(folder);
+	}
+
 	/** Moves a notebook into a folder; a name that is taken there gets a number ("Name 2"). */
 	public async moveNotebook(file: TFile, folderPath: string): Promise<TFile> {
 		const target = normalizePath(folderPath);

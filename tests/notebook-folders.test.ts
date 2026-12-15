@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allNotebooks, folderLabel, listFolders, notebooksIn } from '../src/storage/notebook-folders';
+import { allNotebooks, folderContents, folderLabel, listFolders, notebooksIn } from '../src/storage/notebook-folders';
 import { file, folder } from './helpers/vault-tree';
 
 function tree() {
@@ -48,4 +48,8 @@ test('allNotebooks lists the notebooks of every level, newest first', () => {
 		allNotebooks(tree().root).map((f) => f.basename),
 		['Blatt 1', 'Vorlesung 2', 'Matheheft', 'Vorlesung 1'],
 	);
+});
+
+test('folderContents counts notebooks and other files on every level', () => {
+	assert.deepEqual(folderContents(tree().it), { notebooks: 3, otherFiles: 1 });
 });

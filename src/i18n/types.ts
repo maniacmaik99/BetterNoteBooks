@@ -147,6 +147,12 @@ export interface TranslationDict {
 	notebook_move_to_folder: string;
 	notice_notebook_moved: string;
 	folder_action_failed: string;
+	folder_delete: string;
+	folder_delete_notebooks: string;
+	folder_delete_files: string;
+	folder_delete_hint: string;
+	folder_delete_button: string;
+	notice_folder_deleted: string;
 	sidebar_group_prefix: string;
 	sidebar_remove_group: string;
 	sidebar_empty_state: string;
