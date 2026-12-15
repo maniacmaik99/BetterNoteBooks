@@ -90,3 +90,11 @@ test('drawPdfPage draws front images over the ink and others under it', () => {
 	assert.ok(calls.indexOf('image:under') < ink[0]!);
 	assert.ok(calls.indexOf('image:over') > ink[ink.length - 1]!);
 });
+
+test('frontImageOverlaps: only images in front that touch the stroke count', async () => {
+	const { frontImageOverlaps } = await import('../src/utils/image-layers');
+	const box = { minX: 0, minY: 0, maxX: 20, maxY: 20 };
+	assert.equal(frontImageOverlaps(box, [img('under')]), false);
+	assert.equal(frontImageOverlaps(box, [img('over', 'front')]), true);
+	assert.equal(frontImageOverlaps({ minX: 100, minY: 100, maxX: 120, maxY: 120 }, [img('over', 'front')]), false);
+});

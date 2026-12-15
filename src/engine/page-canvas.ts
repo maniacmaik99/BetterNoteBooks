@@ -1,4 +1,4 @@
-import { splitImageLayers } from '../utils/image-layers';
+import { frontImageOverlaps, splitImageLayers } from '../utils/image-layers';
 import { PdfBackgroundSlot } from './pdf-background-slot';
 import { LongPress } from './long-press';
 import { App, Notice, setIcon, Menu } from 'obsidian';
@@ -161,6 +161,9 @@ export class PageCanvas {
 	private snappedShape: GeometricShape | null = null;
 	private activeShapeStroke: Stroke | null = null;
 	private floatingBarEl: HTMLElement | null = null;
+	/** Bar of the image that was long-pressed. */
+	private imageBarEl: HTMLElement | null = null;
+	private imageBarId: string | null = null;
 	private snapAnchor: {
 		cx: number;
 		cy: number;
@@ -281,6 +284,7 @@ export class PageCanvas {
 	public setZoom(zoom: number): void {
 		this.currentZoom = Math.max(0.1, zoom);
 		if (this.floatingBarEl) this.updateFloatingBarPosition();
+		this.updateImageBarPosition();
 		this.lassoManager.setZoom(this.currentZoom);
 		if (!this.events.isGestureActive?.()) {
 			this.updateResolution();
@@ -797,6 +801,7 @@ export class PageCanvas {
 	}
 
 	private onPointerDown = (e: PointerEvent): void => {
+		this.hideImageBar();
 		if (e.pointerType === 'pen') {
 			this.notePen(e);
 			this.clearLongPress(); // a finger held while the pen arrives is a resting hand
@@ -1034,7 +1039,7 @@ export class PageCanvas {
 			const at = this.getCanvasPoint({ clientX, clientY });
 			const image = this.findImageAt(at.x, at.y);
 			if (image?.isLocked) {
-				this.showImageMenuAt(image.id, clientX, clientY);
+				this.showImageBar(image.id);
 				return;
 			}
 			this.events.onOpenRadialMenu?.(clientX, clientY, pointerId);
@@ -1307,9 +1312,12 @@ export class PageCanvas {
 		this.endEdit();
 
 		// Paint the committed stroke before clearing the live layer, so nothing flickers.
-		// New pen strokes are on top of everything and can be drawn directly; highlighters
-		// and shapes need the region redrawn to keep the layering right.
-		if (!shape && stroke.style.tool !== 'highlighter' && this.isVisible && this.canvas.width > 0) {
+		// New pen strokes are on top of everything but images in front and can be drawn
+		// directly; highlighters, shapes and strokes under a front image need the region
+		// redrawn to keep the layering right.
+		const bbox = stroke.bbox;
+		const underImage = !!bbox && frontImageOverlaps(bbox, this.page.images);
+		if (!shape && !underImage && stroke.style.tool !== 'highlighter' && this.isVisible && this.canvas.width > 0) {
 			this.ctx.save();
 			this.ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
 			drawStroke(this.ctx, stroke);
@@ -2140,7 +2148,11 @@ export class PageCanvas {
 			}
 		}
 		if (minX === Infinity) return;
+		this.placeFloatingBar(this.floatingBarEl, minX, minY, maxX, maxY);
+	}
 
+	/** Puts a floating bar above the box (below it near the top edge), clamped to the page. */
+	private placeFloatingBar(bar: HTMLElement, minX: number, minY: number, maxX: number, maxY: number): void {
 		// The bar keeps its size on screen (see --bnb-ui-scale), so its
 		// measurements in page px shrink as the zoom grows
 		const ui = 1 / Math.max(0.1, this.currentZoom);
@@ -2149,7 +2161,8 @@ export class PageCanvas {
 		// Near the top edge, place the bar below the shape
 		const isFlippedBelow = spaceAbove < 95 * ui ? spaceBelow >= 50 * ui || spaceBelow > spaceAbove : false;
 		const barY = isFlippedBelow ? maxY + 14 * ui : minY - 14 * ui;
-		const halfBarWidth = 135 * ui;
+		// Measured width (the layout width ignores the scale transform)
+		const halfBarWidth = ((bar.offsetWidth || 270) * ui) / 2;
 		const margin = 14 * ui;
 		const centerX = (minX + maxX) / 2;
 		// A bar wider than the page stays centred on the shape
@@ -2158,9 +2171,9 @@ export class PageCanvas {
 				? Math.max(halfBarWidth + margin, Math.min(this.cssWidth - halfBarWidth - margin, centerX))
 				: centerX;
 
-		this.floatingBarEl.style.left = `${clampedX}px`;
-		this.floatingBarEl.style.top = `${barY}px`;
-		this.floatingBarEl.toggleClass('is-flipped-below', isFlippedBelow);
+		bar.style.left = `${clampedX}px`;
+		bar.style.top = `${barY}px`;
+		bar.toggleClass('is-flipped-below', isFlippedBelow);
 	}
 
 	public deleteShapeStroke(stroke: Stroke): void {
@@ -2214,6 +2227,8 @@ export class PageCanvas {
 	public clearActiveShape(): void {
 		this.activeShapeStroke = null;
 		this.floatingBarEl = null;
+		this.imageBarEl = null;
+		this.imageBarId = null;
 		this.shapeOverlayEl.empty();
 	}
 
@@ -2268,30 +2283,78 @@ export class PageCanvas {
 	}
 
 	/**
-	 * Opens the image menu after a long press. The release that follows can
-	 * send a click, which would close the menu at once: that one is swallowed.
+	 * Shows the image's bar after a long press, styled like the shape bar:
+	 * lock, front/back, crop, delete.
 	 */
-	private showImageMenuAt(id: string, clientX: number, clientY: number): void {
-		const win = this.win();
-		let releasedAt = 0;
-		const onUp = () => {
-			releasedAt = performance.now();
+	private showImageBar(id: string): void {
+		const img = this.currentImage(id);
+		if (!img) return;
+		this.clearActiveShape();
+		// A touch long press can also send a contextmenu: no menu on top of the bar
+		this.suppressContextMenuUntil = performance.now() + 1000;
+		const bar = this.shapeOverlayEl.createDiv({ cls: 'betternotebook-shape-floating-bar' });
+		this.imageBarEl = bar;
+		this.imageBarId = id;
+		bar.addEventListener('pointerdown', (e) => e.stopPropagation());
+		const button = (text: string, title: string, onClick: () => void, danger = false) => {
+			const btn = bar.createEl('button', { cls: `betternotebook-shape-bar-btn${danger ? ' is-danger' : ''}`, title, text });
+			btn.addEventListener('click', (ev) => {
+				ev.stopPropagation();
+				onClick();
+			});
 		};
-		const swallow = (e: Event) => {
-			if ((e.target as HTMLElement | null)?.closest?.('.menu')) return;
-			if (releasedAt && performance.now() - releasedAt > 500) return;
-			e.stopPropagation();
-			e.preventDefault();
-		};
-		win.addEventListener('pointerup', onUp, true);
-		win.addEventListener('mousedown', swallow, true);
-		win.addEventListener('click', swallow, true);
-		win.setTimeout(() => {
-			win.removeEventListener('pointerup', onUp, true);
-			win.removeEventListener('mousedown', swallow, true);
-			win.removeEventListener('click', swallow, true);
-		}, 3000);
-		this.buildImageMenu(id).showAtPosition({ x: clientX, y: clientY });
+		const sep = () => bar.createDiv({ cls: 'betternotebook-shape-bar-sep' });
+
+		button(
+			img.isLocked ? `🔓 ${t('img_bar_unlock')}` : `🔒 ${t('shape_bar_lock')}`,
+			img.isLocked ? t('canvas_unlock_position') : t('canvas_lock_position'),
+			() => {
+				this.setImageLocked(id, !this.currentImage(id)?.isLocked);
+				this.showImageBar(id);
+			},
+		);
+		sep();
+		const inFront = img.layer === 'front';
+		button(
+			inFront ? `⬇️ ${t('img_bar_back')}` : `⬆️ ${t('img_bar_front')}`,
+			inFront ? t('img_to_back') : t('img_to_front'),
+			() => {
+				this.setImageLayer(id, inFront ? undefined : 'front');
+				this.showImageBar(id);
+			},
+		);
+		sep();
+		button(`✂️ ${t('img_bar_crop')}`, t('img_crop'), () => {
+			this.hideImageBar();
+			this.openCropModal(id);
+		});
+		sep();
+		button(
+			'🗑️',
+			t('img_delete'),
+			() => {
+				this.hideImageBar();
+				this.deleteImage(id);
+			},
+			true,
+		);
+		this.updateImageBarPosition();
+	}
+
+	private hideImageBar(): void {
+		this.imageBarEl?.remove();
+		this.imageBarEl = null;
+		this.imageBarId = null;
+	}
+
+	private updateImageBarPosition(): void {
+		if (!this.imageBarEl || !this.imageBarId) return;
+		const img = this.currentImage(this.imageBarId);
+		if (!img) {
+			this.hideImageBar();
+			return;
+		}
+		this.placeFloatingBar(this.imageBarEl, img.x, img.y, img.x + img.width, img.y + img.height);
 	}
 
 	private buildImageMenu(id: string): Menu {
@@ -2396,6 +2459,7 @@ export class PageCanvas {
 			wrapper.addEventListener('contextmenu', (e) => {
 				e.preventDefault();
 				e.stopPropagation();
+				if (performance.now() < this.suppressContextMenuUntil) return;
 				this.buildImageMenu(img.id).showAtMouseEvent(e);
 			});
 
@@ -2405,6 +2469,7 @@ export class PageCanvas {
 			});
 			this.attachImageInteractions(wrapper, img, resizeHandle);
 		}
+		this.updateImageBarPosition();
 	}
 
 	private openCropModal(id: string): void {
@@ -2444,17 +2509,18 @@ export class PageCanvas {
 		let initialH = 0;
 		let screenScale = 1;
 		// Holding still opens the menu; moving first drags as before
-		const press = new LongPress((x, y) => {
+		const press = new LongPress(() => {
 			if (!wrapper.isConnected) return;
 			mode = 'none';
 			if (editing) {
 				editing = false;
 				this.endEdit();
 			}
-			this.showImageMenuAt(img.id, x, y);
+			this.showImageBar(img.id);
 		});
 
 		wrapper.addEventListener('pointerdown', (e: PointerEvent) => {
+			this.hideImageBar();
 			this.deselectAllImages();
 			wrapper.addClass('is-selected');
 
