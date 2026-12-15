@@ -524,8 +524,8 @@ export class LassoManager {
 		return { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
 	}
 
-	public startRotating(): void {
-		if (!this.activeSelection) return;
+	public startRotating(): boolean {
+		if (!this.activeSelection) return false;
 		this.callbacks.beginEdit();
 		this.detachSelection();
 		this.isRotatingSelection = true;
@@ -538,6 +538,7 @@ export class LassoManager {
 			images: this.activeSelection.images.map(cloneImage),
 		};
 		this.overlayEl.addClass('is-rotating-selection');
+		return true;
 	}
 
 	/** Turns the selection by `raw` (radians) from where it started; returns the angle shown. */
@@ -550,7 +551,7 @@ export class LassoManager {
 		sel.strokes.forEach((s, i) => {
 			const snap = st.strokes[i]!;
 			s.points = snap.points.map((p) => ({ ...p }));
-			s.shape = snap.shape ? cloneStroke(snap).shape : undefined;
+			s.shape = snap.shape ? cloneStroke({ ...snap, points: [] }).shape : undefined;
 		});
 		sel.images.forEach((img, i) => {
 			const snap = st.images[i]!;
@@ -737,7 +738,7 @@ export class LassoManager {
 			toPage: (e) => this.callbacks.getCanvasPoint(e),
 			center: () => this.rotateState?.center ?? this.selectionCenter(),
 			begin: () => this.startRotating(),
-			turn: (now, start) => this.updateRotating(now - start),
+			turn: (delta) => this.updateRotating(delta),
 			end: () => this.finishRotating(),
 		});
 

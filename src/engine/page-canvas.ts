@@ -2045,19 +2045,22 @@ export class PageCanvas {
 			});
 		}
 
+		let shapeTurnStart = 0;
 		this.shapeRotateButtonEl = createRotateButton(this.shapeOverlayEl, {
 			toPage: (e) => this.getCanvasPoint(e),
 			center: () => shapeCenter(this.activeShapeStroke?.shape ?? shape),
 			begin: () => {
 				const current = this.activeShapeStroke;
-				if (!current) return;
+				if (!current?.shape) return false;
 				this.beginEdit();
 				this.detachStroke(current);
+				shapeTurnStart = current.shape.rotation ?? 0;
+				return true;
 			},
-			turn: (now) => {
+			turn: (delta) => {
 				const live = this.activeShapeStroke;
 				if (!live?.shape) return 0;
-				const target = snapAngle(now);
+				const target = snapAngle(shapeTurnStart + delta);
 				const before = this.strokeBounds(live);
 				rotateShapeAbout(live.shape, shapeCenter(live.shape), target - (live.shape.rotation ?? 0));
 				live.bbox = computeShapeBoundingBox(live.shape, live.style.width);
@@ -2419,20 +2422,16 @@ export class PageCanvas {
 		}
 		const ui = 1 / Math.max(0.1, this.currentZoom);
 		const offset = ROTATE_BUTTON_OFFSET * ui;
-		// The button lives in the image's wrapper, so it turns with it
-		const wrapper = this.imageOverlayEl.querySelector<HTMLElement>(`[data-image-id="${CSS.escape(img.id)}"]`);
-		if (wrapper && !img.isLocked) {
-			if (!this.imageRotateButtonEl || this.imageRotateButtonEl.parentElement !== wrapper) {
-				this.imageRotateButtonEl?.remove();
-				this.imageRotateButtonEl = this.createImageRotateButton(wrapper, img.id);
-			}
-			placeRotateButton(this.imageRotateButtonEl, { x: img.width / 2, y: -offset }, 0);
+		const b = imageBounds(img);
+		const at = rotatePoint({ x: img.x + img.width / 2, y: img.y - offset }, imageCenter(img), img.rotation ?? 0);
+		// Beside the bar (not inside the image's clipped overlay), turned with the image
+		if (!img.isLocked) {
+			this.imageRotateButtonEl ??= this.createImageRotateButton(img.id);
+			placeRotateButton(this.imageRotateButtonEl, at, img.rotation ?? 0);
 		} else {
 			this.imageRotateButtonEl?.remove();
 			this.imageRotateButtonEl = null;
 		}
-		const b = imageBounds(img);
-		const at = rotatePoint({ x: img.x + img.width / 2, y: img.y - offset }, imageCenter(img), img.rotation ?? 0);
 		const r = 20 * ui;
 		this.placeFloatingBar(
 			this.imageBarEl,
@@ -2443,23 +2442,27 @@ export class PageCanvas {
 		);
 	}
 
-	private createImageRotateButton(wrapper: HTMLElement, id: string): HTMLElement {
+	private createImageRotateButton(id: string): HTMLElement {
 		let live: PageImage | null = null;
-		const button = createRotateButton(wrapper, {
+		let turnStart = 0;
+		return createRotateButton(this.shapeOverlayEl, {
 			toPage: (e) => this.getCanvasPoint(e),
 			center: () => imageCenter(live ?? this.currentImage(id) ?? { x: 0, y: 0, width: 0, height: 0, id, src: '' }),
 			begin: () => {
 				const current = this.currentImage(id);
-				if (!current) return;
+				if (!current) return false;
 				this.beginEdit();
 				live = this.detachImage(current);
+				turnStart = live.rotation ?? 0;
+				return true;
 			},
-			turn: (now) => {
+			turn: (delta) => {
 				if (!live) return 0;
-				const target = snapAngle(now);
+				const target = snapAngle(turnStart + delta);
 				const before = imageRect(live);
 				live.rotation = target === 0 ? undefined : target;
-				wrapper.style.transform = target ? `rotate(${target}rad)` : '';
+				const wrapper = this.imageOverlayEl.querySelector<HTMLElement>(`[data-image-id="${CSS.escape(id)}"]`);
+				if (wrapper) wrapper.style.transform = target ? `rotate(${target}rad)` : '';
 				this.requestRedraw(unionRect(before, imageRect(live)));
 				this.updateImageBarPosition();
 				return target;
@@ -2470,9 +2473,6 @@ export class PageCanvas {
 				this.endEdit();
 			},
 		});
-		// Pointer events on the button must not start dragging the image
-		button.addEventListener('pointerdown', (e) => e.stopPropagation());
-		return button;
 	}
 
 	private buildImageMenu(id: string): Menu {
