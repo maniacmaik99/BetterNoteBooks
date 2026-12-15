@@ -1,6 +1,7 @@
 import { frontImageOverlaps, splitImageLayers } from '../utils/image-layers';
 import { PdfBackgroundSlot } from './pdf-background-slot';
 import { LongPress } from './long-press';
+import { dragEllipseHandle, scaleEllipse } from '../utils/ellipse-edit';
 import { App, Notice, setIcon, Menu } from 'obsidian';
 import {
 	NotebookPage,
@@ -1460,20 +1461,14 @@ export class PageCanvas {
 					midH.y = (startH.y + endH.y) / 2;
 				}
 			}
-		} else if (shape.type === 'circle' && shape.center) {
-			const r = Math.max(8, Math.hypot(x - shape.center.x, y - shape.center.y));
-			shape.radiusX = r;
-			shape.radiusY = r;
-			const radXH = handles.find((h) => h.id === 'h_rad_x');
-			const radYH = handles.find((h) => h.id === 'h_rad_y');
-			if (radXH) {
-				radXH.x = shape.center.x + r;
-				radXH.y = shape.center.y;
-			}
-			if (radYH) {
-				radYH.x = shape.center.x;
-				radYH.y = shape.center.y + r;
-			}
+		} else if (shape.type === 'circle' && shape.center && this.snapAnchor) {
+			// Grows and shrinks with the pointer, keeping the drawn proportions
+			const { cx, cy, d0, initialHandles } = this.snapAnchor;
+			const radX = initialHandles.find((h) => h.id === 'h_rad_x');
+			const radY = initialHandles.find((h) => h.id === 'h_rad_y');
+			const rx0 = radX ? Math.abs(radX.x - cx) : shape.radiusX ?? 30;
+			const ry0 = radY ? Math.abs(radY.y - cy) : shape.radiusY ?? rx0;
+			scaleEllipse(shape, rx0, ry0, Math.hypot(x - cx, y - cy) / d0);
 		} else if (shape.type === 'rectangle' && this.snapAnchor) {
 			const { cx, cy } = this.snapAnchor;
 			const halfW = Math.max(12, Math.abs(x - cx));
@@ -1929,19 +1924,7 @@ export class PageCanvas {
 					}
 				}
 			} else if (handle.role === 'radius') {
-				const r = Math.max(8, Math.hypot(nx - shape.center.x, ny - shape.center.y));
-				shape.radiusX = r;
-				shape.radiusY = r;
-				const radXH = shape.handles.find((h) => h.id === 'h_rad_x');
-				const radYH = shape.handles.find((h) => h.id === 'h_rad_y');
-				if (radXH) {
-					radXH.x = shape.center.x + r;
-					radXH.y = shape.center.y;
-				}
-				if (radYH) {
-					radYH.x = shape.center.x;
-					radYH.y = shape.center.y + r;
-				}
+				dragEllipseHandle(shape, handle.id, nx, ny);
 			}
 		}
 	}
