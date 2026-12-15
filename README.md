@@ -98,6 +98,13 @@ Organize multi-page digital notebooks directly inside your Obsidian vault, sketc
 
 ---
 
+## 📝 What's New in v1.8.0
+
+- **Rotate shapes, images and selections** – a round ↻ button sits centred above a selected shape, an image (long-press it) or a lasso selection and turns with it. It snaps to 45° steps and shows the angle while you drag. Rotated objects stay fully editable (handles, resize, crop), and rotation shows in thumbnails, embeds and PDF/PNG export.
+- **Image bar** – long-press an image for a bar like the shape bar: lock/unlock, bring in front of the ink or send behind it, crop, delete.
+- **Ellipses** – the side handle changes only the width and the bottom handle only the height; close to round, the shape snaps back to a perfect circle.
+- **Shape fixes** – tapping another shape selects it directly, bent lines react along their whole curve and leave no fragments when reshaped, and floating bars stay inside the visible area on every side, also while scrolling.
+
 ## 📝 What's New in v1.7.0
 
 - **Annotate PDFs** – import a PDF from the vault or your computer (command, notebook menu, or right-click a PDF → *Annotate with BetterNoteBooks*) as a new notebook or after the current page, all pages or a selection such as `1-3, 5`. Pages stay sharp at every zoom and render only when visible, never while you write.
