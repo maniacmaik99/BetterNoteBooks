@@ -1,4 +1,6 @@
+import { frontImageOverlaps, splitImageLayers } from '../utils/image-layers';
 import { PdfBackgroundSlot } from './pdf-background-slot';
+import { LongPress } from './long-press';
 import { App, Notice, setIcon, Menu } from 'obsidian';
 import {
 	NotebookPage,
@@ -159,6 +161,9 @@ export class PageCanvas {
 	private snappedShape: GeometricShape | null = null;
 	private activeShapeStroke: Stroke | null = null;
 	private floatingBarEl: HTMLElement | null = null;
+	/** Bar of the image that was long-pressed. */
+	private imageBarEl: HTMLElement | null = null;
+	private imageBarId: string | null = null;
 	private snapAnchor: {
 		cx: number;
 		cy: number;
@@ -279,6 +284,7 @@ export class PageCanvas {
 	public setZoom(zoom: number): void {
 		this.currentZoom = Math.max(0.1, zoom);
 		if (this.floatingBarEl) this.updateFloatingBarPosition();
+		this.updateImageBarPosition();
 		this.lassoManager.setZoom(this.currentZoom);
 		if (!this.events.isGestureActive?.()) {
 			this.updateResolution();
@@ -540,13 +546,17 @@ export class PageCanvas {
 			}
 		}
 
-		for (const img of this.page.images) {
-			if (!rectsIntersect(imageRect(img), area)) continue;
-			const el = this.getImageElement(img);
-			if (el.complete && el.naturalWidth > 0) {
-				ctx.drawImage(el, img.x, img.y, img.width, img.height);
+		const layers = splitImageLayers(this.page.images);
+		const drawImages = (images: PageImage[]) => {
+			for (const img of images) {
+				if (!rectsIntersect(imageRect(img), area)) continue;
+				const el = this.getImageElement(img);
+				if (el.complete && el.naturalWidth > 0) {
+					ctx.drawImage(el, img.x, img.y, img.width, img.height);
+				}
 			}
-		}
+		};
+		drawImages(layers.behind);
 
 		// Highlighters are layered underneath pen strokes (GoodNotes behaviour)
 		const strokes = this.page.strokes;
@@ -562,6 +572,7 @@ export class PageCanvas {
 				drawStroke(ctx, st);
 			}
 		}
+		drawImages(layers.front);
 		ctx.restore();
 	}
 
@@ -790,6 +801,7 @@ export class PageCanvas {
 	}
 
 	private onPointerDown = (e: PointerEvent): void => {
+		this.hideImageBar();
 		if (e.pointerType === 'pen') {
 			this.notePen(e);
 			this.clearLongPress(); // a finger held while the pen arrives is a resting hand
@@ -1023,6 +1035,13 @@ export class PageCanvas {
 			if (!this.activeTouchIds.has(pointerId)) return;
 			// A finger that was drawing only produced a dot so far: drop it
 			if (this.isDrawing || this.isErasing) this.cancelCurrentStroke();
+			// On a locked image (unlocked ones catch their own touches) the finger opens its menu
+			const at = this.getCanvasPoint({ clientX, clientY });
+			const image = this.findImageAt(at.x, at.y);
+			if (image?.isLocked) {
+				this.showImageBar(image.id);
+				return;
+			}
 			this.events.onOpenRadialMenu?.(clientX, clientY, pointerId);
 		}, RADIAL_LONG_PRESS_MS);
 	}
@@ -1293,9 +1312,12 @@ export class PageCanvas {
 		this.endEdit();
 
 		// Paint the committed stroke before clearing the live layer, so nothing flickers.
-		// New pen strokes are on top of everything and can be drawn directly; highlighters
-		// and shapes need the region redrawn to keep the layering right.
-		if (!shape && stroke.style.tool !== 'highlighter' && this.isVisible && this.canvas.width > 0) {
+		// New pen strokes are on top of everything but images in front and can be drawn
+		// directly; highlighters, shapes and strokes under a front image need the region
+		// redrawn to keep the layering right.
+		const bbox = stroke.bbox;
+		const underImage = !!bbox && frontImageOverlaps(bbox, this.page.images);
+		if (!shape && !underImage && stroke.style.tool !== 'highlighter' && this.isVisible && this.canvas.width > 0) {
 			this.ctx.save();
 			this.ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
 			drawStroke(this.ctx, stroke);
@@ -2126,7 +2148,11 @@ export class PageCanvas {
 			}
 		}
 		if (minX === Infinity) return;
+		this.placeFloatingBar(this.floatingBarEl, minX, minY, maxX, maxY);
+	}
 
+	/** Puts a floating bar above the box (below it near the top edge), clamped to the page. */
+	private placeFloatingBar(bar: HTMLElement, minX: number, minY: number, maxX: number, maxY: number): void {
 		// The bar keeps its size on screen (see --bnb-ui-scale), so its
 		// measurements in page px shrink as the zoom grows
 		const ui = 1 / Math.max(0.1, this.currentZoom);
@@ -2135,7 +2161,8 @@ export class PageCanvas {
 		// Near the top edge, place the bar below the shape
 		const isFlippedBelow = spaceAbove < 95 * ui ? spaceBelow >= 50 * ui || spaceBelow > spaceAbove : false;
 		const barY = isFlippedBelow ? maxY + 14 * ui : minY - 14 * ui;
-		const halfBarWidth = 135 * ui;
+		// Measured width (the layout width ignores the scale transform)
+		const halfBarWidth = ((bar.offsetWidth || 270) * ui) / 2;
 		const margin = 14 * ui;
 		const centerX = (minX + maxX) / 2;
 		// A bar wider than the page stays centred on the shape
@@ -2144,9 +2171,9 @@ export class PageCanvas {
 				? Math.max(halfBarWidth + margin, Math.min(this.cssWidth - halfBarWidth - margin, centerX))
 				: centerX;
 
-		this.floatingBarEl.style.left = `${clampedX}px`;
-		this.floatingBarEl.style.top = `${barY}px`;
-		this.floatingBarEl.toggleClass('is-flipped-below', isFlippedBelow);
+		bar.style.left = `${clampedX}px`;
+		bar.style.top = `${barY}px`;
+		bar.toggleClass('is-flipped-below', isFlippedBelow);
 	}
 
 	public deleteShapeStroke(stroke: Stroke): void {
@@ -2200,6 +2227,8 @@ export class PageCanvas {
 	public clearActiveShape(): void {
 		this.activeShapeStroke = null;
 		this.floatingBarEl = null;
+		this.imageBarEl = null;
+		this.imageBarId = null;
 		this.shapeOverlayEl.empty();
 	}
 
@@ -2244,6 +2273,90 @@ export class PageCanvas {
 		new Notice(locked ? t('img_locked_notice') : t('img_unlocked_notice'));
 	}
 
+	private setImageLayer(id: string, layer: 'front' | undefined): void {
+		const img = this.currentImage(id);
+		if (!img) return;
+		this.editImage(img, (i) => {
+			if (layer) i.layer = layer;
+			else delete i.layer;
+		});
+	}
+
+	/**
+	 * Shows the image's bar after a long press, styled like the shape bar:
+	 * lock, front/back, crop, delete.
+	 */
+	private showImageBar(id: string): void {
+		const img = this.currentImage(id);
+		if (!img) return;
+		this.clearActiveShape();
+		// A touch long press can also send a contextmenu: no menu on top of the bar
+		this.suppressContextMenuUntil = performance.now() + 1000;
+		const bar = this.shapeOverlayEl.createDiv({ cls: 'betternotebook-shape-floating-bar' });
+		this.imageBarEl = bar;
+		this.imageBarId = id;
+		bar.addEventListener('pointerdown', (e) => e.stopPropagation());
+		const button = (text: string, title: string, onClick: () => void, danger = false) => {
+			const btn = bar.createEl('button', { cls: `betternotebook-shape-bar-btn${danger ? ' is-danger' : ''}`, title, text });
+			btn.addEventListener('click', (ev) => {
+				ev.stopPropagation();
+				onClick();
+			});
+		};
+		const sep = () => bar.createDiv({ cls: 'betternotebook-shape-bar-sep' });
+
+		button(
+			img.isLocked ? `🔓 ${t('img_bar_unlock')}` : `🔒 ${t('shape_bar_lock')}`,
+			img.isLocked ? t('canvas_unlock_position') : t('canvas_lock_position'),
+			() => {
+				this.setImageLocked(id, !this.currentImage(id)?.isLocked);
+				this.showImageBar(id);
+			},
+		);
+		sep();
+		const inFront = img.layer === 'front';
+		button(
+			inFront ? `⬇️ ${t('img_bar_back')}` : `⬆️ ${t('img_bar_front')}`,
+			inFront ? t('img_to_back') : t('img_to_front'),
+			() => {
+				this.setImageLayer(id, inFront ? undefined : 'front');
+				this.showImageBar(id);
+			},
+		);
+		sep();
+		button(`✂️ ${t('img_bar_crop')}`, t('img_crop'), () => {
+			this.hideImageBar();
+			this.openCropModal(id);
+		});
+		sep();
+		button(
+			'🗑️',
+			t('img_delete'),
+			() => {
+				this.hideImageBar();
+				this.deleteImage(id);
+			},
+			true,
+		);
+		this.updateImageBarPosition();
+	}
+
+	private hideImageBar(): void {
+		this.imageBarEl?.remove();
+		this.imageBarEl = null;
+		this.imageBarId = null;
+	}
+
+	private updateImageBarPosition(): void {
+		if (!this.imageBarEl || !this.imageBarId) return;
+		const img = this.currentImage(this.imageBarId);
+		if (!img) {
+			this.hideImageBar();
+			return;
+		}
+		this.placeFloatingBar(this.imageBarEl, img.x, img.y, img.x + img.width, img.y + img.height);
+	}
+
 	private buildImageMenu(id: string): Menu {
 		const menu = new Menu();
 		const img = this.currentImage(id);
@@ -2253,6 +2366,13 @@ export class PageCanvas {
 				.setTitle(img.isLocked ? t('canvas_unlock_position') : t('canvas_lock_position'))
 				.setIcon(img.isLocked ? 'unlock' : 'lock')
 				.onClick(() => this.setImageLocked(id, !img.isLocked)),
+		);
+		const inFront = img.layer === 'front';
+		menu.addItem((item) =>
+			item
+				.setTitle(inFront ? t('img_to_back') : t('img_to_front'))
+				.setIcon(inFront ? 'send-to-back' : 'bring-to-front')
+				.onClick(() => this.setImageLayer(id, inFront ? undefined : 'front')),
 		);
 		menu.addItem((item) =>
 			item
@@ -2339,6 +2459,7 @@ export class PageCanvas {
 			wrapper.addEventListener('contextmenu', (e) => {
 				e.preventDefault();
 				e.stopPropagation();
+				if (performance.now() < this.suppressContextMenuUntil) return;
 				this.buildImageMenu(img.id).showAtMouseEvent(e);
 			});
 
@@ -2348,6 +2469,7 @@ export class PageCanvas {
 			});
 			this.attachImageInteractions(wrapper, img, resizeHandle);
 		}
+		this.updateImageBarPosition();
 	}
 
 	private openCropModal(id: string): void {
@@ -2386,8 +2508,19 @@ export class PageCanvas {
 		let initialW = 0;
 		let initialH = 0;
 		let screenScale = 1;
+		// Holding still opens the menu; moving first drags as before
+		const press = new LongPress(() => {
+			if (!wrapper.isConnected) return;
+			mode = 'none';
+			if (editing) {
+				editing = false;
+				this.endEdit();
+			}
+			this.showImageBar(img.id);
+		});
 
 		wrapper.addEventListener('pointerdown', (e: PointerEvent) => {
+			this.hideImageBar();
 			this.deselectAllImages();
 			wrapper.addClass('is-selected');
 
@@ -2408,6 +2541,7 @@ export class PageCanvas {
 			target = live;
 			editing = false;
 			mode = isResize ? 'resize' : 'drag';
+			if (!isResize && e.button === 0) press.down(e.pointerId, e.clientX, e.clientY);
 			startX = e.clientX;
 			startY = e.clientY;
 			initialLeft = target.x;
@@ -2424,8 +2558,11 @@ export class PageCanvas {
 		});
 
 		const onMove = (e: PointerEvent) => {
+			press.move(e.pointerId, e.clientX, e.clientY);
 			if (mode === 'none') return;
 			if (!editing) {
+				// While a long press may still come, small wobbles do not drag
+				if (press.isPending()) return;
 				if (Math.hypot(e.clientX - startX, e.clientY - startY) < 2) return;
 				this.beginEdit();
 				target = this.detachImage(target);
@@ -2453,6 +2590,7 @@ export class PageCanvas {
 		wrapper.addEventListener('pointermove', onMove);
 
 		const onEnd = (e: PointerEvent): void => {
+			press.up(e.pointerId);
 			for (const el of [wrapper, resizeHandle]) {
 				try {
 					if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);

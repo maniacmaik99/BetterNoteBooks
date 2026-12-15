@@ -102,7 +102,7 @@ async function buildPdf(
 	return pdf.build();
 }
 
-/** Same layer order as on screen: paper, images, highlighter, ink. */
+/** Same layer order as on screen: paper, images, highlighter, ink, images in front. */
 export function drawPdfPage(
 	out: PdfPage,
 	page: NotebookPage,
@@ -111,12 +111,15 @@ export function drawPdfPage(
 ): void {
 	const { width, height } = out;
 	if (withPattern) drawBackgroundPattern(out, page.background, width, height, { minX: 0, minY: 0, maxX: width, maxY: height });
-	for (const { image, at } of images) out.drawImage(image, at.x, at.y, at.width, at.height);
+	const behind = images.filter(({ at }) => at.layer !== 'front');
+	const front = images.filter(({ at }) => at.layer === 'front');
+	for (const { image, at } of behind) out.drawImage(image, at.x, at.y, at.width, at.height);
 	for (const highlighter of [true, false]) {
 		for (const stroke of page.strokes) {
 			if ((stroke.style.tool === 'highlighter') === highlighter) drawStroke(out, stroke, false, false);
 		}
 	}
+	for (const { image, at } of front) out.drawImage(image, at.x, at.y, at.width, at.height);
 }
 
 async function renderPng(app: App, page: NotebookPage, images: ExportImages, withPattern: boolean): Promise<ArrayBuffer> {

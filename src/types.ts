@@ -123,6 +123,8 @@ export interface PageImage {
 	height: number;
 	rotation?: number;
 	isLocked?: boolean;
+	/** 'front': drawn over the ink. Missing: under the ink. */
+	layer?: 'front';
 }
 
 export interface PageDimensions {
