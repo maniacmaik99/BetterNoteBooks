@@ -1,4 +1,4 @@
-import { TextFileView, WorkspaceLeaf, setIcon, Notice, TFile, Menu } from 'obsidian';
+import { TextFileView, WorkspaceLeaf, setIcon, Notice, TFile, TFolder, Menu, normalizePath } from 'obsidian';
 import type BetterNotebookPlugin from '../main';
 import {
 	StrokeStyle,
@@ -21,7 +21,8 @@ import { RadialMenu } from './radial-menu';
 import { LassoManager } from '../engine/lasso-manager';
 import { NotebookEngine, NotebookAction } from '../engine/notebook-engine';
 import { NotebookSidebar } from './notebook-sidebar';
-import { NotebookStore } from '../storage/notebook-store';
+import { FolderExistsError, NotebookStore } from '../storage/notebook-store';
+import { NotebookFolder, folderLabel, listFolders } from '../storage/notebook-folders';
 import { PageSettingsModal } from './page-settings-modal';
 import { DefaultPageSettingsModal } from './default-page-settings-modal';
 import { ColorPickerModal } from './color-picker-modal';
@@ -65,6 +66,7 @@ export class DrawingView extends TextFileView {
 	private sidebar!: NotebookSidebar;
 	private sidebarVisible = true;
 	private notebookTitleEl: HTMLElement | null = null;
+	private folderTitleEl: HTMLElement | null = null;
 	private saveStatusEl: HTMLElement | null = null;
 	private lassoPopover: LassoPopover | null = null;
 	private penPopover: PenPopover | null = null;
@@ -252,6 +254,15 @@ export class DrawingView extends TextFileView {
 	}
 
 	public async onOpen(): Promise<void> {
+		// Keep the folder and notebook labels right when files or folders are renamed
+		this.registerEvent(
+			this.app.vault.on('rename', (renamed) => {
+				const open = this.file;
+				if (open && (renamed === open || open.path.startsWith(`${renamed.path}/`))) {
+					this.updateNotebookTitleUI();
+				}
+			}),
+		);
 		this.contentEl.empty();
 		this.rootContainerEl = this.contentEl.createDiv({
 			cls: 'betternotebook-view-root',
@@ -2328,6 +2339,18 @@ export class DrawingView extends TextFileView {
 
 
 	private renderNotebookSelector(host: HTMLElement): void {
+		const folderBtn = host.createEl('button', {
+			cls: 'betternotebook-notebook-selector-btn betternotebook-folder-selector-btn',
+			title: t('folder_select_tip'),
+		});
+		setIcon(folderBtn.createSpan({ cls: 'betternotebook-notebook-icon' }), 'folder');
+		this.folderTitleEl = folderBtn.createSpan({
+			cls: 'betternotebook-notebook-title',
+			text: this.currentFolderLabel(),
+		});
+		setIcon(folderBtn.createSpan({ cls: 'betternotebook-notebook-chevron' }), 'chevron-down');
+		folderBtn.addEventListener('click', (e) => this.openFoldersMenu(e));
+
 		const notebookBtn = host.createEl('button', {
 			cls: 'betternotebook-notebook-selector-btn',
 			title: t('menu_manage_notebooks'),
@@ -2353,7 +2376,144 @@ export class DrawingView extends TextFileView {
 		if (this.notebookTitleEl) {
 			this.notebookTitleEl.setText(title);
 		}
+		this.folderTitleEl?.setText(this.currentFolderLabel());
 		this.sidebar?.refresh();
+	}
+
+	private rootFolderPath(): string {
+		return normalizePath(this.store.getFolder());
+	}
+
+	/** Vault path of the open notebook's folder. */
+	private currentFolderPath(): string | undefined {
+		return this.file?.parent?.path;
+	}
+
+	private labelOf(folder: NotebookFolder | string): string {
+		const label = typeof folder === 'string' ? folderLabel(this.rootFolderPath(), folder) : folder.label;
+		return label || t('folder_none');
+	}
+
+	private currentFolderLabel(): string {
+		const path = this.currentFolderPath();
+		return path ? this.labelOf(path) : t('folder_none');
+	}
+
+	/** The notebooks folder and its subfolders, plus the open notebook's folder if it lies elsewhere. */
+	private async pickableFolders(): Promise<NotebookFolder[]> {
+		const folders = listFolders(await this.store.getRootFolder());
+		const current = this.currentFolderPath();
+		if (current && !folders.some((f) => f.path === current)) {
+			folders.unshift({ path: current, label: folderLabel(this.rootFolderPath(), current) });
+		}
+		return folders;
+	}
+
+	private openFoldersMenu(e: MouseEvent): void {
+		const menu = new Menu();
+		menu.setUseNativeMenu(false);
+		void (async () => {
+			const current = this.currentFolderPath();
+			for (const folder of await this.pickableFolders()) {
+				const isActive = folder.path === current;
+				menu.addItem((item) =>
+					item
+						.setTitle(`${isActive ? '✓  ' : '    '}${this.labelOf(folder)}`)
+						.setIcon('folder')
+						.onClick(() => {
+							if (!isActive) void this.switchToFolder(folder.path);
+						}),
+				);
+			}
+			menu.addSeparator();
+			menu.addItem((item) =>
+				item
+					.setTitle(`${t('folder_new')}…`)
+					.setIcon('folder-plus')
+					.onClick(() => this.promptCreateFolder()),
+			);
+			const currentFolder = current ? this.app.vault.getAbstractFileByPath(current) : null;
+			if (currentFolder instanceof TFolder && current !== this.rootFolderPath()) {
+				menu.addItem((item) =>
+					item
+						.setTitle(`${t('folder_rename')}…`)
+						.setIcon('edit')
+						.onClick(() => this.promptRenameFolder(currentFolder)),
+				);
+			}
+			menu.showAtMouseEvent(e);
+		})();
+	}
+
+	/** Opens the most recently edited notebook in a folder, or offers to create one there. */
+	private async switchToFolder(folderPath: string): Promise<void> {
+		await this.save();
+		const files = await this.store.listNotebookFiles(folderPath);
+		if (files[0]) {
+			await this.leaf.openFile(files[0]);
+		} else {
+			this.promptCreateNewNotebook(folderPath, t('folder_empty_new_notebook'));
+		}
+	}
+
+	private promptCreateFolder(): void {
+		new PromptModal(this.app, t('folder_new'), '', t('folder_name_prompt'), (name) => {
+			void (async () => {
+				if (!name.trim()) return;
+				try {
+					const created = await this.store.createFolder(name, this.rootFolderPath());
+					await this.switchToFolder(created.path);
+				} catch (err) {
+					if (err instanceof FolderExistsError) new Notice(t('folder_exists'));
+					else throw err;
+				}
+			})();
+		}).open();
+	}
+
+	private promptRenameFolder(folder: TFolder): void {
+		new PromptModal(this.app, t('folder_rename'), folder.name, t('folder_name_prompt'), (name) => {
+			void (async () => {
+				if (!name.trim() || name.trim() === folder.name) return;
+				try {
+					await this.save();
+					await this.store.renameFolder(folder, name);
+					this.updateNotebookTitleUI();
+				} catch (err) {
+					if (err instanceof FolderExistsError) new Notice(t('folder_exists'));
+					else throw err;
+				}
+			})();
+		}).open();
+	}
+
+	private openMoveToFolderMenu(e: MouseEvent): void {
+		const file = this.file;
+		if (!file) return;
+		const menu = new Menu();
+		menu.setUseNativeMenu(false);
+		void (async () => {
+			const current = this.currentFolderPath();
+			for (const folder of await this.pickableFolders()) {
+				const isActive = folder.path === current;
+				menu.addItem((item) =>
+					item
+						.setTitle(this.labelOf(folder))
+						.setIcon('folder')
+						.setDisabled(isActive)
+						.onClick(() => {
+							if (isActive) return;
+							void (async () => {
+								await this.save();
+								await this.store.moveNotebook(file, folder.path);
+								this.updateNotebookTitleUI();
+								new Notice(`${t('notice_notebook_moved')} "${this.labelOf(folder)}"`);
+							})();
+						}),
+				);
+			}
+			menu.showAtMouseEvent(e);
+		})();
 	}
 
 	private openNotebooksMenu(e: MouseEvent): void {
@@ -2373,7 +2533,7 @@ export class DrawingView extends TextFileView {
 		menu.addSeparator();
 
 		void (async () => {
-			const files = await this.store.listNotebookFiles();
+			const files = await this.store.listNotebookFiles(this.currentFolderPath());
 			if (files.length > 0) {
 				for (const file of files) {
 					const isActive = this.file?.path === file.path;
@@ -2414,6 +2574,13 @@ export class DrawingView extends TextFileView {
 
 			menu.addItem((item) =>
 				item
+					.setTitle(`${t('notebook_move_to_folder')}…`)
+					.setIcon('folder-input')
+					.onClick(() => this.openMoveToFolderMenu(e)),
+			);
+
+			menu.addItem((item) =>
+				item
 					.setTitle(`${t('export_title')}…`)
 					.setIcon('download')
 					.onClick(() => this.openExport()),
@@ -2423,10 +2590,11 @@ export class DrawingView extends TextFileView {
 		})();
 	}
 
-	public promptCreateNewNotebook(): void {
+	/** Asks for a name and creates a notebook in folderPath (default: the open notebook's folder). */
+	public promptCreateNewNotebook(folderPath = this.currentFolderPath(), title = t('command_create_new_notebook')): void {
 		const modal = new PromptModal(
 			this.app,
-			t('command_create_new_notebook'),
+			title,
 			'',
 			'...',
 			(name) => {
@@ -2436,7 +2604,13 @@ export class DrawingView extends TextFileView {
 
 					await this.save();
 
-					const newFile = await this.store.createNewNotebookFile(trimmed);
+					const newFile = await this.store.createNewNotebookFile(
+						trimmed,
+						undefined,
+						undefined,
+						undefined,
+						folderPath,
+					);
 					this.plugin.settings.lastActiveNotebookPath = newFile.path;
 					await this.plugin.saveSettings();
 

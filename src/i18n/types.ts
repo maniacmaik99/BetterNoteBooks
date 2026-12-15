@@ -137,6 +137,15 @@ export interface TranslationDict {
 	menu_manage_notebooks: string;
 	menu_rename_notebook: string;
 	menu_current_notebook: string;
+	folder_none: string;
+	folder_select_tip: string;
+	folder_new: string;
+	folder_rename: string;
+	folder_name_prompt: string;
+	folder_exists: string;
+	folder_empty_new_notebook: string;
+	notebook_move_to_folder: string;
+	notice_notebook_moved: string;
 	sidebar_group_prefix: string;
 	sidebar_remove_group: string;
 	sidebar_empty_state: string;
