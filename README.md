@@ -98,6 +98,14 @@ Organize multi-page digital notebooks directly inside your Obsidian vault, sketc
 
 ---
 
+## 📝 What's New in v1.7.0
+
+- **Annotate PDFs** – import a PDF from the vault or your computer (command, notebook menu, or right-click a PDF → *Annotate with BetterNoteBooks*) as a new notebook or after the current page, all pages or a selection such as `1-3, 5`. Pages stay sharp at every zoom and render only when visible, never while you write.
+- **Export with the original** – PDF export keeps the original page with its selectable text and puts your notes on top, so you can hand in annotated worksheets directly. PNG export shows the PDF too.
+- **PDFs follow renames** – renaming or moving a PDF updates every notebook that uses it.
+- **Folders** – sort notebooks into folders (e.g. one per module): create, rename, delete, move notebooks between folders, delete notebooks.
+- **Keyboard undo** – Ctrl+Z undoes, Ctrl+Shift+Z / Ctrl+Y redoes in notebooks.
+
 ## 📝 What's New in v1.6.1
 
 - **Reliable pinch zoom on touchscreens** – zooming with two fingers no longer jumps, and palm rejection no longer mistakes every finger for a palm on devices that report one fixed contact size.
