@@ -4,6 +4,9 @@ import { file, folder } from './vault-tree';
 /** In-memory vault with the calls NotebookStore uses. */
 export function fakeVault(paths: string[] = []) {
 	const nodes = new Map<string, TFile | TFolder>();
+	const contents = new Map<TFile, string>();
+	/** Paths whose text was changed by `process`. */
+	const writes: string[] = [];
 	const root = folder('/');
 	nodes.set('/', root);
 	const parentPath = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '/');
@@ -20,10 +23,11 @@ export function fakeVault(paths: string[] = []) {
 		attach(f);
 		return f;
 	};
-	const create = async (p: string, _data: string) => {
+	const create = async (p: string, data: string) => {
 		if (nodes.has(p)) throw new Error('File already exists.');
 		const f = file(p, Date.now());
 		attach(f);
+		contents.set(f, data);
 		return f;
 	};
 	const rename = async (node: TFile | TFolder, newPath: string) => {
@@ -63,6 +67,20 @@ export function fakeVault(paths: string[] = []) {
 			getAbstractFileByPath: (p: string) => nodes.get(p) ?? null,
 			createFolder,
 			create,
+			createBinary: async (p: string, _data: ArrayBuffer) => {
+				if (nodes.has(p)) throw new Error('File already exists.');
+				const f = file(p, Date.now());
+				attach(f);
+				return f;
+			},
+			read: async (f: TFile) => contents.get(f) ?? '',
+			cachedRead: async (f: TFile) => contents.get(f) ?? '',
+			process: async (f: TFile, fn: (data: string) => string) => {
+				const next = fn(contents.get(f) ?? '');
+				if (next !== contents.get(f)) writes.push(f.path);
+				contents.set(f, next);
+				return next;
+			},
 		},
 		fileManager: {
 			renameFile: rename,
@@ -75,5 +93,16 @@ export function fakeVault(paths: string[] = []) {
 		},
 	} as unknown as App;
 	const get = (p: string) => nodes.get(p) ?? null;
-	return { app, get };
+	/** Sets a file's text (creating the file if needed). */
+	const write = (p: string, data: string) => {
+		const parts = p.split('/');
+		for (let i = 1; i < parts.length; i++) {
+			const dir = parts.slice(0, i).join('/');
+			if (!nodes.has(dir)) attach(folder(dir));
+		}
+		if (!nodes.has(p)) attach(file(p, 1));
+		contents.set(nodes.get(p) as TFile, data);
+	};
+	const read = (p: string) => contents.get(nodes.get(p) as TFile);
+	return { app, get, write, read, writes };
 }

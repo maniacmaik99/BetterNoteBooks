@@ -1,7 +1,8 @@
 import { App, TAbstractFile, TFile, TFolder, normalizePath } from 'obsidian';
 import type BetterNotebookPlugin from '../main';
 import { NotebookEngine } from '../engine/notebook-engine';
-import { PageFormat, PageOrientation, PageBackground } from '../types';
+import { NotebookDocument, PageDimensions, PageFormat, PageOrientation, PageBackground } from '../types';
+import { rewritePdfPaths } from '../pdf/pdf-references';
 import { allNotebooks, notebooksIn } from './notebook-folders';
 
 /** Name of a new notebook when none is given. */
@@ -260,6 +261,83 @@ export class NotebookStore {
 			throw new Error('Only folders inside the notebooks folder can be deleted here');
 		}
 		await this.app.fileManager.trashFile(folder);
+	}
+
+	/**
+	 * Points every notebook below the notebooks folder at a renamed PDF (or a
+	 * renamed folder holding PDFs). Notebooks in `skip` (open ones, which
+	 * update themselves) are left alone; files without a match are not written.
+	 * Returns how many notebooks changed.
+	 */
+	public async rewritePdfReferences(oldPath: string, newPath: string, skip?: Set<string>): Promise<number> {
+		let changed = 0;
+		for (const file of await this.listNotebookFiles()) {
+			if (skip?.has(file.path)) continue;
+			// Cheap check first: most notebooks do not mention the path at all
+			if (!(await this.app.vault.cachedRead(file)).includes(oldPath)) continue;
+			await this.app.vault.process(file, (raw) => {
+				let doc: NotebookDocument;
+				try {
+					doc = JSON.parse(raw) as NotebookDocument;
+				} catch {
+					return raw;
+				}
+				if (!rewritePdfPaths(doc, oldPath, newPath)) return raw;
+				changed++;
+				return JSON.stringify(doc, null, raw.startsWith('{\n') ? 2 : undefined);
+			});
+		}
+		return changed;
+	}
+
+	/**
+	 * Puts a PDF where its notebook lives. From the computer: copied into
+	 * `targetFolder`. From the vault: moved there when it lies outside the
+	 * notebooks folder, left where it is when it is already filed inside it.
+	 * Taken names get a number ("Skript 2.pdf").
+	 */
+	public async placePdf(
+		source: { vaultFile: TFile } | { name: string; data: ArrayBuffer },
+		targetFolder: string,
+	): Promise<TFile> {
+		const target = normalizePath(targetFolder);
+		const freePath = (base: string) => {
+			let name = base;
+			for (let n = 2; this.nameTaken(target, `${name}.pdf`); n++) name = `${base} ${n}`;
+			return joinPath(target, `${name}.pdf`);
+		};
+		if ('vaultFile' in source) {
+			const file = source.vaultFile;
+			const root = await this.getRootFolder();
+			if (file.path.startsWith(`${root.path}/`)) return file;
+			await this.app.fileManager.renameFile(file, freePath(file.basename));
+			return file;
+		}
+		let base = source.name.replace(/\.pdf$/i, '');
+		try {
+			base = safeName(base);
+		} catch {
+			base = 'PDF';
+		}
+		return this.app.vault.createBinary(freePath(base), source.data);
+	}
+
+	/** Writes a new notebook whose pages are the given PDF pages. */
+	public async createPdfNotebook(
+		title: string,
+		folderPath: string,
+		pdfPath: string,
+		pages: { page: number; size: PageDimensions }[],
+	): Promise<TFile> {
+		const file = await this.createNewNotebookFile(title, undefined, undefined, undefined, folderPath);
+		await this.app.vault.process(file, (raw) => {
+			const engine = new NotebookEngine(NotebookEngine.deserialize(raw));
+			const [blank] = engine.getPages();
+			engine.insertPdfPages(null, pdfPath, pages);
+			if (blank) engine.deletePage(blank.id);
+			return engine.serialize();
+		});
+		return file;
 	}
 
 	/** Moves a notebook to the trash (Obsidian's trash setting decides where). */

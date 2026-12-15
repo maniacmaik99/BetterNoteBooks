@@ -1,5 +1,7 @@
+import type { App } from 'obsidian';
 import { NotebookPage, PageImage, Stroke } from '../types';
-import { getPageDimensions } from '../utils/geometry';
+import { pageDimensions } from '../utils/geometry';
+import { pdfSourceFor } from '../pdf/pdf-source';
 import { applyStrokeStyle, drawBackgroundPattern, drawGeometricShape, drawStroke, fitToPage } from './stroke-renderer';
 
 /** Thumbnail width in CSS pixels. */
@@ -19,7 +21,32 @@ export class PageThumbnails {
 	private images = new Map<string, HTMLImageElement>();
 	private observer: IntersectionObserver | null = null;
 
-	constructor(private getPage: (pageId: string) => NotebookPage | undefined) {}
+	/** Small renders of PDF pages, one per thumbnail, keyed by what they show. */
+	private pdfThumbs = new Map<string, { key: string; canvas: HTMLCanvasElement | null }>();
+
+	constructor(
+		private getPage: (pageId: string) => NotebookPage | undefined,
+		private app?: App,
+	) {}
+
+	/** The rendered PDF page for a thumbnail, or null while it is being rendered. */
+	private pdfThumb(page: NotebookPage, scale: number): HTMLCanvasElement | null {
+		const ref = page.background === 'pdf' ? page.pdf : undefined;
+		if (!ref || !this.app) return null;
+		const key = `${ref.path}#${ref.page}@${scale}`;
+		const known = this.pdfThumbs.get(page.id);
+		if (known?.key === key) return known.canvas;
+		this.pdfThumbs.set(page.id, { key, canvas: null });
+		pdfSourceFor(this.app)
+			.render(ref, scale, { cache: false })
+			.then((canvas) => {
+				if (this.pdfThumbs.get(page.id)?.key !== key) return;
+				this.pdfThumbs.set(page.id, { key, canvas });
+				this.invalidate(page.id);
+			})
+			.catch(() => undefined);
+		return null;
+	}
 
 	/** Returns the (possibly not yet drawn) thumbnail canvas for a page. */
 	public get(pageId: string): HTMLCanvasElement {
@@ -121,7 +148,7 @@ export class PageThumbnails {
 		if (!page || !canvas) return;
 		this.dirty.delete(pageId);
 
-		const dims = getPageDimensions(page.format, page.orientation);
+		const dims = pageDimensions(page);
 		const cssW = THUMB_WIDTH;
 		const cssH = Math.round((THUMB_WIDTH * dims.height) / dims.width);
 		const dpr = Math.min(2, canvas.ownerDocument.defaultView?.devicePixelRatio ?? 1);
@@ -135,7 +162,8 @@ export class PageThumbnails {
 		}
 		const ctx = canvas.getContext('2d');
 		if (!ctx) return;
-		drawWholePage(ctx, page, w / dims.width, (img) => this.image(img, pageId), true);
+		const scale = w / dims.width;
+		drawWholePage(ctx, page, scale, (img) => this.image(img, pageId), true, this.pdfThumb(page, Math.ceil(scale * 8) / 8));
 	}
 
 	/** Image elements shared across thumbnails; a late load redraws the page. */
@@ -165,8 +193,10 @@ export function drawWholePage(
 	scale: number,
 	getImage: (img: PageImage) => HTMLImageElement | null,
 	thin: boolean,
+	/** Rendered PDF page for background 'pdf' (null: not rendered yet). */
+	pdf: CanvasImageSource | null = null,
 ): void {
-	const dims = getPageDimensions(page.format, page.orientation);
+	const dims = pageDimensions(page);
 	ctx.setTransform(1, 0, 0, 1, 0, 0);
 	ctx.globalAlpha = 1;
 	ctx.globalCompositeOperation = 'source-over';
@@ -175,6 +205,7 @@ export function drawWholePage(
 	ctx.setTransform(scale, 0, 0, scale, 0, 0);
 	const all = { minX: 0, minY: 0, maxX: dims.width, maxY: dims.height };
 	drawBackgroundPattern(ctx, page.background, dims.width, dims.height, all);
+	if (page.background === 'pdf' && pdf) ctx.drawImage(pdf, 0, 0, dims.width, dims.height);
 
 	if (page.background === 'image' && page.backgroundImage) {
 		const el = getImage(page.backgroundImage);

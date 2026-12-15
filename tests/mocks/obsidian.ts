@@ -44,3 +44,6 @@ export function debounce<T extends (...args: never[]) => unknown>(fn: T): T {
 	return fn;
 }
 export const Platform = { isDesktopApp: false };
+export function loadPdfJs(): Promise<unknown> {
+	return Promise.reject(new Error('PDF.js is not available in tests'));
+}

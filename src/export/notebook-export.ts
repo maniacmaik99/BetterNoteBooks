@@ -3,10 +3,12 @@ import { drawWholePage } from '../engine/page-thumbnail';
 import { drawBackgroundPattern, drawStroke, fitToPage } from '../engine/stroke-renderer';
 import { mimeForExtension } from '../storage/image-files';
 import { NotebookPage, PageImage } from '../types';
-import { getPageDimensions } from '../utils/geometry';
+import { pageDimensions } from '../utils/geometry';
 import type { ExportTarget } from './export-target';
 import { PdfDocument, PdfImage, PdfPage } from './pdf-writer';
 import { t } from '../i18n';
+import { pdfSourceFor } from '../pdf/pdf-source';
+import { mergeWithOriginals, unreadablePdfs } from './pdf-merge';
 
 export type ExportFormat = 'pdf' | 'png';
 
@@ -22,6 +24,8 @@ export interface ExportOptions {
 
 /** PNG resolution in pixels per page unit (2 = 192 dpi). */
 const PNG_SCALE = 2;
+/** Resolution of PDF pages exported as pictures (encrypted originals): about 200 dpi. */
+const PDF_PICTURE_SCALE = 2;
 /** Longest image side in a PDF: enough for print without huge files. */
 const MAX_EXPORT_SIDE = 2400;
 
@@ -35,13 +39,20 @@ export async function exportPages(app: App, notebook: TFile, options: ExportOpti
 	const images = new ExportImages(app);
 	try {
 		if (options.format === 'pdf') {
-			const data = await buildPdf(notebook.basename, images, options);
+			const usesPdf = options.pages.some((p) => p.background === 'pdf' && p.pdf);
+			const source = pdfSourceFor(app);
+			const read = (path: string) => source.bytes(path);
+			// Encrypted originals cannot be copied: those pages get the PDF page as a picture
+			const pictures = usesPdf ? await unreadablePdfs(options.pages, read) : new Set<string>();
+			let data = await buildPdf(app, notebook.basename, images, options, pictures);
+			// PDF pages: the original page goes under the annotations
+			if (usesPdf) data = await mergeWithOriginals(data, options.pages, read);
 			await target.write(`${exportName(notebook, options)}.pdf`, toArrayBuffer(data));
 			return;
 		}
 		let done = 0;
 		for (const page of options.pages) {
-			const data = await renderPng(page, images, options.withPattern);
+			const data = await renderPng(app, page, images, options.withPattern);
 			await target.write(`${notebook.basename} - ${pageLabel([page])}.png`, data);
 			options.onProgress?.(++done, options.pages.length);
 			await nextTask();
@@ -51,12 +62,27 @@ export async function exportPages(app: App, notebook: TFile, options: ExportOpti
 	}
 }
 
-async function buildPdf(title: string, images: ExportImages, options: ExportOptions): Promise<Uint8Array> {
+async function buildPdf(
+	app: App,
+	title: string,
+	images: ExportImages,
+	options: ExportOptions,
+	pdfPictures: Set<string>,
+): Promise<Uint8Array> {
 	const pdf = new PdfDocument(title);
 	let done = 0;
 	for (const page of options.pages) {
-		const dims = getPageDimensions(page.format, page.orientation);
+		const dims = pageDimensions(page);
 		const out = pdf.addPage(dims.width, dims.height);
+		if (page.background === 'pdf' && page.pdf && pdfPictures.has(page.pdf.path)) {
+			const canvas = await pdfSourceFor(app).render(page.pdf, PDF_PICTURE_SCALE, { cache: false });
+			try {
+				out.drawImage(await encodeImage(canvas, canvas.width), 0, 0, dims.width, dims.height);
+			} finally {
+				canvas.width = 0;
+				canvas.height = 0;
+			}
+		}
 		if (page.background === 'image' && page.backgroundImage) {
 			const image = await images.forPdf(page.backgroundImage, dims.width);
 			if (image) {
@@ -93,8 +119,8 @@ export function drawPdfPage(
 	}
 }
 
-async function renderPng(page: NotebookPage, images: ExportImages, withPattern: boolean): Promise<ArrayBuffer> {
-	const dims = getPageDimensions(page.format, page.orientation);
+async function renderPng(app: App, page: NotebookPage, images: ExportImages, withPattern: boolean): Promise<ArrayBuffer> {
+	const dims = pageDimensions(page);
 	const elements = new Map<string, HTMLImageElement>();
 	for (const img of [...page.images, ...(page.backgroundImage ? [page.backgroundImage] : [])]) {
 		const el = await images.element(img);
@@ -106,8 +132,10 @@ async function renderPng(page: NotebookPage, images: ExportImages, withPattern: 
 	try {
 		const ctx = canvas.getContext('2d');
 		if (!ctx) throw new Error(t('crop_no_context'));
-		const shown: NotebookPage = withPattern || page.background === 'image' ? page : { ...page, background: 'blank' };
-		drawWholePage(ctx, shown, PNG_SCALE, (img) => elements.get(img.id) ?? null, false);
+		const keep = withPattern || page.background === 'image' || page.background === 'pdf';
+		const shown: NotebookPage = keep ? page : { ...page, background: 'blank' };
+		const pdf = page.background === 'pdf' && page.pdf ? await pdfSourceFor(app).render(page.pdf, PNG_SCALE, { cache: false }) : null;
+		drawWholePage(ctx, shown, PNG_SCALE, (img) => elements.get(img.id) ?? null, false, pdf);
 		return await (await canvasBlob(canvas, 'image/png')).arrayBuffer();
 	} finally {
 		canvas.width = 0;
@@ -170,11 +198,13 @@ function loadElement(src: string): Promise<HTMLImageElement | null> {
 	});
 }
 
-async function encodeImage(el: HTMLImageElement, targetWidth: number): Promise<PdfImage> {
-	const ratio = Math.min(targetWidth / el.naturalWidth, MAX_EXPORT_SIDE / Math.max(el.naturalWidth, el.naturalHeight));
+async function encodeImage(el: HTMLImageElement | HTMLCanvasElement, targetWidth: number): Promise<PdfImage> {
+	const naturalWidth = el instanceof HTMLImageElement ? el.naturalWidth : el.width;
+	const naturalHeight = el instanceof HTMLImageElement ? el.naturalHeight : el.height;
+	const ratio = Math.min(targetWidth / naturalWidth, MAX_EXPORT_SIDE / Math.max(naturalWidth, naturalHeight));
 	const canvas = createEl('canvas');
-	const width = (canvas.width = Math.max(1, Math.round(el.naturalWidth * ratio)));
-	const height = (canvas.height = Math.max(1, Math.round(el.naturalHeight * ratio)));
+	const width = (canvas.width = Math.max(1, Math.round(naturalWidth * ratio)));
+	const height = (canvas.height = Math.max(1, Math.round(naturalHeight * ratio)));
 	try {
 		const ctx = canvas.getContext('2d', { willReadFrequently: true });
 		if (!ctx) throw new Error(t('crop_no_context'));

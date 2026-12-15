@@ -3,8 +3,9 @@ import { NotebookEngine } from '../engine/notebook-engine';
 import { drawWholePage } from '../engine/page-thumbnail';
 import { ImageFiles } from '../storage/image-files';
 import { NotebookDocument, NotebookPage, PageImage } from '../types';
-import { getPageDimensions } from '../utils/geometry';
+import { pageDimensions } from '../utils/geometry';
 import { t } from '../i18n';
+import { pdfSourceFor } from '../pdf/pdf-source';
 
 /** Never render an embed wider than this (device px): plenty for reading, cheap on CPU. */
 const MAX_RENDER_WIDTH = 1600;
@@ -49,6 +50,8 @@ export class NotebookPageEmbed extends Component {
 	private imageEls = new Map<string, HTMLImageElement>();
 	private visible = false;
 	private renderedWidth = 0;
+	/** Rendered PDF page for a 'pdf' background, keyed by what it shows. */
+	private pdfRender: { key: string; canvas: HTMLCanvasElement | null } | null = null;
 	private observers: { disconnect(): void }[] = [];
 
 	constructor(
@@ -165,7 +168,7 @@ export class NotebookPageEmbed extends Component {
 		const page = this.page;
 		const canvas = this.canvas;
 		if (!page || !canvas || !this.visible) return;
-		const dims = getPageDimensions(page.format, page.orientation);
+		const dims = pageDimensions(page);
 
 		const requested = Number(this.containerEl.getAttribute('width')) || 0;
 		const available = this.containerEl.clientWidth || dims.width;
@@ -183,6 +186,33 @@ export class NotebookPageEmbed extends Component {
 		canvas.style.height = `${cssH}px`;
 		const ctx = canvas.getContext('2d');
 		if (!ctx) return;
-		drawWholePage(ctx, page, w / dims.width, (img: PageImage) => this.imageEls.get(img.id) ?? null, false);
+		drawWholePage(
+			ctx,
+			page,
+			w / dims.width,
+			(img: PageImage) => this.imageEls.get(img.id) ?? null,
+			false,
+			this.pdfFor(page, w / dims.width),
+		);
+	}
+
+	/** The PDF page under an embedded page; renders it once and redraws when ready. */
+	private pdfFor(page: NotebookPage, scale: number): HTMLCanvasElement | null {
+		const ref = page.background === 'pdf' ? page.pdf : undefined;
+		if (!ref) return null;
+		const rounded = Math.ceil(scale * 8) / 8;
+		const key = `${ref.path}#${ref.page}@${rounded}`;
+		if (this.pdfRender?.key === key) return this.pdfRender.canvas;
+		this.pdfRender = { key, canvas: null };
+		pdfSourceFor(this.app)
+			.render(ref, rounded, { cache: false })
+			.then((canvas) => {
+				if (this.pdfRender?.key !== key) return;
+				this.pdfRender = { key, canvas };
+				this.renderedWidth = 0;
+				this.render();
+			})
+			.catch(() => undefined);
+		return null;
 	}
 }

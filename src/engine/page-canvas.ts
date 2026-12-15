@@ -1,3 +1,4 @@
+import { PdfBackgroundSlot } from './pdf-background-slot';
 import { App, Notice, setIcon, Menu } from 'obsidian';
 import {
 	NotebookPage,
@@ -19,7 +20,7 @@ import {
 	computeShapeBoundingBox,
 	isPointNearStroke,
 	isPointInsideOrNearShape,
-	getPageDimensions,
+	pageDimensions,
 } from '../utils/geometry';
 import { recognizeShape } from '../utils/shape-recognizer';
 import { eraseFromStroke } from '../utils/eraser';
@@ -41,6 +42,7 @@ import {
 import { notePenActivity } from './palm-rejection';
 import { cloneStroke, cloneImage } from '../utils/clone';
 import { t } from '../i18n';
+import { PdfMissingError, pdfSourceFor } from '../pdf/pdf-source';
 
 /** Live ink settings, read on every stroke so settings changes apply immediately. */
 export interface InkSettings {
@@ -122,6 +124,9 @@ export class PageCanvas {
 	public cssHeight = 1123;
 	private scale = 1;
 	private isVisible = false;
+	/** Rendered PDF page under this page (background 'pdf'), and what it shows. */
+	private pdfSlot = new PdfBackgroundSlot<HTMLCanvasElement>();
+	private pdfError: string | null = null;
 	private needsFullRedraw = true;
 
 	// Redraw scheduling (one redraw per animation frame, limited to the dirty region)
@@ -214,7 +219,7 @@ export class PageCanvas {
 		this.pageLabelEl = pageHeader.createSpan({ cls: 'betternotebook-page-label' });
 		this.updateHeader();
 
-		const dims = getPageDimensions(page.format, page.orientation);
+		const dims = pageDimensions(page);
 		this.cssWidth = dims.width;
 		this.cssHeight = dims.height;
 		this.pageEl.style.width = `${this.cssWidth}px`;
@@ -295,7 +300,7 @@ export class PageCanvas {
 	}
 
 	public updateDimensions(): void {
-		const dims = getPageDimensions(this.page.format, this.page.orientation);
+		const dims = pageDimensions(this.page);
 		this.cssWidth = dims.width;
 		this.cssHeight = dims.height;
 		this.pageEl.style.width = `${this.cssWidth}px`;
@@ -343,6 +348,7 @@ export class PageCanvas {
 	private releaseBackingStore(): void {
 		this.canvas.width = 0;
 		this.canvas.height = 0;
+		this.pdfSlot.release();
 		if (this.liveCanvas && !this.isDrawing) {
 			this.liveCanvas.remove();
 			this.liveCanvas = null;
@@ -369,8 +375,50 @@ export class PageCanvas {
 			}
 			this.needsFullRedraw = true;
 		}
+		this.ensurePdfPage();
 		if (this.needsFullRedraw || force) {
 			this.redrawNow(null);
+		}
+	}
+
+	/**
+	 * Requests the PDF page at the current resolution. Only called when the page
+	 * becomes visible or the zoom settles: drawing never renders the PDF.
+	 */
+	private ensurePdfPage(): void {
+		const ref = this.page.background === 'pdf' ? this.page.pdf : undefined;
+		if (!ref || !this.app || !this.isVisible) return;
+		const scale = this.targetScale();
+		const key = `${ref.path}#${ref.page}@${scale}`;
+		if (!this.pdfSlot.want(key)) return;
+		pdfSourceFor(this.app)
+			.render(ref, scale)
+			.then((canvas) => {
+				// Dropped if the page was hidden or zoomed meanwhile
+				if (!this.pdfSlot.deliver(key, canvas)) return;
+				this.pdfError = null;
+				this.requestRedraw(null);
+			})
+			.catch((err: unknown) => {
+				if (!this.pdfSlot.fail(key)) return;
+				this.pdfError = err instanceof PdfMissingError ? `${t('pdf_missing')} ${ref.path}` : t('pdf_render_failed');
+				this.requestRedraw(null);
+			});
+	}
+
+	/** Draws the PDF page (or why it is missing) as the paper of this page. */
+	private drawPdfBackground(ctx: CanvasRenderingContext2D): void {
+		if (this.page.background !== 'pdf') return;
+		const bitmap = this.pdfSlot.bitmap?.value;
+		if (bitmap && bitmap.width > 0) {
+			ctx.drawImage(bitmap, 0, 0, this.cssWidth, this.cssHeight);
+		} else if (this.pdfError) {
+			ctx.save();
+			ctx.fillStyle = '#94a3b8';
+			ctx.font = '16px sans-serif';
+			ctx.textAlign = 'center';
+			ctx.fillText(this.pdfError, this.cssWidth / 2, this.cssHeight / 2, this.cssWidth - 40);
+			ctx.restore();
 		}
 	}
 
@@ -482,6 +530,7 @@ export class PageCanvas {
 		ctx.setTransform(s, 0, 0, s, 0, 0);
 
 		drawBackgroundPattern(ctx, this.page.background, this.cssWidth, this.cssHeight, area);
+		this.drawPdfBackground(ctx);
 
 		if (this.page.background === 'image' && this.page.backgroundImage?.src) {
 			const el = this.getImageElement(this.page.backgroundImage);

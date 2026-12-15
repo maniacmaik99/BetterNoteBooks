@@ -6,8 +6,11 @@ import {
 	PageFormat,
 	PageOrientation,
 	PageBackground,
+	PageDimensions,
+	PdfPageRef,
 } from '../types';
 import { t } from '../i18n';
+import { closestFormat } from '../utils/geometry';
 
 export function getPageDisplayName(page: NotebookPage): string {
 	if (!page.title) {
@@ -38,6 +41,7 @@ export interface PageSnapshot {
 export type NotebookAction =
 	| { type: 'page_edit'; pageId: string; before: PageSnapshot; after: PageSnapshot }
 	| { type: 'add_page'; page: NotebookPage; index: number }
+	| { type: 'add_pages'; pages: NotebookPage[]; index: number }
 	| { type: 'delete_page'; page: NotebookPage; index: number };
 
 function sameItems<T>(a: T[], b: T[]): boolean {
@@ -126,6 +130,7 @@ export class NotebookEngine {
 		background: PageBackground = 'ruled',
 		group?: string,
 		backgroundImage?: PageImage,
+		extra?: { pdf?: PdfPageRef; size?: PageDimensions },
 	): NotebookPage {
 		const pageNumber = this.document.pages.length + 1;
 		if (!this.document.groups || !Array.isArray(this.document.groups) || this.document.groups.length === 0) {
@@ -141,6 +146,8 @@ export class NotebookEngine {
 			orientation: orientation || 'portrait',
 			background: background || 'ruled',
 			...(backgroundImage ? { backgroundImage } : {}),
+			...(extra?.pdf ? { pdf: { ...extra.pdf } } : {}),
+			...(extra?.size ? { size: { ...extra.size } } : {}),
 			strokes: [],
 			images: [],
 		};
@@ -192,6 +199,8 @@ export class NotebookEngine {
 				bbox: s.bbox ? { ...s.bbox } : undefined,
 			})),
 			images: page.images.map((img) => ({ ...img })),
+			...(page.pdf ? { pdf: { ...page.pdf } } : {}),
+			...(page.size ? { size: { ...page.size } } : {}),
 			id: `page_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
 			pageNumber,
 			title: `${page.title} (Kopie)`,
@@ -206,6 +215,41 @@ export class NotebookEngine {
 
 		this.touch();
 		return duplicated;
+	}
+
+	/**
+	 * Inserts one page per PDF page after `afterPageId` (or at the end), as a
+	 * single undo step.
+	 */
+	public insertPdfPages(
+		afterPageId: string | null,
+		path: string,
+		pages: { page: number; size: PageDimensions }[],
+	): NotebookPage[] {
+		const after = afterPageId ? this.document.pages.findIndex((p) => p.id === afterPageId) : -1;
+		const index = after >= 0 ? after + 1 : this.document.pages.length;
+		const group = (afterPageId ? this.getPage(afterPageId)?.group : undefined) ?? this.document.groups?.[0] ?? 'Standard';
+		const created = pages.map(({ page, size }, i): NotebookPage => {
+			const { format, orientation } = closestFormat(size);
+			return {
+				id: `page_${Date.now()}_${i}_${Math.random().toString(36).substring(2, 6)}`,
+				pageNumber: 0,
+				title: '',
+				group,
+				format,
+				orientation,
+				background: 'pdf',
+				pdf: { path, page },
+				size: { width: size.width, height: size.height },
+				strokes: [],
+				images: [],
+			};
+		});
+		this.document.pages.splice(index, 0, ...created);
+		this.reindexPages();
+		this.pushAction({ type: 'add_pages', pages: created, index });
+		this.touch();
+		return created;
 	}
 
 	public setPageGroup(pageId: string, group: string): void {
@@ -298,6 +342,12 @@ export class NotebookEngine {
 				this.reindexPages();
 				break;
 			}
+			case 'add_pages': {
+				const ids = new Set(action.pages.map((p) => p.id));
+				this.document.pages = this.document.pages.filter((p) => !ids.has(p.id));
+				this.reindexPages();
+				break;
+			}
 			case 'delete_page': {
 				this.document.pages.splice(action.index, 0, action.page);
 				this.reindexPages();
@@ -321,6 +371,11 @@ export class NotebookEngine {
 			}
 			case 'add_page': {
 				this.document.pages.splice(action.index, 0, action.page);
+				this.reindexPages();
+				break;
+			}
+			case 'add_pages': {
+				this.document.pages.splice(action.index, 0, ...action.pages);
 				this.reindexPages();
 				break;
 			}

@@ -6,6 +6,8 @@ import {
 	PageOrientation,
 	PAGE_FORMAT_DIMENSIONS,
 	GeometricShape,
+	NotebookPage,
+	PageDimensions,
 } from '../types';
 
 /**
@@ -301,6 +303,44 @@ export function isPointNearStroke(
 	}
 
 	return false;
+}
+
+/** CSS px per PDF point (96 dpi vs. 72 dpi). */
+const PX_PER_PT = 1 / 0.75;
+
+/** Size of a page: its own size if it has one (PDF pages), else its format. */
+export function pageDimensions(page: Pick<NotebookPage, 'format' | 'orientation' | 'size'>): PageDimensions {
+	if (page.size) return { width: page.size.width, height: page.size.height };
+	return getPageDimensions(page.format, page.orientation);
+}
+
+/** Displayed size in CSS px of a PDF page from its CropBox (pt) and rotation. */
+export function pdfPageSize(view: [number, number, number, number], rotate: number): PageDimensions {
+	const w = Math.round(Math.abs(view[2] - view[0]) * PX_PER_PT);
+	const h = Math.round(Math.abs(view[3] - view[1]) * PX_PER_PT);
+	const quarterTurns = (((Math.round(rotate / 90) % 4) + 4) % 4);
+	return quarterTurns % 2 === 1 ? { width: h, height: w } : { width: w, height: h };
+}
+
+/** Format and orientation nearest to a size (for code that still reads them). */
+export function closestFormat(size: PageDimensions): { format: PageFormat; orientation: PageOrientation } {
+	const orientation: PageOrientation = size.width > size.height ? 'landscape' : 'portrait';
+	let best: PageFormat = 'a4';
+	let bestDist = Infinity;
+	for (const format of Object.keys(PAGE_FORMAT_DIMENSIONS) as PageFormat[]) {
+		const d = getPageDimensions(format, orientation);
+		const dist = (d.width - size.width) ** 2 + (d.height - size.height) ** 2;
+		if (dist < bestDist) {
+			bestDist = dist;
+			best = format;
+		}
+	}
+	return { format: best, orientation };
+}
+
+/** Size for a page added after `prev`: a PDF page's size carries over, so notes fit next to a slide. */
+export function newPageSize(prev: NotebookPage | undefined): PageDimensions | undefined {
+	return prev?.pdf && prev.size ? { width: prev.size.width, height: prev.size.height } : undefined;
 }
 
 /**

@@ -42,7 +42,7 @@ export class NotebookSidebar {
 		this.app = app;
 		this.engine = engine;
 		this.callbacks = callbacks;
-		this.thumbnails = new PageThumbnails((id) => this.engine.getPage(id));
+		this.thumbnails = new PageThumbnails((id) => this.engine.getPage(id), app);
 
 		this.containerEl = parentEl.createDiv({
 			cls: 'betternotebook-sidebar has-thumbnails',

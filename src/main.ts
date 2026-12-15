@@ -1,4 +1,4 @@
-import { Plugin, WorkspaceLeaf, Notice, TFile } from 'obsidian';
+import { Plugin, WorkspaceLeaf, Notice, TAbstractFile, TFile, TFolder } from 'obsidian';
 import { VIEW_TYPE_DRAWING, DrawingView } from './ui/drawing-view';
 import { BetterNotebookSettings, DEFAULT_SETTINGS } from './types';
 import { BetterNotebookSettingTab } from './settings';
@@ -7,6 +7,8 @@ import { setLanguage, t } from './i18n';
 import { runAllBenchmarks } from './utils/benchmark';
 import { PenDiagnostics } from './ui/pen-diagnostics';
 import { EmbedContext, NotebookPageEmbed } from './ui/page-embed';
+import { disposePdfSource, pdfSourceFor } from './pdf/pdf-source';
+import { PdfImportModal } from './ui/pdf-import-modal';
 
 /** Obsidian's (undocumented) registry for ![[embeds]] of custom file types. */
 interface EmbedRegistry {
@@ -22,6 +24,22 @@ export default class BetterNotebookPlugin extends Plugin {
 	private penDiagnostics: PenDiagnostics | null = null;
 
 	async onload(): Promise<void> {
+		// Keep PDF pages pointing at their PDF when it (or a folder above it) is renamed or moved
+		this.registerEvent(
+			this.app.vault.on('rename', (file, oldPath) => {
+				if (file instanceof TFolder || (file instanceof TFile && file.extension.toLowerCase() === 'pdf')) {
+					pdfSourceFor(this.app).forget(oldPath);
+					void this.followRenamedPdf(oldPath, file.path);
+				}
+			}),
+		);
+		// A replaced or deleted PDF is loaded again on its next use
+		const forgetPdf = (file: TAbstractFile) => {
+			if (file instanceof TFile && file.extension.toLowerCase() === 'pdf') pdfSourceFor(this.app).forget(file.path);
+		};
+		this.registerEvent(this.app.vault.on('modify', forgetPdf));
+		this.registerEvent(this.app.vault.on('delete', forgetPdf));
+
 		await this.loadSettings();
 		setLanguage(this.settings.language);
 
@@ -57,6 +75,25 @@ export default class BetterNotebookPlugin extends Plugin {
 				})();
 			},
 		});
+
+		this.addCommand({
+			id: 'import-pdf',
+			name: t('pdf_import'),
+			callback: () => this.openPdfImport(),
+		});
+
+		// Right-click on a PDF: import it as notebook pages
+		this.registerEvent(
+			this.app.workspace.on('file-menu', (menu, file) => {
+				if (!(file instanceof TFile) || file.extension.toLowerCase() !== 'pdf') return;
+				menu.addItem((item) =>
+					item
+						.setTitle(t('pdf_import_annotate'))
+						.setIcon('pencil')
+						.onClick(() => this.openPdfImport(file)),
+				);
+			}),
+		);
 
 		this.addCommand({
 			id: 'open-notebook-file',
@@ -227,6 +264,7 @@ export default class BetterNotebookPlugin extends Plugin {
 	}
 
 	onunload(): void {
+		disposePdfSource(this.app);
 		this.penDiagnostics?.close();
 		const embeds = this.embedRegistry();
 		if (embeds?.isExtensionRegistered('bnp')) embeds.unregisterExtension('bnp');
@@ -282,5 +320,36 @@ export default class BetterNotebookPlugin extends Plugin {
 				leaf.view.onLanguageChanged();
 			}
 		}
+	}
+
+	/** Updates PDF references in open notebooks and in every notebook file. */
+	private async followRenamedPdf(oldPath: string, newPath: string): Promise<void> {
+		const open = new Set<string>();
+		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_DRAWING)) {
+			if (leaf.view instanceof DrawingView && leaf.view.file) {
+				open.add(leaf.view.file.path);
+				leaf.view.onPdfRenamed(oldPath, newPath);
+			}
+		}
+		try {
+			await new NotebookStore(this.app, this).rewritePdfReferences(oldPath, newPath, open);
+		} catch (err) {
+			console.error('BetterNoteBooks: could not update PDF references', err);
+		}
+	}
+
+	/** Opens the PDF import; "insert" goes into the most recently used notebook view. */
+	private openPdfImport(preset?: TFile): void {
+		const active = this.app.workspace.getActiveViewOfType(DrawingView);
+		const view =
+			active ??
+			this.app.workspace
+				.getLeavesOfType(VIEW_TYPE_DRAWING)
+				.map((leaf) => leaf.view)
+				.find((v): v is DrawingView => v instanceof DrawingView) ??
+			null;
+		new PdfImportModal(this, view, preset, (file) => {
+			if (file !== view?.file) void this.activateView(file);
+		}).open();
 	}
 }

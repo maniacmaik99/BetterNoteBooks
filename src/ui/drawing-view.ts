@@ -1,4 +1,5 @@
-import { TextFileView, WorkspaceLeaf, setIcon, Notice, TFile, TFolder, Menu, normalizePath } from 'obsidian';
+import { App, TextFileView, WorkspaceLeaf, setIcon, Notice, TFile, TFolder, Menu, Scope, normalizePath } from 'obsidian';
+import { pdfSourceFor } from '../pdf/pdf-source';
 import type BetterNotebookPlugin from '../main';
 import {
 	StrokeStyle,
@@ -15,6 +16,7 @@ import {
 	LassoSelectionMode,
 	DEFAULT_LASSO_FILTER,
 	DEFAULT_PALETTE_COLORS,
+	PageDimensions,
 } from '../types';
 import { PageCanvas, InkSettings } from '../engine/page-canvas';
 import { RadialMenu } from './radial-menu';
@@ -24,6 +26,9 @@ import { NotebookSidebar } from './notebook-sidebar';
 import { DEFAULT_NOTEBOOK_NAME, FolderExistsError, NotebookStore } from '../storage/notebook-store';
 import { NotebookFolder, folderContents, folderLabel, listFolders } from '../storage/notebook-folders';
 import { ConfirmModal } from './confirm-modal';
+import { rewritePdfPaths } from '../pdf/pdf-references';
+import { PdfImportModal } from './pdf-import-modal';
+import { closestFormat, newPageSize } from '../utils/geometry';
 import { PageSettingsModal } from './page-settings-modal';
 import { DefaultPageSettingsModal } from './default-page-settings-modal';
 import { ColorPickerModal } from './color-picker-modal';
@@ -126,6 +131,28 @@ export class DrawingView extends TextFileView {
 		super(leaf);
 		this.plugin = plugin;
 		this.store = new NotebookStore(plugin.app, plugin);
+
+		// Undo / redo keys while this notebook has focus (not in Markdown notes)
+		this.scope = new Scope(this.app.scope);
+		// In a text field (page search, page title) the keys keep editing the text
+		const typing = () => {
+			const el = this.containerEl.ownerDocument.activeElement;
+			return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el as HTMLElement | null)?.isContentEditable === true;
+		};
+		const undo = (): boolean => {
+			if (typing()) return true;
+			this.applyHistory(this.engine.undo());
+			return false;
+		};
+		const redo = (): boolean => {
+			if (typing()) return true;
+			this.applyHistory(this.engine.redo());
+			return false;
+		};
+		this.scope.register(['Mod'], 'z', undo);
+		this.scope.register(['Mod', 'Shift'], 'z', redo);
+		this.scope.register(['Mod'], 'y', redo);
+
 		this.stylusOnlyMode = plugin.settings?.stylusOnlyMode ?? false;
 
 		// Respect user's default settings when instantiating new notebook
@@ -252,6 +279,12 @@ export class DrawingView extends TextFileView {
 		);
 		this.pageCanvases.forEach((pc) => pc.destroy());
 		this.pageCanvases.clear();
+		releaseUnusedPdfs(this.app);
+	}
+
+	/** PDF paths this notebook shows. */
+	public pdfPaths(): string[] {
+		return this.engine.getPages().flatMap((p) => (p.background === 'pdf' && p.pdf ? [p.pdf.path] : []));
 	}
 
 	public async onOpen(): Promise<void> {
@@ -1384,7 +1417,17 @@ export class DrawingView extends TextFileView {
 		const orientation = template?.orientation ?? (this.plugin.settings?.defaultOrientation || 'portrait');
 		const background = bgOverride || this.plugin.settings?.defaultBackground || 'ruled';
 
-		const newPage = this.engine.createPage(format, orientation, background, undefined, template?.image);
+		// After a PDF page, a plain page gets the same size (room for notes next to a slide)
+		const pages = this.engine.getPages();
+		const size = formatOverride || template ? undefined : newPageSize(pages[pages.length - 1]);
+		const newPage = this.engine.createPage(
+			size ? closestFormat(size).format : format,
+			size ? closestFormat(size).orientation : orientation,
+			background,
+			undefined,
+			template?.image,
+			size ? { size } : undefined,
+		);
 
 		if (this.bottomAddButtonEl) {
 			this.bottomAddButtonEl.remove();
@@ -2526,6 +2569,35 @@ export class DrawingView extends TextFileView {
 		await this.leaf.openFile(next);
 	}
 
+	/** Inserts PDF pages after the current page (one undo step) and shows them. */
+	public insertPdfPages(path: string, pages: { page: number; size: PageDimensions }[]): void {
+		const inserted = this.engine.insertPdfPages(this.activePageId, path, pages);
+		this.renderAllPages();
+		this.sidebar.refresh();
+		this.updatePageIndicator();
+		this.scheduleSave();
+		const first = inserted[0];
+		if (first) {
+			this.activePageId = first.id;
+			this.sidebar.setActivePageId(first.id);
+			window.setTimeout(() => this.scrollToPage(first.id), 30);
+		}
+	}
+
+	/** Opens the PDF import for this notebook. */
+	public openPdfImport(): void {
+		new PdfImportModal(this.plugin, this, undefined, (file) => {
+			if (file !== this.file) void this.leaf.openFile(file);
+		}).open();
+	}
+
+	/** A PDF (or a folder above it) was renamed: point this notebook's PDF pages at the new path. */
+	public onPdfRenamed(oldPath: string, newPath: string): void {
+		if (!rewritePdfPaths(this.engine.getDocument(), oldPath, newPath)) return;
+		this.scheduleSave();
+		this.renderAllPages();
+	}
+
 	private confirmDeleteNotebook(): void {
 		const file = this.file;
 		if (!file) return;
@@ -2666,6 +2738,13 @@ export class DrawingView extends TextFileView {
 					.setTitle(`${t('notebook_move_to_folder')}…`)
 					.setIcon('folder-input')
 					.onClick(() => this.openMoveToFolderMenu(e)),
+			);
+
+			menu.addItem((item) =>
+				item
+					.setTitle(`${t('pdf_import')}…`)
+					.setIcon('file-input')
+					.onClick(() => this.openPdfImport()),
 			);
 
 			menu.addItem((item) =>
@@ -2842,7 +2921,23 @@ export class DrawingView extends TextFileView {
 		this.imageFiles.dispose();
 
 		await super.onClose();
+		releaseUnusedPdfs(this.app, this);
 	}
+}
+
+/**
+ * Closes the PDFs no open notebook shows (after a notebook closed or switched
+ * files). Waits a moment so a newly opened notebook's pages count.
+ */
+function releaseUnusedPdfs(app: App, closing?: DrawingView): void {
+	window.setTimeout(() => {
+		const keep = new Set<string>();
+		for (const leaf of app.workspace.getLeavesOfType(VIEW_TYPE_DRAWING)) {
+			const view = leaf.view;
+			if (view instanceof DrawingView && view !== closing) for (const path of view.pdfPaths()) keep.add(path);
+		}
+		pdfSourceFor(app).retainOnly(keep);
+	}, 2000);
 }
 
 /** Longest side of an inserted image. Larger photos only bloat the notebook file. */
