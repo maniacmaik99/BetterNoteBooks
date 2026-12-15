@@ -1193,7 +1193,8 @@
 	position: absolute;
 	width: 14px;
 	height: 14px;
-	transform: translate(-50%, -50%);
+	transform-origin: 0 0;
+	transform: scale(var(--bnb-ui-scale, 1)) translate(-50%, -50%);
 	border-radius: 50%;
 	background-color: #ffffff;
 	border: 2.5px solid var(--interactive-accent);
@@ -1206,7 +1207,7 @@
 
 .betternotebook-shape-handle:hover,
 .betternotebook-shape-handle.is-dragging {
-	transform: translate(-50%, -50%) scale(1.4);
+	transform: scale(calc(var(--bnb-ui-scale, 1) * 1.4)) translate(-50%, -50%);
 	background-color: var(--interactive-accent);
 	cursor: grabbing;
 }
@@ -1263,7 +1264,8 @@
 /* Floating Action Bar above or below selected shape */
 .betternotebook-shape-floating-bar {
 	position: absolute;
-	transform: translate(-50%, -100%);
+	transform-origin: 0 0;
+	transform: scale(var(--bnb-ui-scale, 1)) translate(-50%, -100%);
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
@@ -1279,7 +1281,7 @@
 }
 
 .betternotebook-shape-floating-bar.is-flipped-below {
-	transform: translate(-50%, 0);
+	transform: scale(var(--bnb-ui-scale, 1)) translate(-50%, 0);
 }
 
 @keyframes shapeBarFadeIn {
@@ -1372,6 +1374,8 @@
 
 .betternotebook-image-delete-btn {
 	position: absolute;
+	transform: scale(var(--bnb-ui-scale, 1));
+	transform-origin: 12px 10px;
 	top: -10px;
 	right: -10px;
 	width: 22px;
@@ -1391,6 +1395,8 @@
 
 .betternotebook-image-lock-btn {
 	position: absolute;
+	transform: scale(var(--bnb-ui-scale, 1));
+	transform-origin: 40px 10px;
 	top: -10px;
 	right: 18px;
 	width: 22px;
@@ -1410,6 +1416,7 @@
 
 .betternotebook-image-lock-badge {
 	position: absolute;
+	transform-origin: 14px 10px;
 	top: -10px;
 	right: -10px;
 	width: 24px;
@@ -1427,20 +1434,20 @@
 	pointer-events: none;
 	touch-action: none;
 	opacity: 0;
-	transform: scale(0.8);
+	transform: scale(calc(var(--bnb-ui-scale, 1) * 0.8));
 	transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1), transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.15s ease;
 }
 
 .betternotebook-image-lock-badge.is-visible {
 	opacity: 0.92;
 	pointer-events: auto;
-	transform: scale(1);
+	transform: scale(var(--bnb-ui-scale, 1));
 }
 
 .betternotebook-image-lock-badge:hover {
 	opacity: 1;
 	pointer-events: auto;
-	transform: scale(1.15);
+	transform: scale(calc(var(--bnb-ui-scale, 1) * 1.15));
 	background-color: var(--interactive-accent);
 }
 
@@ -1456,6 +1463,7 @@
 
 .betternotebook-shape-lock-badge {
 	position: absolute;
+	transform-origin: 0 0;
 	width: 24px;
 	height: 24px;
 	background-color: rgba(15, 23, 42, 0.85);
@@ -1471,26 +1479,28 @@
 	pointer-events: none;
 	touch-action: none;
 	opacity: 0;
-	transform: translate(-50%, -50%) scale(0.8);
+	transform: scale(calc(var(--bnb-ui-scale, 1) * 0.8)) translate(-50%, -50%);
 	transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1), transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.15s ease;
 }
 
 .betternotebook-shape-lock-badge.is-visible {
 	opacity: 0.92;
 	pointer-events: auto;
-	transform: translate(-50%, -50%) scale(1);
+	transform: scale(var(--bnb-ui-scale, 1)) translate(-50%, -50%);
 }
 
 .betternotebook-shape-lock-badge:hover {
 	opacity: 1;
 	pointer-events: auto;
-	transform: translate(-50%, -50%) scale(1.15);
+	transform: scale(calc(var(--bnb-ui-scale, 1) * 1.15)) translate(-50%, -50%);
 	background-color: var(--interactive-accent);
 }
 
 
 .betternotebook-image-resize-handle {
 	position: absolute;
+	transform: scale(var(--bnb-ui-scale, 1));
+	transform-origin: 9px 9px;
 	bottom: -9px;
 	right: -9px;
 	width: 18px;
@@ -1507,6 +1517,8 @@
 
 .betternotebook-image-crop-btn {
 	position: absolute;
+	transform: scale(var(--bnb-ui-scale, 1));
+	transform-origin: 10px 10px;
 	top: -10px;
 	left: -10px;
 	width: 22px;
@@ -1825,6 +1837,7 @@ input.betternotebook-hidden-input,
 
 .betternotebook-lasso-handle {
 	position: absolute;
+	transform: scale(var(--bnb-ui-scale, 1));
 	width: 14px;
 	height: 14px;
 	background: var(--background-primary, #ffffff);
@@ -1839,7 +1852,7 @@ input.betternotebook-hidden-input,
 }
 
 .betternotebook-lasso-handle:hover {
-	transform: scale(1.3);
+	transform: scale(calc(var(--bnb-ui-scale, 1) * 1.3));
 }
 
 .betternotebook-lasso-handle.role-tl,
@@ -1854,7 +1867,15 @@ input.betternotebook-hidden-input,
 
 .betternotebook-lasso-floating-bar {
 	position: absolute;
-	transform: translate(-50%, 0);
+	transform-origin: 0 0;
+	transform: scale(var(--bnb-ui-scale, 1)) translate(-50%, 0);
+}
+
+.betternotebook-lasso-floating-bar.is-above {
+	transform: scale(var(--bnb-ui-scale, 1)) translate(-50%, -100%);
+}
+
+.betternotebook-lasso-floating-bar {
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
@@ -1905,6 +1926,8 @@ input.betternotebook-hidden-input,
 
 .betternotebook-lasso-color-popup {
 	position: absolute;
+	transform-origin: 0 0;
+	transform: scale(var(--bnb-ui-scale, 1));
 	display: flex;
 	align-items: center;
 	gap: 6px;

@@ -172,6 +172,9 @@ export class ZoomController {
 		this.zoomContentEl.style.left = `${left}px`;
 		this.zoomContentEl.style.top = `${paddingY}px`;
 		this.zoomContentEl.style.transform = `scale(${this.zoom})`;
+		// Menus and handles on a page undo the zoom with this factor, so they
+		// keep the same size on screen at every zoom level
+		this.zoomContentEl.style.setProperty('--bnb-ui-scale', String(1 / this.zoom));
 	}
 
 	private attachEvents(): void {

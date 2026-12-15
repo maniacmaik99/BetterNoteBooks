@@ -71,6 +71,9 @@ export class LassoManager {
 	private lassoPoints: { x: number; y: number }[] = [];
 	private activeSelection: ActiveLassoSelection | null = null;
 
+	// Current view zoom, to keep menus and handles at the same size on screen
+	private zoom = 1;
+
 	// Drag & Scale temp state
 	private dragLastPt: { x: number; y: number } | null = null;
 	private scaleState: {
@@ -107,6 +110,12 @@ export class LassoManager {
 		this.svgPathEl = this.svgEl.createSvg('path', { cls: 'betternotebook-lasso-path' });
 		const rect = this.svgEl.createSvg('rect', { cls: 'betternotebook-lasso-rect' });
 		this.svgRectEl = rect;
+	}
+
+	/** Called by the page when the zoom changes. */
+	public setZoom(zoom: number): void {
+		this.zoom = Math.max(0.1, zoom);
+		this.updateSelectionBoxPosition();
 	}
 
 	public destroy(): void {
@@ -155,7 +164,8 @@ export class LassoManager {
 		];
 
 		for (const c of corners) {
-			if (Math.hypot(x - c.x, y - c.y) <= hitRadius) {
+			// The handles keep their size on screen, so the hit area does too
+			if (Math.hypot(x - c.x, y - c.y) <= hitRadius / this.zoom) {
 				return c.role;
 			}
 		}
@@ -693,17 +703,19 @@ export class LassoManager {
 			bl.style.top = `${b.maxY - 7}px`;
 		}
 
-		// Floating Action Bar position
+		// Floating Action Bar position. The bar keeps its size on screen
+		// (see --bnb-ui-scale), so its measurements in page px shrink with zoom.
 		if (this.floatingBarEl) {
-			const barHeight = 36;
-			const barTop =
-				b.minY - barHeight - 12 >= 10
-					? b.minY - barHeight - 12
-					: b.maxY + 12;
-			const barLeft = Math.max(10, b.minX + width / 2);
+			const ui = 1 / this.zoom;
+			const barHeight = 36 * ui;
+			const gap = 12 * ui;
+			const isAbove = b.minY - barHeight - gap >= 10 * ui;
+			const barTop = isAbove ? b.minY - gap : b.maxY + gap;
+			const barLeft = Math.max(10 * ui, b.minX + width / 2);
 
 			this.floatingBarEl.style.top = `${barTop}px`;
 			this.floatingBarEl.style.left = `${barLeft}px`;
+			this.floatingBarEl.toggleClass('is-above', isAbove);
 		}
 	}
 
@@ -799,7 +811,7 @@ export class LassoManager {
 		const rect = anchorEl.getBoundingClientRect();
 		const overlayRect = this.overlayEl.getBoundingClientRect();
 		const zoom = overlayRect.width / (this.overlayEl.offsetWidth || overlayRect.width || 1) || 1;
-		popup.style.top = `${(rect.bottom - overlayRect.top) / zoom + 6}px`;
+		popup.style.top = `${(rect.bottom - overlayRect.top + 6) / zoom}px`;
 		popup.style.left = `${(rect.left - overlayRect.left) / zoom}px`;
 
 		colors.forEach((color) => {
