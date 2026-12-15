@@ -1,0 +1,74 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { TFile, TFolder } from 'obsidian';
+import { FolderExistsError, NotebookStore } from '../src/storage/notebook-store';
+import type BetterNotebookPlugin from '../src/main';
+import { fakeVault } from './helpers/fake-vault';
+
+function setup(paths: string[]) {
+	const vault = fakeVault(paths);
+	const plugin = { settings: { notebooksFolder: 'Notebooks' } } as unknown as BetterNotebookPlugin;
+	const store = new NotebookStore(vault.app, plugin);
+	return { store, get: vault.get };
+}
+
+test('createFolder turns illegal characters into one folder, never a nested pair', async () => {
+	const { store, get } = setup(['Notebooks/']);
+	const created = await store.createFolder('IT/Sicherheit');
+	assert.equal(created.path, 'Notebooks/IT_Sicherheit');
+	assert.ok(get('Notebooks/IT_Sicherheit') instanceof TFolder);
+	assert.equal(get('Notebooks/IT'), null);
+});
+
+test('createFolder and renameFolder refuse a name that is taken', async () => {
+	const { store, get } = setup(['Notebooks/Mathe/', 'Notebooks/Physik/']);
+	await assert.rejects(store.createFolder('Mathe'), FolderExistsError);
+	await assert.rejects(store.renameFolder(get('Notebooks/Physik') as TFolder, 'Mathe'), FolderExistsError);
+	assert.ok(get('Notebooks/Physik') instanceof TFolder);
+});
+
+test('renameFolder renames in place and refuses the notebooks folder itself', async () => {
+	const { store, get } = setup(['Notebooks/Mathe/V1.bnp']);
+	assert.equal(await store.renameFolder(get('Notebooks/Mathe') as TFolder, 'Analysis'), 'Notebooks/Analysis');
+	assert.ok(get('Notebooks/Analysis/V1.bnp') instanceof TFile);
+	await assert.rejects(store.renameFolder(get('Notebooks') as TFolder, 'x'));
+});
+
+test('empty names are refused', async () => {
+	const { store } = setup(['Notebooks/']);
+	await assert.rejects(store.createFolder('   '), /empty name/);
+});
+
+test('createNewNotebookFile creates the notebook in the given folder', async () => {
+	const { store } = setup(['Notebooks/Mathe/']);
+	const created = await store.createNewNotebookFile('V1', undefined, undefined, undefined, 'Notebooks/Mathe');
+	assert.equal(created.path, 'Notebooks/Mathe/V1.bnp');
+});
+
+test('renameNotebookFile keeps the notebook in its folder', async () => {
+	const { store, get } = setup(['Notebooks/Mathe/V1.bnp']);
+	const newPath = await store.renameNotebookFile(get('Notebooks/Mathe/V1.bnp') as TFile, 'V2');
+	assert.equal(newPath, 'Notebooks/Mathe/V2.bnp');
+	assert.ok(get('Notebooks/Mathe/V2.bnp') instanceof TFile);
+});
+
+test('moveNotebook picks a free name instead of overwriting', async () => {
+	const { store, get } = setup(['Notebooks/V1.bnp', 'Notebooks/Mathe/V1.bnp']);
+	const moved = await store.moveNotebook(get('Notebooks/V1.bnp') as TFile, 'Notebooks/Mathe');
+	assert.equal(moved.path, 'Notebooks/Mathe/V1 2.bnp');
+	assert.ok(get('Notebooks/Mathe/V1.bnp') instanceof TFile);
+});
+
+test('moveNotebook into its own folder changes nothing', async () => {
+	const { store, get } = setup(['Notebooks/Mathe/V1.bnp']);
+	const f = get('Notebooks/Mathe/V1.bnp') as TFile;
+	const moved = await store.moveNotebook(f, 'Notebooks/Mathe');
+	assert.equal(moved, f);
+	assert.equal(moved.path, 'Notebooks/Mathe/V1.bnp');
+});
+
+test('listNotebookFiles lists one folder, or every folder without a path', async () => {
+	const { store } = setup(['Notebooks/A.bnp', 'Notebooks/Mathe/B.bnp', 'Notebooks/Mathe/C.pdf']);
+	assert.deepEqual((await store.listNotebookFiles('Notebooks/Mathe')).map((f) => f.path), ['Notebooks/Mathe/B.bnp']);
+	assert.deepEqual((await store.listNotebookFiles()).map((f) => f.path).sort(), ['Notebooks/A.bnp', 'Notebooks/Mathe/B.bnp']);
+});
