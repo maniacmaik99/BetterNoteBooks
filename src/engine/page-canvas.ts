@@ -6,6 +6,10 @@ import { pageAreaInView, placeFloatingBar } from '../utils/floating-bar';
 import {
 	drawPlacedImage,
 	imageBounds,
+	imageCenter,
+	pointInImage,
+	resizeImageKeepingCorner,
+	rotatePoint,
 	rotateButtonPoint,
 	rotateShapeAbout,
 	shapeCenter,
@@ -179,6 +183,7 @@ export class PageCanvas {
 	/** Bar of the image that was long-pressed. */
 	private imageBarEl: HTMLElement | null = null;
 	private shapeRotateButtonEl: HTMLElement | null = null;
+	private imageRotateButtonEl: HTMLElement | null = null;
 	private imageBarId: string | null = null;
 	private snapAnchor: {
 		cx: number;
@@ -1619,7 +1624,7 @@ export class PageCanvas {
 	private findImageAt(x: number, y: number): PageImage | undefined {
 		for (let i = this.page.images.length - 1; i >= 0; i--) {
 			const img = this.page.images[i]!;
-			if (x >= img.x && x <= img.x + img.width && y >= img.y && y <= img.y + img.height) return img;
+			if (pointInImage(img, x, y)) return img;
 		}
 		return undefined;
 	}
@@ -1769,7 +1774,9 @@ export class PageCanvas {
 		}
 	}
 
-	private isInImageCorner(img: PageImage, x: number, y: number): boolean {
+	private isInImageCorner(img: PageImage, px: number, py: number): boolean {
+		// In the image's own frame
+		const { x, y } = rotatePoint({ x: px, y: py }, imageCenter(img), -(img.rotation ?? 0));
 		const cornerW = Math.max(36, Math.min(72, img.width * 0.35));
 		const cornerH = Math.max(36, Math.min(72, img.height * 0.35));
 		return x >= img.x + img.width - cornerW && x <= img.x + img.width + 16 && y >= img.y - 16 && y <= img.y + cornerH;
@@ -2281,6 +2288,8 @@ export class PageCanvas {
 		this.shapeRotateButtonEl = null;
 		this.imageBarEl = null;
 		this.imageBarId = null;
+		this.imageRotateButtonEl?.remove();
+		this.imageRotateButtonEl = null;
 		this.shapeOverlayEl.empty();
 	}
 
@@ -2394,6 +2403,8 @@ export class PageCanvas {
 	}
 
 	private hideImageBar(): void {
+		this.imageRotateButtonEl?.remove();
+		this.imageRotateButtonEl = null;
 		this.imageBarEl?.remove();
 		this.imageBarEl = null;
 		this.imageBarId = null;
@@ -2406,7 +2417,62 @@ export class PageCanvas {
 			this.hideImageBar();
 			return;
 		}
-		this.placeFloatingBar(this.imageBarEl, img.x, img.y, img.x + img.width, img.y + img.height);
+		const ui = 1 / Math.max(0.1, this.currentZoom);
+		const offset = ROTATE_BUTTON_OFFSET * ui;
+		// The button lives in the image's wrapper, so it turns with it
+		const wrapper = this.imageOverlayEl.querySelector<HTMLElement>(`[data-image-id="${CSS.escape(img.id)}"]`);
+		if (wrapper && !img.isLocked) {
+			if (!this.imageRotateButtonEl || this.imageRotateButtonEl.parentElement !== wrapper) {
+				this.imageRotateButtonEl?.remove();
+				this.imageRotateButtonEl = this.createImageRotateButton(wrapper, img.id);
+			}
+			placeRotateButton(this.imageRotateButtonEl, { x: img.width / 2, y: -offset }, 0);
+		} else {
+			this.imageRotateButtonEl?.remove();
+			this.imageRotateButtonEl = null;
+		}
+		const b = imageBounds(img);
+		const at = rotatePoint({ x: img.x + img.width / 2, y: img.y - offset }, imageCenter(img), img.rotation ?? 0);
+		const r = 20 * ui;
+		this.placeFloatingBar(
+			this.imageBarEl,
+			Math.min(b.minX, at.x - r),
+			Math.min(b.minY, at.y - r),
+			Math.max(b.maxX, at.x + r),
+			Math.max(b.maxY, at.y + r),
+		);
+	}
+
+	private createImageRotateButton(wrapper: HTMLElement, id: string): HTMLElement {
+		let live: PageImage | null = null;
+		const button = createRotateButton(wrapper, {
+			toPage: (e) => this.getCanvasPoint(e),
+			center: () => imageCenter(live ?? this.currentImage(id) ?? { x: 0, y: 0, width: 0, height: 0, id, src: '' }),
+			begin: () => {
+				const current = this.currentImage(id);
+				if (!current) return;
+				this.beginEdit();
+				live = this.detachImage(current);
+			},
+			turn: (now) => {
+				if (!live) return 0;
+				const target = snapAngle(now);
+				const before = imageRect(live);
+				live.rotation = target === 0 ? undefined : target;
+				wrapper.style.transform = target ? `rotate(${target}rad)` : '';
+				this.requestRedraw(unionRect(before, imageRect(live)));
+				this.updateImageBarPosition();
+				return target;
+			},
+			end: () => {
+				if (!live) return;
+				live = null;
+				this.endEdit();
+			},
+		});
+		// Pointer events on the button must not start dragging the image
+		button.addEventListener('pointerdown', (e) => e.stopPropagation());
+		return button;
 	}
 
 	private buildImageMenu(id: string): Menu {
@@ -2477,6 +2543,7 @@ export class PageCanvas {
 			wrapper.style.top = `${img.y}px`;
 			wrapper.style.width = `${img.width}px`;
 			wrapper.style.height = `${img.height}px`;
+			if (img.rotation) wrapper.style.transform = `rotate(${img.rotation}rad)`;
 
 			if (img.isLocked) {
 				wrapper.addClass('is-locked');
@@ -2541,8 +2608,8 @@ export class PageCanvas {
 				// The crop is new image data: it gets its own file on save.
 				// Resetting to the original points back to the original's file.
 				i.vaultPath = i.src === i.originalSrc ? i.originalVaultPath : undefined;
-				i.width = result.newWidth;
-				i.height = result.newHeight;
+				// A turned image keeps its own top-left corner in place
+				resizeImageKeepingCorner(i, result.newWidth, result.newHeight);
 			});
 		}).open();
 	}
@@ -2630,9 +2697,22 @@ export class PageCanvas {
 				wrapper.style.top = `${target.y}px`;
 			} else {
 				const aspect = (initialW || 1) / (initialH || 1);
-				const newW = Math.max(50, Math.min(this.cssWidth - target.x, initialW + dx));
-				target.width = newW;
-				target.height = Math.max(30, Math.round(newW / aspect));
+				const r = target.rotation ?? 0;
+				let newW: number;
+				if (r) {
+					// Along the image's own width, its own top-left corner stays put
+					const dy = (e.clientY - startY) / screenScale;
+					newW = Math.max(50, initialW + dx * Math.cos(r) + dy * Math.sin(r));
+					target.x = initialLeft;
+					target.y = initialTop;
+					target.width = initialW;
+					target.height = initialH;
+				} else {
+					newW = Math.max(50, Math.min(this.cssWidth - target.x, initialW + dx));
+				}
+				resizeImageKeepingCorner(target, newW, Math.max(30, Math.round(newW / aspect)));
+				wrapper.style.left = `${target.x}px`;
+				wrapper.style.top = `${target.y}px`;
 				wrapper.style.width = `${target.width}px`;
 				wrapper.style.height = `${target.height}px`;
 			}
