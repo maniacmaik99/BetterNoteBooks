@@ -1,4 +1,4 @@
-import { Plugin, WorkspaceLeaf, Notice, TFile } from 'obsidian';
+import { Plugin, WorkspaceLeaf, Notice, TFile, TFolder } from 'obsidian';
 import { VIEW_TYPE_DRAWING, DrawingView } from './ui/drawing-view';
 import { BetterNotebookSettings, DEFAULT_SETTINGS } from './types';
 import { BetterNotebookSettingTab } from './settings';
@@ -22,6 +22,15 @@ export default class BetterNotebookPlugin extends Plugin {
 	private penDiagnostics: PenDiagnostics | null = null;
 
 	async onload(): Promise<void> {
+		// Keep PDF pages pointing at their PDF when it (or a folder above it) is renamed or moved
+		this.registerEvent(
+			this.app.vault.on('rename', (file, oldPath) => {
+				if (file instanceof TFolder || (file instanceof TFile && file.extension.toLowerCase() === 'pdf')) {
+					void this.followRenamedPdf(oldPath, file.path);
+				}
+			}),
+		);
+
 		await this.loadSettings();
 		setLanguage(this.settings.language);
 
@@ -281,6 +290,22 @@ export default class BetterNotebookPlugin extends Plugin {
 			if (leaf.view instanceof DrawingView) {
 				leaf.view.onLanguageChanged();
 			}
+		}
+	}
+
+	/** Updates PDF references in open notebooks and in every notebook file. */
+	private async followRenamedPdf(oldPath: string, newPath: string): Promise<void> {
+		const open = new Set<string>();
+		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_DRAWING)) {
+			if (leaf.view instanceof DrawingView && leaf.view.file) {
+				open.add(leaf.view.file.path);
+				leaf.view.onPdfRenamed(oldPath, newPath);
+			}
+		}
+		try {
+			await new NotebookStore(this.app, this).rewritePdfReferences(oldPath, newPath, open);
+		} catch (err) {
+			console.error('BetterNoteBooks: could not update PDF references', err);
 		}
 	}
 }

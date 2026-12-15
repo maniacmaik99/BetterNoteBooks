@@ -1,7 +1,8 @@
 import { App, TAbstractFile, TFile, TFolder, normalizePath } from 'obsidian';
 import type BetterNotebookPlugin from '../main';
 import { NotebookEngine } from '../engine/notebook-engine';
-import { PageFormat, PageOrientation, PageBackground } from '../types';
+import { NotebookDocument, PageFormat, PageOrientation, PageBackground } from '../types';
+import { rewritePdfPaths } from '../pdf/pdf-references';
 import { allNotebooks, notebooksIn } from './notebook-folders';
 
 /** Name of a new notebook when none is given. */
@@ -260,6 +261,33 @@ export class NotebookStore {
 			throw new Error('Only folders inside the notebooks folder can be deleted here');
 		}
 		await this.app.fileManager.trashFile(folder);
+	}
+
+	/**
+	 * Points every notebook below the notebooks folder at a renamed PDF (or a
+	 * renamed folder holding PDFs). Notebooks in `skip` (open ones, which
+	 * update themselves) are left alone; files without a match are not written.
+	 * Returns how many notebooks changed.
+	 */
+	public async rewritePdfReferences(oldPath: string, newPath: string, skip?: Set<string>): Promise<number> {
+		let changed = 0;
+		for (const file of await this.listNotebookFiles()) {
+			if (skip?.has(file.path)) continue;
+			// Cheap check first: most notebooks do not mention the path at all
+			if (!(await this.app.vault.cachedRead(file)).includes(oldPath)) continue;
+			await this.app.vault.process(file, (raw) => {
+				let doc: NotebookDocument;
+				try {
+					doc = JSON.parse(raw) as NotebookDocument;
+				} catch {
+					return raw;
+				}
+				if (!rewritePdfPaths(doc, oldPath, newPath)) return raw;
+				changed++;
+				return JSON.stringify(doc, null, raw.startsWith('{\n') ? 2 : undefined);
+			});
+		}
+		return changed;
 	}
 
 	/** Moves a notebook to the trash (Obsidian's trash setting decides where). */

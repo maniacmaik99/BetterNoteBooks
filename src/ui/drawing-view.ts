@@ -24,6 +24,7 @@ import { NotebookSidebar } from './notebook-sidebar';
 import { DEFAULT_NOTEBOOK_NAME, FolderExistsError, NotebookStore } from '../storage/notebook-store';
 import { NotebookFolder, folderContents, folderLabel, listFolders } from '../storage/notebook-folders';
 import { ConfirmModal } from './confirm-modal';
+import { rewritePdfPaths } from '../pdf/pdf-references';
 import { closestFormat, newPageSize } from '../utils/geometry';
 import { PageSettingsModal } from './page-settings-modal';
 import { DefaultPageSettingsModal } from './default-page-settings-modal';
@@ -2535,6 +2536,13 @@ export class DrawingView extends TextFileView {
 			(await this.store.listNotebookFiles()).find((f) => !gone(f)) ??
 			(await this.store.createNewNotebookFile(undefined, undefined, undefined, undefined, folderPath));
 		await this.leaf.openFile(next);
+	}
+
+	/** A PDF (or a folder above it) was renamed: point this notebook's PDF pages at the new path. */
+	public onPdfRenamed(oldPath: string, newPath: string): void {
+		if (!rewritePdfPaths(this.engine.getDocument(), oldPath, newPath)) return;
+		this.scheduleSave();
+		this.renderAllPages();
 	}
 
 	private confirmDeleteNotebook(): void {
