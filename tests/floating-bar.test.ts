@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { placeFloatingBar } from '../src/utils/floating-bar';
+import { placeFloatingBar, pageAreaInView } from '../src/utils/floating-bar';
 
 const visible = { minX: 0, minY: 500, maxX: 800, maxY: 1100 };
 const base = { barWidth: 300, barHeight: 34, visible, margin: 14, gap: 14 };
@@ -49,5 +49,28 @@ describe('placeFloatingBar', () => {
 	it('stays at the shape when the shape is scrolled out of view', () => {
 		const p = placeFloatingBar({ ...base, box: { minX: 300, minY: 100, maxX: 500, maxY: 200 } });
 		assert.deepEqual(p, { x: 400, y: 86, below: false });
+	});
+});
+
+describe('pageAreaInView', () => {
+	it('leaves out the scrollbars of the scroll container', () => {
+		// container at (0,0) 800x600 with a 15 px scrollbar right and bottom; page drawn at 1:1 from (0,-200)
+		const area = pageAreaInView(
+			{ left: 0, top: 0, clientLeft: 0, clientTop: 0, clientWidth: 785, clientHeight: 585 },
+			{ left: 0, top: -200, width: 816, height: 1056 },
+			816,
+			1056,
+		);
+		assert.deepEqual(area, { minX: 0, minY: 200, maxX: 785, maxY: 785 });
+	});
+
+	it('maps a zoomed page back to page px', () => {
+		const area = pageAreaInView(
+			{ left: 0, top: 0, clientLeft: 0, clientTop: 0, clientWidth: 800, clientHeight: 600 },
+			{ left: -400, top: 0, width: 1632, height: 2112 },
+			816,
+			1056,
+		);
+		assert.deepEqual(area, { minX: 200, minY: 0, maxX: 600, maxY: 300 });
 	});
 });

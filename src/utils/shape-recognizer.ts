@@ -152,13 +152,13 @@ function extractPolygonCorners(points: Point[], diag: number): Point[] {
 	return merged;
 }
 
+/** Drawn ellipses closer than this to round become perfect circles. */
+const ROUND_RATIO = 0.1;
+
 /**
  * GoodNotes-inspired geometric shape recognition.
  * Analyzes rough hand-drawn strokes and snaps them to lines, arcs, circles, rectangles, triangles, or polygons.
  */
-/** Drawn ellipses closer than this to round become perfect circles. */
-const ROUND_RATIO = 0.1;
-
 export function recognizeShape(points: Point[]): GeometricShape | null {
 	if (points.length < 2) return null;
 

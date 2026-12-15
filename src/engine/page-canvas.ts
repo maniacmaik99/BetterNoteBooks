@@ -2,7 +2,7 @@ import { frontImageOverlaps, splitImageLayers } from '../utils/image-layers';
 import { PdfBackgroundSlot } from './pdf-background-slot';
 import { LongPress } from './long-press';
 import { dragEllipseHandle, scaleEllipse } from '../utils/ellipse-edit';
-import { placeFloatingBar } from '../utils/floating-bar';
+import { pageAreaInView, placeFloatingBar } from '../utils/floating-bar';
 import { App, Notice, setIcon, Menu } from 'obsidian';
 import {
 	NotebookPage,
@@ -2160,17 +2160,22 @@ export class PageCanvas {
 		const page = { minX: 0, minY: 0, maxX: this.cssWidth, maxY: this.cssHeight };
 		const scroller = this.pageEl.closest('.betternotebook-scroll-container');
 		if (!scroller) return page;
-		const view = scroller.getBoundingClientRect();
 		const r = this.canvas.getBoundingClientRect();
 		if (!r.width || !r.height) return page;
-		const sx = this.cssWidth / r.width;
-		const sy = this.cssHeight / r.height;
-		return {
-			minX: Math.max(0, (view.left - r.left) * sx),
-			minY: Math.max(0, (view.top - r.top) * sy),
-			maxX: Math.min(this.cssWidth, (view.right - r.left) * sx),
-			maxY: Math.min(this.cssHeight, (view.bottom - r.top) * sy),
-		};
+		const v = scroller.getBoundingClientRect();
+		return pageAreaInView(
+			{
+				left: v.left,
+				top: v.top,
+				clientLeft: scroller.clientLeft,
+				clientTop: scroller.clientTop,
+				clientWidth: scroller.clientWidth,
+				clientHeight: scroller.clientHeight,
+			},
+			r,
+			this.cssWidth,
+			this.cssHeight,
+		);
 	}
 
 	/** Keeps open floating bars in view, e.g. after the notebook scrolled. */

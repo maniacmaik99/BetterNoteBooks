@@ -4,14 +4,6 @@ import { GeometricShape } from '../types';
 export const CIRCLE_SNAP_RATIO = 0.08;
 const MIN_RADIUS = 8;
 
-export function snapCircle(rx: number, ry: number): { rx: number; ry: number } {
-	if (Math.abs(rx - ry) / Math.max(rx, ry, 1) < CIRCLE_SNAP_RATIO) {
-		const r = (rx + ry) / 2;
-		return { rx: r, ry: r };
-	}
-	return { rx, ry };
-}
-
 /** Writes both radii and moves the two radius handles onto the outline. */
 export function setEllipseRadii(shape: GeometricShape, rx: number, ry: number): void {
 	if (!shape.center) return;
@@ -28,17 +20,24 @@ export function setEllipseRadii(shape: GeometricShape, rx: number, ry: number): 
 	}
 }
 
-/** The right handle sets the width, the bottom handle the height. */
+/**
+ * The right handle sets the width, the bottom handle the height. Close to
+ * the other radius, the dragged one snaps onto it (a perfect circle); the
+ * untouched radius never changes.
+ */
 export function dragEllipseHandle(shape: GeometricShape, handleId: string, x: number, y: number): void {
 	const c = shape.center;
 	if (!c) return;
-	let rx = shape.radiusX ?? 30;
-	let ry = shape.radiusY ?? rx;
-	if (handleId === 'h_rad_x') rx = Math.max(MIN_RADIUS, Math.abs(x - c.x));
-	else if (handleId === 'h_rad_y') ry = Math.max(MIN_RADIUS, Math.abs(y - c.y));
-	else return;
-	const snapped = snapCircle(rx, ry);
-	setEllipseRadii(shape, snapped.rx, snapped.ry);
+	const rx = shape.radiusX ?? 30;
+	const ry = shape.radiusY ?? rx;
+	const near = (a: number, b: number) => Math.abs(a - b) / Math.max(a, b, 1) < CIRCLE_SNAP_RATIO;
+	if (handleId === 'h_rad_x') {
+		const next = Math.max(MIN_RADIUS, Math.abs(x - c.x));
+		setEllipseRadii(shape, near(next, ry) ? ry : next, ry);
+	} else if (handleId === 'h_rad_y') {
+		const next = Math.max(MIN_RADIUS, Math.abs(y - c.y));
+		setEllipseRadii(shape, rx, near(next, rx) ? rx : next);
+	}
 }
 
 /** Scales from the given starting radii, keeping the proportions. */

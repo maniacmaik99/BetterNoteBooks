@@ -40,3 +40,25 @@ export function placeFloatingBar(o: {
 	if (box.maxY + gap + barHeight <= v.maxY - margin) return { x, y: box.maxY + gap, below: true };
 	return { x, y: v.minY + margin, below: true };
 }
+
+/**
+ * The part of the page a scroll container shows, in page px. The container's
+ * client box leaves out its scrollbars and borders.
+ */
+export function pageAreaInView(
+	view: { left: number; top: number; clientLeft: number; clientTop: number; clientWidth: number; clientHeight: number },
+	page: { left: number; top: number; width: number; height: number },
+	pageWidth: number,
+	pageHeight: number,
+): Box {
+	const sx = pageWidth / page.width;
+	const sy = pageHeight / page.height;
+	const left = view.left + view.clientLeft;
+	const top = view.top + view.clientTop;
+	return {
+		minX: Math.max(0, (left - page.left) * sx),
+		minY: Math.max(0, (top - page.top) * sy),
+		maxX: Math.min(pageWidth, (left + view.clientWidth - page.left) * sx),
+		maxY: Math.min(pageHeight, (top + view.clientHeight - page.top) * sy),
+	};
+}

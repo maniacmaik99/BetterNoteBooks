@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { snapCircle, dragEllipseHandle, scaleEllipse, CIRCLE_SNAP_RATIO } from '../src/utils/ellipse-edit';
+import { dragEllipseHandle, scaleEllipse, CIRCLE_SNAP_RATIO } from '../src/utils/ellipse-edit';
 import { recognizeShape } from '../src/utils/shape-recognizer';
 import { GeometricShape, Point } from '../src/types';
 
@@ -24,10 +24,11 @@ function handle(shape: GeometricShape, id: string) {
 }
 
 describe('ellipse editing', () => {
-	it('snaps to a circle only within the snap ratio', () => {
+	it('snaps within 8 %, not beyond', () => {
 		assert.equal(CIRCLE_SNAP_RATIO, 0.08);
-		assert.deepEqual(snapCircle(100, 95), { rx: 97.5, ry: 97.5 });
-		assert.deepEqual(snapCircle(100, 80), { rx: 100, ry: 80 });
+		const s = ellipse(80, 40);
+		dragEllipseHandle(s, 'h_rad_y', 100, 170);
+		assert.equal(s.radiusY, 70);
 	});
 
 	it('the right handle changes the width only', () => {
@@ -54,12 +55,25 @@ describe('ellipse editing', () => {
 		assert.equal(s.radiusX, 8);
 	});
 
-	it('a handle dragged near round snaps to a circle', () => {
+	it('a handle dragged near round snaps to the other radius', () => {
 		const s = ellipse(80, 40);
-		dragEllipseHandle(s, 'h_rad_y', 100, 178);
-		assert.equal(s.radiusX, 79);
-		assert.equal(s.radiusY, 79);
-		assert.equal(handle(s, 'h_rad_y').y, 179);
+		dragEllipseHandle(s, 'h_rad_y', 100, 177);
+		assert.equal(s.radiusX, 80);
+		assert.equal(s.radiusY, 80);
+		assert.equal(handle(s, 'h_rad_y').y, 180);
+	});
+
+	it('a circle dragged in small steps becomes an ellipse, the other radius stays', () => {
+		const s = ellipse(80, 80);
+		for (let y = 180; y >= 140; y--) dragEllipseHandle(s, 'h_rad_y', 100, y);
+		assert.equal(s.radiusX, 80);
+		assert.equal(s.radiusY, 40);
+	});
+
+	it('holding a handle near round does not move the untouched radius', () => {
+		const s = ellipse(80, 40);
+		for (let i = 0; i < 20; i++) dragEllipseHandle(s, 'h_rad_y', 100, 175);
+		assert.equal(s.radiusX, 80);
 	});
 
 	it('scaling keeps the proportions', () => {
