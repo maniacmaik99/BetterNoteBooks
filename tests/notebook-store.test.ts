@@ -114,3 +114,27 @@ test('a new notebook gets a free number when only the case differs', async () =>
 	const created = await store.createNewNotebookFile('Vorlesung');
 	assert.equal(created.path, 'Notebooks/Vorlesung 2.bnp');
 });
+
+test('deleteFolder moves a folder below the notebooks folder to the trash', async () => {
+	const { store, get } = setup(['Notebooks/Mathe/V1.bnp', 'Notebooks/Mathe/Skript.pdf', 'Notebooks/Mathe/Alt/V0.bnp']);
+	await store.deleteFolder(get('Notebooks/Mathe') as TFolder);
+	assert.equal(get('Notebooks/Mathe'), null);
+	assert.equal(get('Notebooks/Mathe/Alt/V0.bnp'), null);
+	assert.ok(get('Notebooks') instanceof TFolder);
+});
+
+test('deleteFolder refuses the notebooks folder, the vault root and folders outside', async () => {
+	const { store, get } = setup(['Notebooks/', 'Uni/Skripte/']);
+	await assert.rejects(store.deleteFolder(get('Notebooks') as TFolder));
+	await assert.rejects(store.deleteFolder(get('/') as TFolder));
+	await assert.rejects(store.deleteFolder(get('Uni/Skripte') as TFolder));
+	assert.ok(get('Uni/Skripte') instanceof TFolder);
+});
+
+test('deleteNotebook moves a notebook to the trash and refuses other files', async () => {
+	const { store, get } = setup(['Notebooks/Mathe/V1.bnp', 'Notebooks/Mathe/Skript.pdf']);
+	await store.deleteNotebook(get('Notebooks/Mathe/V1.bnp') as TFile);
+	assert.equal(get('Notebooks/Mathe/V1.bnp'), null);
+	await assert.rejects(store.deleteNotebook(get('Notebooks/Mathe/Skript.pdf') as TFile));
+	assert.ok(get('Notebooks/Mathe/Skript.pdf') instanceof TFile);
+});

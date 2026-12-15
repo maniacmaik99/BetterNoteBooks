@@ -64,7 +64,15 @@ export function fakeVault(paths: string[] = []) {
 			createFolder,
 			create,
 		},
-		fileManager: { renameFile: rename },
+		fileManager: {
+			renameFile: rename,
+			trashFile: async (node: TFile | TFolder) => {
+				node.parent!.children = node.parent!.children.filter((c) => c !== node);
+				for (const p of [...nodes.keys()]) {
+					if (p === node.path || p.startsWith(`${node.path}/`)) nodes.delete(p);
+				}
+			},
+		},
 	} as unknown as App;
 	const get = (p: string) => nodes.get(p) ?? null;
 	return { app, get };

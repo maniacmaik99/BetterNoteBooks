@@ -61,3 +61,18 @@ export function allNotebooks(root: TFolder): TFile[] {
 	walk(root);
 	return out.sort(newestFirst);
 }
+
+/** How many notebooks and other files a folder holds, counting all its subfolders. */
+export function folderContents(folder: TFolder): { notebooks: number; otherFiles: number } {
+	let notebooks = 0;
+	let otherFiles = 0;
+	const walk = (f: TFolder): void => {
+		for (const child of f.children) {
+			if (isNotebookFile(child)) notebooks++;
+			else if (child instanceof TFile) otherFiles++;
+			else if (child instanceof TFolder) walk(child);
+		}
+	};
+	walk(folder);
+	return { notebooks, otherFiles };
+}

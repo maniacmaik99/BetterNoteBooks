@@ -22,7 +22,8 @@ import { LassoManager } from '../engine/lasso-manager';
 import { NotebookEngine, NotebookAction } from '../engine/notebook-engine';
 import { NotebookSidebar } from './notebook-sidebar';
 import { DEFAULT_NOTEBOOK_NAME, FolderExistsError, NotebookStore } from '../storage/notebook-store';
-import { NotebookFolder, folderLabel, listFolders } from '../storage/notebook-folders';
+import { NotebookFolder, folderContents, folderLabel, listFolders } from '../storage/notebook-folders';
+import { ConfirmModal } from './confirm-modal';
 import { PageSettingsModal } from './page-settings-modal';
 import { DefaultPageSettingsModal } from './default-page-settings-modal';
 import { ColorPickerModal } from './color-picker-modal';
@@ -2463,6 +2464,13 @@ export class DrawingView extends TextFileView {
 						.setIcon('edit')
 						.onClick(() => this.promptRenameFolder(currentFolder)),
 				);
+				menu.addItem((item) =>
+					item
+						.setTitle(`${t('folder_delete')}…`)
+						.setIcon('trash-2')
+						.setWarning(true)
+						.onClick(() => this.confirmDeleteFolder(currentFolder)),
+				);
 			}
 			menu.showAtMouseEvent(e);
 		})();
@@ -2498,6 +2506,66 @@ export class DrawingView extends TextFileView {
 				this.updateNotebookTitleUI();
 			});
 		}).open();
+	}
+
+	/** Where deleted files go, as Obsidian's "Deleted files" setting says. */
+	private trashText(): { hint: string; button: string } {
+		const option = (this.app.vault as unknown as { getConfig?: (key: string) => unknown }).getConfig?.('trashOption');
+		if (option === 'none') return { hint: t('trash_hint_none'), button: t('trash_button_delete') };
+		if (option === 'local') return { hint: t('trash_hint_local'), button: t('folder_delete_button') };
+		return { hint: t('trash_hint_system'), button: t('folder_delete_button') };
+	}
+
+	/** Opens another notebook, preferring the same folder; creates one if none is left. */
+	private async leaveNotebooks(gone: (f: TFile) => boolean, folderPath?: string): Promise<void> {
+		const sameFolder = folderPath ? await this.store.listNotebookFiles(folderPath) : [];
+		const next =
+			sameFolder.find((f) => !gone(f)) ??
+			(await this.store.listNotebookFiles()).find((f) => !gone(f)) ??
+			(await this.store.createNewNotebookFile(undefined, undefined, undefined, undefined, folderPath));
+		await this.leaf.openFile(next);
+	}
+
+	private confirmDeleteNotebook(): void {
+		const file = this.file;
+		if (!file) return;
+		const trash = this.trashText();
+		new ConfirmModal(this.app, `${t('notebook_delete')}: "${file.basename}"`, [trash.hint], trash.button, () => {
+			void this.runFolderAction(async () => {
+				await this.save();
+				await this.leaveNotebooks((f) => f === file, file.parent?.path);
+				await this.store.deleteNotebook(file);
+				new Notice(`${t('notice_notebook_deleted')} "${file.basename}"`);
+			});
+		}).open();
+	}
+
+	private confirmDeleteFolder(folder: TFolder): void {
+		const label = this.labelOf(folder.path);
+		const { notebooks, otherFiles } = folderContents(folder);
+		new ConfirmModal(
+			this.app,
+			`${t('folder_delete')}: "${label}"`,
+			[
+				`${t('folder_delete_notebooks')} ${notebooks}`,
+				`${t('folder_delete_files')} ${otherFiles}`,
+				this.trashText().hint,
+			],
+			this.trashText().button,
+			() => {
+				void this.runFolderAction(async () => {
+					await this.save();
+					// Leave the folder first if the open notebook is in it
+					const open = this.file;
+					if (open && open.path.startsWith(`${folder.path}/`)) {
+						await this.leaveNotebooks((f) => f.path.startsWith(`${folder.path}/`), folder.parent?.path);
+					}
+					await this.store.deleteFolder(folder);
+					this.updateNotebookTitleUI();
+					new Notice(`${t('notice_folder_deleted')} "${label}"`);
+				});
+			},
+		).open();
 	}
 
 	private openMoveToFolderMenu(e: MouseEvent): void {
@@ -2583,6 +2651,14 @@ export class DrawingView extends TextFileView {
 					.onClick(() => {
 						this.promptRenameNotebook();
 					}),
+			);
+
+			menu.addItem((item) =>
+				item
+					.setTitle(`${t('notebook_delete')}…`)
+					.setIcon('trash-2')
+					.setWarning(true)
+					.onClick(() => this.confirmDeleteNotebook()),
 			);
 
 			menu.addItem((item) =>
