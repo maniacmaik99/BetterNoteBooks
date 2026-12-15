@@ -24,6 +24,7 @@ import { NotebookSidebar } from './notebook-sidebar';
 import { DEFAULT_NOTEBOOK_NAME, FolderExistsError, NotebookStore } from '../storage/notebook-store';
 import { NotebookFolder, folderContents, folderLabel, listFolders } from '../storage/notebook-folders';
 import { ConfirmModal } from './confirm-modal';
+import { closestFormat, newPageSize } from '../utils/geometry';
 import { PageSettingsModal } from './page-settings-modal';
 import { DefaultPageSettingsModal } from './default-page-settings-modal';
 import { ColorPickerModal } from './color-picker-modal';
@@ -1384,7 +1385,17 @@ export class DrawingView extends TextFileView {
 		const orientation = template?.orientation ?? (this.plugin.settings?.defaultOrientation || 'portrait');
 		const background = bgOverride || this.plugin.settings?.defaultBackground || 'ruled';
 
-		const newPage = this.engine.createPage(format, orientation, background, undefined, template?.image);
+		// After a PDF page, a plain page gets the same size (room for notes next to a slide)
+		const pages = this.engine.getPages();
+		const size = formatOverride || template ? undefined : newPageSize(pages[pages.length - 1]);
+		const newPage = this.engine.createPage(
+			size ? closestFormat(size).format : format,
+			size ? closestFormat(size).orientation : orientation,
+			background,
+			undefined,
+			template?.image,
+			size ? { size } : undefined,
+		);
 
 		if (this.bottomAddButtonEl) {
 			this.bottomAddButtonEl.remove();

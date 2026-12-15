@@ -19,7 +19,7 @@ import {
 	computeShapeBoundingBox,
 	isPointNearStroke,
 	isPointInsideOrNearShape,
-	getPageDimensions,
+	pageDimensions,
 } from '../utils/geometry';
 import { recognizeShape } from '../utils/shape-recognizer';
 import { eraseFromStroke } from '../utils/eraser';
@@ -214,7 +214,7 @@ export class PageCanvas {
 		this.pageLabelEl = pageHeader.createSpan({ cls: 'betternotebook-page-label' });
 		this.updateHeader();
 
-		const dims = getPageDimensions(page.format, page.orientation);
+		const dims = pageDimensions(page);
 		this.cssWidth = dims.width;
 		this.cssHeight = dims.height;
 		this.pageEl.style.width = `${this.cssWidth}px`;
@@ -295,7 +295,7 @@ export class PageCanvas {
 	}
 
 	public updateDimensions(): void {
-		const dims = getPageDimensions(this.page.format, this.page.orientation);
+		const dims = pageDimensions(this.page);
 		this.cssWidth = dims.width;
 		this.cssHeight = dims.height;
 		this.pageEl.style.width = `${this.cssWidth}px`;

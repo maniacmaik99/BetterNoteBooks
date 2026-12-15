@@ -449,7 +449,7 @@ export function drawBackgroundPattern(
 	height: number,
 	region: BoundingBox,
 ): void {
-	if (background === 'blank' || background === 'image') return;
+	if (background === 'blank' || background === 'image' || background === 'pdf') return;
 	ctx.save();
 	ctx.globalCompositeOperation = 'source-over';
 	ctx.globalAlpha = 1;

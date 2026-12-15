@@ -1,5 +1,5 @@
 import { NotebookPage, PageImage, Stroke } from '../types';
-import { getPageDimensions } from '../utils/geometry';
+import { pageDimensions } from '../utils/geometry';
 import { applyStrokeStyle, drawBackgroundPattern, drawGeometricShape, drawStroke, fitToPage } from './stroke-renderer';
 
 /** Thumbnail width in CSS pixels. */
@@ -121,7 +121,7 @@ export class PageThumbnails {
 		if (!page || !canvas) return;
 		this.dirty.delete(pageId);
 
-		const dims = getPageDimensions(page.format, page.orientation);
+		const dims = pageDimensions(page);
 		const cssW = THUMB_WIDTH;
 		const cssH = Math.round((THUMB_WIDTH * dims.height) / dims.width);
 		const dpr = Math.min(2, canvas.ownerDocument.defaultView?.devicePixelRatio ?? 1);
@@ -166,7 +166,7 @@ export function drawWholePage(
 	getImage: (img: PageImage) => HTMLImageElement | null,
 	thin: boolean,
 ): void {
-	const dims = getPageDimensions(page.format, page.orientation);
+	const dims = pageDimensions(page);
 	ctx.setTransform(1, 0, 0, 1, 0, 0);
 	ctx.globalAlpha = 1;
 	ctx.globalCompositeOperation = 'source-over';

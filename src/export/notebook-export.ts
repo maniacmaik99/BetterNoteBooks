@@ -3,7 +3,7 @@ import { drawWholePage } from '../engine/page-thumbnail';
 import { drawBackgroundPattern, drawStroke, fitToPage } from '../engine/stroke-renderer';
 import { mimeForExtension } from '../storage/image-files';
 import { NotebookPage, PageImage } from '../types';
-import { getPageDimensions } from '../utils/geometry';
+import { pageDimensions } from '../utils/geometry';
 import type { ExportTarget } from './export-target';
 import { PdfDocument, PdfImage, PdfPage } from './pdf-writer';
 import { t } from '../i18n';
@@ -55,7 +55,7 @@ async function buildPdf(title: string, images: ExportImages, options: ExportOpti
 	const pdf = new PdfDocument(title);
 	let done = 0;
 	for (const page of options.pages) {
-		const dims = getPageDimensions(page.format, page.orientation);
+		const dims = pageDimensions(page);
 		const out = pdf.addPage(dims.width, dims.height);
 		if (page.background === 'image' && page.backgroundImage) {
 			const image = await images.forPdf(page.backgroundImage, dims.width);
@@ -94,7 +94,7 @@ export function drawPdfPage(
 }
 
 async function renderPng(page: NotebookPage, images: ExportImages, withPattern: boolean): Promise<ArrayBuffer> {
-	const dims = getPageDimensions(page.format, page.orientation);
+	const dims = pageDimensions(page);
 	const elements = new Map<string, HTMLImageElement>();
 	for (const img of [...page.images, ...(page.backgroundImage ? [page.backgroundImage] : [])]) {
 		const el = await images.element(img);

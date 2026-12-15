@@ -3,7 +3,7 @@ import { NotebookEngine } from '../engine/notebook-engine';
 import { drawWholePage } from '../engine/page-thumbnail';
 import { ImageFiles } from '../storage/image-files';
 import { NotebookDocument, NotebookPage, PageImage } from '../types';
-import { getPageDimensions } from '../utils/geometry';
+import { pageDimensions } from '../utils/geometry';
 import { t } from '../i18n';
 
 /** Never render an embed wider than this (device px): plenty for reading, cheap on CPU. */
@@ -165,7 +165,7 @@ export class NotebookPageEmbed extends Component {
 		const page = this.page;
 		const canvas = this.canvas;
 		if (!page || !canvas || !this.visible) return;
-		const dims = getPageDimensions(page.format, page.orientation);
+		const dims = pageDimensions(page);
 
 		const requested = Number(this.containerEl.getAttribute('width')) || 0;
 		const available = this.containerEl.clientWidth || dims.width;

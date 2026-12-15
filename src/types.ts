@@ -23,8 +23,16 @@ export type PageOrientation = 'portrait' | 'landscape';
 /** Paper patterns drawn by the plugin. */
 export const PAGE_PATTERNS = ['ruled', 'grid', 'dotted', 'blank', 'cornell', 'music', 'weekly'] as const;
 export type PagePattern = (typeof PAGE_PATTERNS)[number];
-/** 'image' = the page's own `backgroundImage`. */
-export type PageBackground = PagePattern | 'image';
+/** 'image' = the page's own `backgroundImage`; 'pdf' = a page of a PDF file (`pdf`). */
+export type PageBackground = PagePattern | 'image' | 'pdf';
+
+/** A page of a PDF file in the vault. */
+export interface PdfPageRef {
+	/** Vault path of the PDF. */
+	path: string;
+	/** 1-based page number. */
+	page: number;
+}
 
 export interface BoundingBox {
 	minX: number;
@@ -139,6 +147,10 @@ export interface NotebookPage {
 	background: PageBackground;
 	/** Paper template from an image file, fitted to the page (background 'image'). */
 	backgroundImage?: PageImage;
+	/** PDF page shown as the background (background 'pdf'); kept when another background is picked. */
+	pdf?: PdfPageRef;
+	/** Page size in CSS px; overrides format and orientation (pages imported from a PDF). */
+	size?: PageDimensions;
 	strokes: Stroke[];
 	images: PageImage[];
 }
