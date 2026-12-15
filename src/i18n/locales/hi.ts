@@ -230,6 +230,8 @@ export const hi: TranslationDict = {
 	shape_bar_lock: 'लॉक करें',
 	shape_bar_lock_tip: 'आकृति लॉक करें ताकि आप इस पर लिख सकें',
 	img_crop: 'चित्र क्रॉप करें…',
+	img_to_front: 'सामने लाएँ (लिखावट के ऊपर)',
+	img_to_back: 'पीछे भेजें (लिखावट के नीचे)',
 	img_delete: 'चित्र हटाएं',
 	img_resize: 'आकार बदलें',
 	img_locked_badge: 'चित्र लॉक है (अनलॉक करने के लिए क्लिक करें)',

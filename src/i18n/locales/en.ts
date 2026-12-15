@@ -230,6 +230,8 @@ export const en: TranslationDict = {
 	shape_bar_lock: 'Lock',
 	shape_bar_lock_tip: 'Lock the shape so you can write on it',
 	img_crop: 'Crop image…',
+	img_to_front: 'Bring to front (over the ink)',
+	img_to_back: 'Send to back (under the ink)',
 	img_delete: 'Delete image',
 	img_resize: 'Resize',
 	img_locked_badge: 'Image locked (click to unlock)',

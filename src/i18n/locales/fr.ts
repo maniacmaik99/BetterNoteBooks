@@ -230,6 +230,8 @@ export const fr: TranslationDict = {
 	shape_bar_lock: 'Verrouiller',
 	shape_bar_lock_tip: 'Verrouiller la forme pour pouvoir écrire dessus',
 	img_crop: 'Rogner l’image…',
+	img_to_front: 'Mettre au premier plan (sur l’écriture)',
+	img_to_back: 'Mettre en arrière-plan (sous l’écriture)',
 	img_delete: 'Supprimer l’image',
 	img_resize: 'Redimensionner',
 	img_locked_badge: 'Image verrouillée (cliquer pour déverrouiller)',

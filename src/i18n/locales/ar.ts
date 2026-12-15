@@ -230,6 +230,8 @@ export const ar: TranslationDict = {
 	shape_bar_lock: 'قفل',
 	shape_bar_lock_tip: 'قفل الشكل لتتمكن من الكتابة فوقه',
 	img_crop: 'قص الصورة…',
+	img_to_front: 'إحضار إلى الأمام (فوق الكتابة)',
+	img_to_back: 'إرسال إلى الخلف (تحت الكتابة)',
 	img_delete: 'حذف الصورة',
 	img_resize: 'تغيير الحجم',
 	img_locked_badge: 'الصورة مقفلة (انقر لإلغاء القفل)',

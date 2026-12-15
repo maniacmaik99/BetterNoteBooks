@@ -230,6 +230,8 @@ export const ur: TranslationDict = {
 	shape_bar_lock: 'لاک کریں',
 	shape_bar_lock_tip: 'شکل کو لاک کریں تاکہ آپ اس پر لکھ سکیں',
 	img_crop: 'تصویر کراپ کریں…',
+	img_to_front: 'سامنے لائیں (تحریر کے اوپر)',
+	img_to_back: 'پیچھے بھیجیں (تحریر کے نیچے)',
 	img_delete: 'تصویر حذف کریں',
 	img_resize: 'سائز بدلیں',
 	img_locked_badge: 'تصویر لاک ہے (ان لاک کرنے کے لیے کلک کریں)',

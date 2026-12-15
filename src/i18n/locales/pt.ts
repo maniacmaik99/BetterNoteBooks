@@ -230,6 +230,8 @@ export const pt: TranslationDict = {
 	shape_bar_lock: 'Bloquear',
 	shape_bar_lock_tip: 'Bloqueia a forma para que você possa escrever sobre ela',
 	img_crop: 'Recortar imagem…',
+	img_to_front: 'Trazer para a frente (sobre a escrita)',
+	img_to_back: 'Enviar para trás (sob a escrita)',
 	img_delete: 'Excluir imagem',
 	img_resize: 'Redimensionar',
 	img_locked_badge: 'Imagem bloqueada (clique para desbloquear)',

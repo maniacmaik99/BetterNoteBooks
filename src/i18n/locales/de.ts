@@ -230,6 +230,8 @@ export const de: TranslationDict = {
 	shape_bar_lock: 'Sperren',
 	shape_bar_lock_tip: 'Form sperren, um darauf zu schreiben',
 	img_crop: 'Bild zuschneiden…',
+	img_to_front: 'In den Vordergrund (über die Schrift)',
+	img_to_back: 'In den Hintergrund (unter die Schrift)',
 	img_delete: 'Bild löschen',
 	img_resize: 'Größe ändern',
 	img_locked_badge: 'Bild gesperrt (zum Entsperren klicken)',

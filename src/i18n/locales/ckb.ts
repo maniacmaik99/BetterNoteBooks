@@ -230,6 +230,8 @@ export const ckb: TranslationDict = {
 	shape_bar_lock: 'قوفڵکردن',
 	shape_bar_lock_tip: 'شێوەکە قوفڵ بکە بۆ ئەوەی بتوانیت لەسەری بنووسیت',
 	img_crop: 'بڕینی وێنە…',
+	img_to_front: 'بیهێنە پێشەوە (سەر نووسین)',
+	img_to_back: 'بینێرە دواوە (ژێر نووسین)',
 	img_delete: 'سڕینەوەی وێنە',
 	img_resize: 'گۆڕینی قەبارە',
 	img_locked_badge: 'وێنەکە قوفڵ کراوە (کرتە بکە بۆ کردنەوە)',

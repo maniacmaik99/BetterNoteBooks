@@ -1,5 +1,6 @@
 import { splitImageLayers } from '../utils/image-layers';
 import { PdfBackgroundSlot } from './pdf-background-slot';
+import { LongPress } from './long-press';
 import { App, Notice, setIcon, Menu } from 'obsidian';
 import {
 	NotebookPage,
@@ -1029,6 +1030,13 @@ export class PageCanvas {
 			if (!this.activeTouchIds.has(pointerId)) return;
 			// A finger that was drawing only produced a dot so far: drop it
 			if (this.isDrawing || this.isErasing) this.cancelCurrentStroke();
+			// On a locked image (unlocked ones catch their own touches) the finger opens its menu
+			const at = this.getCanvasPoint({ clientX, clientY });
+			const image = this.findImageAt(at.x, at.y);
+			if (image?.isLocked) {
+				this.showImageMenuAt(image.id, clientX, clientY);
+				return;
+			}
 			this.events.onOpenRadialMenu?.(clientX, clientY, pointerId);
 		}, RADIAL_LONG_PRESS_MS);
 	}
@@ -2250,6 +2258,42 @@ export class PageCanvas {
 		new Notice(locked ? t('img_locked_notice') : t('img_unlocked_notice'));
 	}
 
+	private setImageLayer(id: string, layer: 'front' | undefined): void {
+		const img = this.currentImage(id);
+		if (!img) return;
+		this.editImage(img, (i) => {
+			if (layer) i.layer = layer;
+			else delete i.layer;
+		});
+	}
+
+	/**
+	 * Opens the image menu after a long press. The release that follows can
+	 * send a click, which would close the menu at once: that one is swallowed.
+	 */
+	private showImageMenuAt(id: string, clientX: number, clientY: number): void {
+		const win = this.win();
+		let releasedAt = 0;
+		const onUp = () => {
+			releasedAt = performance.now();
+		};
+		const swallow = (e: Event) => {
+			if ((e.target as HTMLElement | null)?.closest?.('.menu')) return;
+			if (releasedAt && performance.now() - releasedAt > 500) return;
+			e.stopPropagation();
+			e.preventDefault();
+		};
+		win.addEventListener('pointerup', onUp, true);
+		win.addEventListener('mousedown', swallow, true);
+		win.addEventListener('click', swallow, true);
+		win.setTimeout(() => {
+			win.removeEventListener('pointerup', onUp, true);
+			win.removeEventListener('mousedown', swallow, true);
+			win.removeEventListener('click', swallow, true);
+		}, 3000);
+		this.buildImageMenu(id).showAtPosition({ x: clientX, y: clientY });
+	}
+
 	private buildImageMenu(id: string): Menu {
 		const menu = new Menu();
 		const img = this.currentImage(id);
@@ -2259,6 +2303,13 @@ export class PageCanvas {
 				.setTitle(img.isLocked ? t('canvas_unlock_position') : t('canvas_lock_position'))
 				.setIcon(img.isLocked ? 'unlock' : 'lock')
 				.onClick(() => this.setImageLocked(id, !img.isLocked)),
+		);
+		const inFront = img.layer === 'front';
+		menu.addItem((item) =>
+			item
+				.setTitle(inFront ? t('img_to_back') : t('img_to_front'))
+				.setIcon(inFront ? 'send-to-back' : 'bring-to-front')
+				.onClick(() => this.setImageLayer(id, inFront ? undefined : 'front')),
 		);
 		menu.addItem((item) =>
 			item
@@ -2392,6 +2443,16 @@ export class PageCanvas {
 		let initialW = 0;
 		let initialH = 0;
 		let screenScale = 1;
+		// Holding still opens the menu; moving first drags as before
+		const press = new LongPress((x, y) => {
+			if (!wrapper.isConnected) return;
+			mode = 'none';
+			if (editing) {
+				editing = false;
+				this.endEdit();
+			}
+			this.showImageMenuAt(img.id, x, y);
+		});
 
 		wrapper.addEventListener('pointerdown', (e: PointerEvent) => {
 			this.deselectAllImages();
@@ -2414,6 +2475,7 @@ export class PageCanvas {
 			target = live;
 			editing = false;
 			mode = isResize ? 'resize' : 'drag';
+			if (!isResize && e.button === 0) press.down(e.pointerId, e.clientX, e.clientY);
 			startX = e.clientX;
 			startY = e.clientY;
 			initialLeft = target.x;
@@ -2430,8 +2492,11 @@ export class PageCanvas {
 		});
 
 		const onMove = (e: PointerEvent) => {
+			press.move(e.pointerId, e.clientX, e.clientY);
 			if (mode === 'none') return;
 			if (!editing) {
+				// While a long press may still come, small wobbles do not drag
+				if (press.isPending()) return;
 				if (Math.hypot(e.clientX - startX, e.clientY - startY) < 2) return;
 				this.beginEdit();
 				target = this.detachImage(target);
@@ -2459,6 +2524,7 @@ export class PageCanvas {
 		wrapper.addEventListener('pointermove', onMove);
 
 		const onEnd = (e: PointerEvent): void => {
+			press.up(e.pointerId);
 			for (const el of [wrapper, resizeHandle]) {
 				try {
 					if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);

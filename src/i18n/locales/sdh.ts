@@ -230,6 +230,8 @@ export const sdh: TranslationDict = {
 	shape_bar_lock: 'قفڵ کردن',
 	shape_bar_lock_tip: 'شێوە قفڵ بکە تا بتوەنی لە بانێ بنووسی',
 	img_crop: 'بڕین وێنە…',
+	img_to_front: 'بارێدە وەرەو (سەر نووسین)',
+	img_to_back: 'بنێرە دماوە (ژێر نووسین)',
 	img_delete: 'سڕینەوەی وێنە',
 	img_resize: 'گۆڕین قەبارە',
 	img_locked_badge: 'وێنە قفڵ کریاس (کلیک بکە ئەڕا واکردن)',

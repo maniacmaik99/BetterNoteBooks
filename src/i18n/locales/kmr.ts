@@ -230,6 +230,8 @@ export const kmr: TranslationDict = {
 	shape_bar_lock: 'Kilît bike',
 	shape_bar_lock_tip: 'Şêweyê kilît bike da ku tu bikaribî li ser binivîsî',
 	img_crop: 'Wêneyê bibire…',
+	img_to_front: 'Bîne pêş (li ser nivîsê)',
+	img_to_back: 'Bişîne paş (li bin nivîsê)',
 	img_delete: 'Wêneyê jê bibe',
 	img_resize: 'Mezinahiyê biguherîne',
 	img_locked_badge: 'Wêne kilîtkirî ye (ji bo vekirinê bitikîne)',
