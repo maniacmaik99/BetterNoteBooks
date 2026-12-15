@@ -891,7 +891,8 @@ export class PageCanvas {
 		// 1. Tapping outside the selected shape dismisses it
 		if (this.activeShapeStroke && !isPointInsideOrNearShape(this.activeShapeStroke, x, y, 16)) {
 			this.clearActiveShape();
-			if (e.pointerType === 'touch') return;
+			// A finger on empty space only deselects; on another shape it selects that one (step 2)
+			if (e.pointerType === 'touch' && !this.findShapeAt(x, y, false)) return;
 		}
 
 		// 2. Tap on an unlocked shape (finger, mouse or shape tool) selects it
