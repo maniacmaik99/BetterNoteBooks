@@ -150,7 +150,12 @@ export interface TranslationDict {
 	folder_delete: string;
 	folder_delete_notebooks: string;
 	folder_delete_files: string;
-	folder_delete_hint: string;
+	trash_hint_system: string;
+	trash_hint_local: string;
+	trash_hint_none: string;
+	trash_button_delete: string;
+	notebook_delete: string;
+	notice_notebook_deleted: string;
 	folder_delete_button: string;
 	notice_folder_deleted: string;
 	sidebar_group_prefix: string;

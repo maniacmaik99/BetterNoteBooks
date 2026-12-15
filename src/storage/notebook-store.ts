@@ -262,6 +262,12 @@ export class NotebookStore {
 		await this.app.fileManager.trashFile(folder);
 	}
 
+	/** Moves a notebook to the trash (Obsidian's trash setting decides where). */
+	public async deleteNotebook(file: TFile): Promise<void> {
+		if (!file.name.endsWith('.bnp')) throw new Error('Not a notebook');
+		await this.app.fileManager.trashFile(file);
+	}
+
 	/** Moves a notebook into a folder; a name that is taken there gets a number ("Name 2"). */
 	public async moveNotebook(file: TFile, folderPath: string): Promise<TFile> {
 		const target = normalizePath(folderPath);

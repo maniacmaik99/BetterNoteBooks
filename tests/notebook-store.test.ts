@@ -130,3 +130,11 @@ test('deleteFolder refuses the notebooks folder, the vault root and folders outs
 	await assert.rejects(store.deleteFolder(get('Uni/Skripte') as TFolder));
 	assert.ok(get('Uni/Skripte') instanceof TFolder);
 });
+
+test('deleteNotebook moves a notebook to the trash and refuses other files', async () => {
+	const { store, get } = setup(['Notebooks/Mathe/V1.bnp', 'Notebooks/Mathe/Skript.pdf']);
+	await store.deleteNotebook(get('Notebooks/Mathe/V1.bnp') as TFile);
+	assert.equal(get('Notebooks/Mathe/V1.bnp'), null);
+	await assert.rejects(store.deleteNotebook(get('Notebooks/Mathe/Skript.pdf') as TFile));
+	assert.ok(get('Notebooks/Mathe/Skript.pdf') instanceof TFile);
+});
