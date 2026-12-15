@@ -236,6 +236,7 @@ export const en: TranslationDict = {
 	img_bar_front: 'Front',
 	img_bar_back: 'Back',
 	img_bar_crop: 'Crop',
+	rotate_tip: 'Rotate',
 	img_delete: 'Delete image',
 	img_resize: 'Resize',
 	img_locked_badge: 'Image locked (click to unlock)',

@@ -236,6 +236,7 @@ export const ru: TranslationDict = {
 	img_bar_front: 'Вперёд',
 	img_bar_back: 'Назад',
 	img_bar_crop: 'Обрезать',
+	rotate_tip: 'Повернуть',
 	img_delete: 'Удалить изображение',
 	img_resize: 'Изменить размер',
 	img_locked_badge: 'Изображение закреплено (нажмите, чтобы открепить)',

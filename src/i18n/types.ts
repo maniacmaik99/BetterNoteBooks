@@ -268,6 +268,7 @@ export interface TranslationDict {
 	img_bar_front: string;
 	img_bar_back: string;
 	img_bar_crop: string;
+	rotate_tip: string;
 	img_delete: string;
 	img_resize: string;
 	img_locked_badge: string;

@@ -236,6 +236,7 @@ export const sdh: TranslationDict = {
 	img_bar_front: 'وەرەو',
 	img_bar_back: 'دماو',
 	img_bar_crop: 'بڕین',
+	rotate_tip: 'سووڕانن',
 	img_delete: 'سڕینەوەی وێنە',
 	img_resize: 'گۆڕین قەبارە',
 	img_locked_badge: 'وێنە قفڵ کریاس (کلیک بکە ئەڕا واکردن)',

@@ -3,7 +3,17 @@ import { PdfBackgroundSlot } from './pdf-background-slot';
 import { LongPress } from './long-press';
 import { dragEllipseHandle, scaleEllipse } from '../utils/ellipse-edit';
 import { pageAreaInView, placeFloatingBar } from '../utils/floating-bar';
-import { drawPlacedImage, imageBounds } from '../utils/rotation';
+import {
+	drawPlacedImage,
+	imageBounds,
+	rotateButtonPoint,
+	rotateShapeAbout,
+	shapeCenter,
+	shapeLocalBox,
+	snapAngle,
+	withShapeLocalFrame,
+} from '../utils/rotation';
+import { createRotateButton, placeRotateButton, ROTATE_BUTTON_OFFSET } from './rotate-button';
 import { App, Notice, setIcon, Menu } from 'obsidian';
 import {
 	NotebookPage,
@@ -23,6 +33,7 @@ import {
 import {
 	computeBoundingBox,
 	computeShapeBoundingBox,
+	shapeOutlineBox,
 	isPointNearStroke,
 	isPointInsideOrNearShape,
 	pageDimensions,
@@ -167,6 +178,7 @@ export class PageCanvas {
 	private floatingBarEl: HTMLElement | null = null;
 	/** Bar of the image that was long-pressed. */
 	private imageBarEl: HTMLElement | null = null;
+	private shapeRotateButtonEl: HTMLElement | null = null;
 	private imageBarId: string | null = null;
 	private snapAnchor: {
 		cx: number;
@@ -1862,7 +1874,16 @@ export class PageCanvas {
 	}
 
 	/** Moves a handle of the active shape to (nx, ny) and keeps dependent handles in sync. */
+	/** Turned rectangles and ellipses are edited in their own frame. */
 	private applyHandleDrag(shape: GeometricShape, handleId: string, nx: number, ny: number): void {
+		if (shape.type === 'rectangle' || shape.type === 'circle') {
+			withShapeLocalFrame(shape, { x: nx, y: ny }, (l) => this.applyAxisHandleDrag(shape, handleId, l.x, l.y));
+		} else {
+			this.applyAxisHandleDrag(shape, handleId, nx, ny);
+		}
+	}
+
+	private applyAxisHandleDrag(shape: GeometricShape, handleId: string, nx: number, ny: number): void {
 		const handle = shape.handles.find((h) => h.id === handleId);
 		if (!handle) return;
 
@@ -1941,6 +1962,7 @@ export class PageCanvas {
 			if (el) {
 				el.style.left = `${h.x}px`;
 				el.style.top = `${h.y}px`;
+				el.style.setProperty('--bnb-rot', `${shape.rotation ?? 0}rad`);
 			}
 		}
 	}
@@ -1951,7 +1973,7 @@ export class PageCanvas {
 
 		this.activeShapeStroke = stroke;
 		const shape = stroke.shape;
-		this.ensureRectangleHandles(shape);
+		withShapeLocalFrame(shape, { x: 0, y: 0 }, () => this.ensureRectangleHandles(shape));
 
 		const edgeClass: Record<string, string> = {
 			h_edge_t: ' handle-edge-t',
@@ -1968,6 +1990,7 @@ export class PageCanvas {
 			});
 			handleEl.style.left = `${handle.x}px`;
 			handleEl.style.top = `${handle.y}px`;
+			handleEl.style.setProperty('--bnb-rot', `${shape.rotation ?? 0}rad`);
 
 			const handleId = handle.id;
 			let dragging = false;
@@ -2014,6 +2037,30 @@ export class PageCanvas {
 				win.addEventListener('pointercancel', onUp);
 			});
 		}
+
+		this.shapeRotateButtonEl = createRotateButton(this.shapeOverlayEl, {
+			toPage: (e) => this.getCanvasPoint(e),
+			center: () => shapeCenter(this.activeShapeStroke?.shape ?? shape),
+			begin: () => {
+				const current = this.activeShapeStroke;
+				if (!current) return;
+				this.beginEdit();
+				this.detachStroke(current);
+			},
+			turn: (now) => {
+				const live = this.activeShapeStroke;
+				if (!live?.shape) return 0;
+				const target = snapAngle(now);
+				const before = this.strokeBounds(live);
+				rotateShapeAbout(live.shape, shapeCenter(live.shape), target - (live.shape.rotation ?? 0));
+				live.bbox = computeShapeBoundingBox(live.shape, live.style.width);
+				this.syncHandleElements();
+				this.updateFloatingBarPosition();
+				this.requestRedraw(unionRect(before, live.bbox));
+				return target;
+			},
+			end: () => this.endEdit(),
+		});
 
 		this.renderShapeFloatingBar(shape);
 		this.updateFloatingBarPosition();
@@ -2112,29 +2159,23 @@ export class PageCanvas {
 	}
 
 	private updateFloatingBarPosition(): void {
-		if (!this.floatingBarEl || !this.activeShapeStroke?.shape) return;
-		const shape = this.activeShapeStroke.shape;
-		let minX = Infinity;
-		let minY = Infinity;
-		let maxX = -Infinity;
-		let maxY = -Infinity;
-
-		if (shape.type === 'circle' && shape.center && shape.radiusX) {
-			const rx = shape.radiusX;
-			const ry = shape.radiusY ?? rx;
-			minX = shape.center.x - rx;
-			maxX = shape.center.x + rx;
-			minY = shape.center.y - ry;
-			maxY = shape.center.y + ry;
-		} else {
-			for (const h of shape.handles) {
-				minX = Math.min(minX, h.x);
-				maxX = Math.max(maxX, h.x);
-				minY = Math.min(minY, h.y);
-				maxY = Math.max(maxY, h.y);
-			}
+		const shape = this.activeShapeStroke?.shape;
+		if (!shape) return;
+		const outline = shapeOutlineBox(shape);
+		let { minX, minY, maxX, maxY } = outline;
+		const ui = 1 / Math.max(0.1, this.currentZoom);
+		if (this.shapeRotateButtonEl) {
+			const angle = shape.rotation ?? 0;
+			const at = rotateButtonPoint(shapeCenter(shape), shapeLocalBox(shape), angle, ROTATE_BUTTON_OFFSET * ui);
+			placeRotateButton(this.shapeRotateButtonEl, at, angle);
+			// The bar keeps clear of the button
+			const r = 20 * ui;
+			minX = Math.min(minX, at.x - r);
+			minY = Math.min(minY, at.y - r);
+			maxX = Math.max(maxX, at.x + r);
+			maxY = Math.max(maxY, at.y + r);
 		}
-		if (minX === Infinity) return;
+		if (!this.floatingBarEl) return;
 		this.placeFloatingBar(this.floatingBarEl, minX, minY, maxX, maxY);
 	}
 
@@ -2237,6 +2278,7 @@ export class PageCanvas {
 	public clearActiveShape(): void {
 		this.activeShapeStroke = null;
 		this.floatingBarEl = null;
+		this.shapeRotateButtonEl = null;
 		this.imageBarEl = null;
 		this.imageBarId = null;
 		this.shapeOverlayEl.empty();

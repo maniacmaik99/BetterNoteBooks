@@ -1194,7 +1194,7 @@
 	width: 14px;
 	height: 14px;
 	transform-origin: 0 0;
-	transform: scale(var(--bnb-ui-scale, 1)) translate(-50%, -50%);
+	transform: scale(var(--bnb-ui-scale, 1)) rotate(var(--bnb-rot, 0rad)) translate(-50%, -50%);
 	border-radius: 50%;
 	background-color: #ffffff;
 	border: 2.5px solid var(--interactive-accent);
@@ -1207,7 +1207,7 @@
 
 .betternotebook-shape-handle:hover,
 .betternotebook-shape-handle.is-dragging {
-	transform: scale(calc(var(--bnb-ui-scale, 1) * 1.4)) translate(-50%, -50%);
+	transform: scale(calc(var(--bnb-ui-scale, 1) * 1.4)) rotate(var(--bnb-rot, 0rad)) translate(-50%, -50%);
 	background-color: var(--interactive-accent);
 	cursor: grabbing;
 }
@@ -2631,4 +2631,54 @@ input.betternotebook-hidden-input,
 
 .betternotebook-notice-btn {
 	margin-top: 8px;
+}
+
+/* ----------------------------------------------------
+   Rotate button (shapes, images, lasso selections)
+---------------------------------------------------- */
+.betternotebook-rotate-handle {
+	position: absolute;
+	width: 26px;
+	height: 26px;
+	transform-origin: 0 0;
+	transform: scale(var(--bnb-ui-scale, 1)) rotate(var(--bnb-rot, 0rad)) translate(-50%, -50%);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 50%;
+	background-color: var(--background-primary);
+	border: 1.5px solid var(--interactive-accent);
+	color: var(--interactive-accent);
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+	cursor: grab;
+	pointer-events: auto;
+	touch-action: none;
+	z-index: 26;
+}
+
+.betternotebook-rotate-handle svg {
+	width: 15px;
+	height: 15px;
+}
+
+.betternotebook-rotate-handle.is-dragging {
+	cursor: grabbing;
+	background-color: var(--interactive-accent);
+	color: var(--text-on-accent);
+}
+
+.betternotebook-rotate-angle {
+	position: absolute;
+	transform-origin: 0 0;
+	transform: scale(var(--bnb-ui-scale, 1)) translate(-50%, calc(-100% - 20px));
+	padding: 2px 6px;
+	border-radius: 6px;
+	background-color: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+	color: var(--text-normal);
+	pointer-events: none;
+	white-space: nowrap;
+	z-index: 27;
 }

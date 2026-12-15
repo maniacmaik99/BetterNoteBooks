@@ -151,6 +151,13 @@ export function computeShapeBoundingBox(
 	strokeWidth = 2.5,
 ): BoundingBox {
 	const pad = strokeWidth + 14;
+	const b = shapeOutlineBox(shape);
+	return { minX: b.minX - pad, minY: b.minY - pad, maxX: b.maxX + pad, maxY: b.maxY + pad };
+}
+
+/** The drawn outline of a shape (turned included), without padding. */
+export function shapeOutlineBox(shape: GeometricShape): BoundingBox {
+	const pad = 0;
 	if (shape.type === 'circle' && shape.center) {
 		const rx = shape.radiusX ?? 30;
 		const ry = shape.radiusY ?? rx;

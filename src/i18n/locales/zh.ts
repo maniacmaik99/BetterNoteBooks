@@ -236,6 +236,7 @@ export const zh: TranslationDict = {
 	img_bar_front: '置顶',
 	img_bar_back: '置底',
 	img_bar_crop: '裁剪',
+	rotate_tip: '旋转',
 	img_delete: '删除图片',
 	img_resize: '调整大小',
 	img_locked_badge: '图片已锁定（点击解锁）',
