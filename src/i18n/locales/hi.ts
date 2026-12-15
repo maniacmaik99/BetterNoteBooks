@@ -173,6 +173,7 @@ export const hi: TranslationDict = {
 	folder_empty_new_notebook: 'यह फ़ोल्डर खाली है। नई नोटबुक बनाएँ?',
 	notebook_move_to_folder: 'फ़ोल्डर में ले जाएँ',
 	notice_notebook_moved: 'नोटबुक यहाँ ले जाई गई:',
+	folder_action_failed: 'कार्रवाई विफल रही:',
 	menu_rename_notebook: 'नोटबुक का नाम बदलें',
 	menu_manage_notebooks: 'नोटबुक बदलें या प्रबंधित करें',
 	shape_snap_line: 'रेखा सीधी की गई',

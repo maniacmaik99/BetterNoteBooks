@@ -173,6 +173,7 @@ export const pt: TranslationDict = {
 	folder_empty_new_notebook: 'Esta pasta está vazia. Criar um novo caderno?',
 	notebook_move_to_folder: 'Mover para pasta',
 	notice_notebook_moved: 'Caderno movido para',
+	folder_action_failed: 'A ação falhou:',
 	menu_rename_notebook: 'Renomear caderno',
 	menu_manage_notebooks: 'Alternar ou gerenciar caderno',
 	shape_snap_line: 'Linha alinhada',

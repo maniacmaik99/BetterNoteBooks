@@ -173,6 +173,7 @@ export const ur: TranslationDict = {
 	folder_empty_new_notebook: 'یہ فولڈر خالی ہے۔ نئی نوٹ بک بنائیں؟',
 	notebook_move_to_folder: 'فولڈر میں منتقل کریں',
 	notice_notebook_moved: 'نوٹ بک منتقل کی گئی:',
+	folder_action_failed: 'کارروائی ناکام ہو گئی:',
 	menu_rename_notebook: 'نوٹ بک کا نام تبدیل کریں',
 	menu_manage_notebooks: 'نوٹ بک تبدیل یا منظم کریں',
 	shape_snap_line: 'لکیر سیدھی کر دی گئی',

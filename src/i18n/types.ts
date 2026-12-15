@@ -146,6 +146,7 @@ export interface TranslationDict {
 	folder_empty_new_notebook: string;
 	notebook_move_to_folder: string;
 	notice_notebook_moved: string;
+	folder_action_failed: string;
 	sidebar_group_prefix: string;
 	sidebar_remove_group: string;
 	sidebar_empty_state: string;

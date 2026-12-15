@@ -173,6 +173,7 @@ export const fr: TranslationDict = {
 	folder_empty_new_notebook: 'Ce dossier est vide. Créer un nouveau carnet ?',
 	notebook_move_to_folder: 'Déplacer vers un dossier',
 	notice_notebook_moved: 'Carnet déplacé vers',
+	folder_action_failed: 'Échec de l\'action :',
 	menu_rename_notebook: 'Renommer le carnet',
 	menu_manage_notebooks: 'Changer ou gérer les carnets',
 	shape_snap_line: 'Ligne redressée',

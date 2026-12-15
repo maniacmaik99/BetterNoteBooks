@@ -1,4 +1,4 @@
-import { App, TFile, TFolder, normalizePath } from 'obsidian';
+import { App, TAbstractFile, TFile, TFolder, normalizePath } from 'obsidian';
 import type BetterNotebookPlugin from '../main';
 import { NotebookEngine } from '../engine/notebook-engine';
 import { PageFormat, PageOrientation, PageBackground } from '../types';
@@ -16,6 +16,8 @@ export class FolderExistsError extends Error {
 function safeName(name: string): string {
 	const safe = name.replace(/[\\/:*?"<>|]/g, '_').trim();
 	if (!safe) throw new Error('empty name');
+	// A leading dot hides the folder in Obsidian; '.' and '..' are not names
+	if (safe.startsWith('.')) throw new Error('invalid name');
 	return safe;
 }
 
@@ -25,6 +27,17 @@ function joinPath(folderPath: string, name: string): string {
 }
 
 export class NotebookStore {
+	/**
+	 * Whether a folder already holds a child with this name. Case is ignored,
+	 * because Windows and macOS treat "Mathe" and "mathe" as the same name.
+	 */
+	private nameTaken(folderPath: string, name: string, except?: TAbstractFile): boolean {
+		const folder = this.app.vault.getAbstractFileByPath(folderPath === '/' ? '/' : normalizePath(folderPath));
+		if (!(folder instanceof TFolder)) return this.app.vault.getAbstractFileByPath(joinPath(folderPath, name)) !== null;
+		const lower = name.toLowerCase();
+		return folder.children.some((c) => c !== except && c.name.toLowerCase() === lower);
+	}
+
 	private app: App;
 	private plugin?: BetterNotebookPlugin;
 	private currentFilePath: string | null = null;
@@ -213,8 +226,9 @@ export class NotebookStore {
 	/** Creates a folder below the notebooks folder (or below parentPath). */
 	public async createFolder(name: string, parentPath?: string): Promise<TFolder> {
 		const parent = parentPath ?? (await this.getRootFolder()).path;
-		const path = joinPath(parent, safeName(name));
-		if (this.app.vault.getAbstractFileByPath(path)) throw new FolderExistsError(path);
+		const safe = safeName(name);
+		const path = joinPath(parent, safe);
+		if (this.nameTaken(parent, safe)) throw new FolderExistsError(path);
 		await this.app.vault.createFolder(path);
 		const created = this.app.vault.getAbstractFileByPath(path);
 		if (!(created instanceof TFolder)) throw new Error(`Folder was not created: ${path}`);
@@ -224,10 +238,12 @@ export class NotebookStore {
 	/** Renames a folder in place. The notebooks folder itself is not renamed here. */
 	public async renameFolder(folder: TFolder, newName: string): Promise<string> {
 		const root = await this.getRootFolder();
+		if (!folder.parent || folder.path === '/') throw new Error('The vault root cannot be renamed');
 		if (folder.path === root.path) throw new Error('The notebooks folder is renamed in the settings');
-		const newPath = joinPath(folder.parent?.path ?? '/', safeName(newName));
+		const safe = safeName(newName);
+		const newPath = joinPath(folder.parent.path, safe);
 		if (newPath === folder.path) return newPath;
-		if (this.app.vault.getAbstractFileByPath(newPath)) throw new FolderExistsError(newPath);
+		if (this.nameTaken(folder.parent.path, safe, folder)) throw new FolderExistsError(newPath);
 		await this.app.fileManager.renameFile(folder, newPath);
 		return newPath;
 	}
@@ -237,7 +253,7 @@ export class NotebookStore {
 		const target = normalizePath(folderPath);
 		if ((file.parent?.path ?? '/') === target) return file;
 		let name = file.basename;
-		for (let n = 2; this.app.vault.getAbstractFileByPath(joinPath(target, `${name}.bnp`)); n++) {
+		for (let n = 2; this.nameTaken(target, `${name}.bnp`); n++) {
 			name = `${file.basename} ${n}`;
 		}
 		const newPath = joinPath(target, `${name}.bnp`);

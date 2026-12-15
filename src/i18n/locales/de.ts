@@ -173,6 +173,7 @@ export const de: TranslationDict = {
 	folder_empty_new_notebook: 'Dieser Ordner ist leer. Neues Notizbuch anlegen?',
 	notebook_move_to_folder: 'In Ordner verschieben',
 	notice_notebook_moved: 'Notizbuch verschoben nach',
+	folder_action_failed: 'Aktion fehlgeschlagen:',
 	menu_rename_notebook: 'Notizbuch umbenennen',
 	menu_manage_notebooks: 'Notizbuch wechseln oder verwalten',
 	shape_snap_line: 'Linie / Bogen begradigt',

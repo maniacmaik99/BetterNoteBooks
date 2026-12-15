@@ -72,3 +72,27 @@ test('listNotebookFiles lists one folder, or every folder without a path', async
 	assert.deepEqual((await store.listNotebookFiles('Notebooks/Mathe')).map((f) => f.path), ['Notebooks/Mathe/B.bnp']);
 	assert.deepEqual((await store.listNotebookFiles()).map((f) => f.path).sort(), ['Notebooks/A.bnp', 'Notebooks/Mathe/B.bnp']);
 });
+
+test('name clashes are found regardless of case', async () => {
+	const { store, get } = setup(['Notebooks/Mathe/V1.bnp', 'Notebooks/v1.bnp', 'Notebooks/Physik/']);
+	await assert.rejects(store.createFolder('mathe'), FolderExistsError);
+	await assert.rejects(store.renameFolder(get('Notebooks/Physik') as TFolder, 'MATHE'), FolderExistsError);
+	const moved = await store.moveNotebook(get('Notebooks/v1.bnp') as TFile, 'Notebooks/Mathe');
+	assert.equal(moved.path, 'Notebooks/Mathe/v1 2.bnp');
+});
+
+test('a folder can change only the case of its own name', async () => {
+	const { store, get } = setup(['Notebooks/mathe/']);
+	assert.equal(await store.renameFolder(get('Notebooks/mathe') as TFolder, 'Mathe'), 'Notebooks/Mathe');
+});
+
+test('renameFolder refuses the vault root', async () => {
+	const { store, get } = setup(['Notebooks/']);
+	await assert.rejects(store.renameFolder(get('/') as TFolder, 'x'), /vault root/);
+});
+
+test('hidden or dot-only folder names are refused', async () => {
+	const { store } = setup(['Notebooks/']);
+	await assert.rejects(store.createFolder('.privat'), /empty name|invalid name/);
+	await assert.rejects(store.createFolder('..'), /empty name|invalid name/);
+});

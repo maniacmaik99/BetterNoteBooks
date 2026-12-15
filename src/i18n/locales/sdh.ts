@@ -173,6 +173,7 @@ export const sdh: TranslationDict = {
 	folder_empty_new_notebook: 'ئی بوخچە خاڵییە. دەفتەرێگ تازە دروس بکەیت؟',
 	notebook_move_to_folder: 'گواستنەو وە بوخچە',
 	notice_notebook_moved: 'دەفتەر گوازیاو وە',
+	folder_action_failed: 'کار سەرنەگرت:',
 	menu_rename_notebook: 'ئاڵشتکردن نام دەفتەر',
 	menu_manage_notebooks: 'ئاڵشت یا ڕێکخستن دەفتەر',
 	shape_snap_line: 'هێڵ ڕاستەو کریا',

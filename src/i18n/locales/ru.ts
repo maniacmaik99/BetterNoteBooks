@@ -173,6 +173,7 @@ export const ru: TranslationDict = {
 	folder_empty_new_notebook: 'Эта папка пуста. Создать новую тетрадь?',
 	notebook_move_to_folder: 'Переместить в папку',
 	notice_notebook_moved: 'Тетрадь перемещена в',
+	folder_action_failed: 'Не удалось выполнить действие:',
 	menu_rename_notebook: 'Переименовать блокнот',
 	menu_manage_notebooks: 'Переключить или настроить блокноты',
 	shape_snap_line: 'Линия выровнена',

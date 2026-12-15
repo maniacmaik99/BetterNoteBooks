@@ -173,6 +173,7 @@ export const bn: TranslationDict = {
 	folder_empty_new_notebook: 'এই ফোল্ডারটি খালি। নতুন নোটবুক তৈরি করবেন?',
 	notebook_move_to_folder: 'ফোল্ডারে সরান',
 	notice_notebook_moved: 'নোটবুক সরানো হয়েছে:',
+	folder_action_failed: 'কাজটি ব্যর্থ হয়েছে:',
 	menu_rename_notebook: 'নোটবুক পুনঃনামকরণ',
 	menu_manage_notebooks: 'নোটবুক পরিবর্তন বা পরিচালনা',
 	shape_snap_line: 'রেখা সোজা করা হয়েছে',

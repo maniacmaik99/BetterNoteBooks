@@ -173,6 +173,7 @@ export const zh: TranslationDict = {
 	folder_empty_new_notebook: '此文件夹为空。要新建笔记本吗？',
 	notebook_move_to_folder: '移动到文件夹',
 	notice_notebook_moved: '笔记本已移动到',
+	folder_action_failed: '操作失败：',
 	menu_rename_notebook: '重命名笔记本',
 	menu_manage_notebooks: '切换或管理笔记本',
 	shape_snap_line: '直线已校正',

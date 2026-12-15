@@ -173,6 +173,7 @@ export const ar: TranslationDict = {
 	folder_empty_new_notebook: 'هذا المجلد فارغ. هل تريد إنشاء دفتر جديد؟',
 	notebook_move_to_folder: 'نقل إلى مجلد',
 	notice_notebook_moved: 'تم نقل الدفتر إلى',
+	folder_action_failed: 'فشل الإجراء:',
 	menu_rename_notebook: 'إعادة تسمية دفتر الملاحظات',
 	menu_manage_notebooks: 'تبديل أو إدارة الدفاتر',
 	shape_snap_line: 'تم تعديل الخط',

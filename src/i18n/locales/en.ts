@@ -173,6 +173,7 @@ export const en: TranslationDict = {
 	folder_empty_new_notebook: 'This folder is empty. Create a new notebook?',
 	notebook_move_to_folder: 'Move to folder',
 	notice_notebook_moved: 'Notebook moved to',
+	folder_action_failed: 'Action failed:',
 	menu_rename_notebook: 'Rename notebook',
 	menu_manage_notebooks: 'Switch or manage notebook',
 	shape_snap_line: 'Line straightened',

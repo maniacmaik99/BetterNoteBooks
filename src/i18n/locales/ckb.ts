@@ -173,6 +173,7 @@ export const ckb: TranslationDict = {
 	folder_empty_new_notebook: 'ئەم بوخچەیە بەتاڵە. دەفتەرێکی نوێ دروست بکرێت؟',
 	notebook_move_to_folder: 'گواستنەوە بۆ بوخچە',
 	notice_notebook_moved: 'دەفتەر گوازرایەوە بۆ',
+	folder_action_failed: 'کردارەکە سەرنەکەوت:',
 	menu_rename_notebook: 'گۆڕینی ناوی دەفتەر',
 	menu_manage_notebooks: 'گۆڕین یان بەڕێوەبردنی دەفتەر',
 	shape_snap_line: 'هێڵەکە ڕاستکرایەوە',

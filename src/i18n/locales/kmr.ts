@@ -173,6 +173,7 @@ export const kmr: TranslationDict = {
 	folder_empty_new_notebook: 'Ev peldank vala ye. Defterek nû çêbike?',
 	notebook_move_to_folder: 'Bibe peldankê',
 	notice_notebook_moved: 'Defter hate birin bo',
+	folder_action_failed: 'Çalakî bi ser neket:',
 	menu_rename_notebook: 'Navê lênûskê biguherîne',
 	menu_manage_notebooks: 'Lênûskê biguherîne an birêve bibe',
 	shape_snap_line: 'Xêz hate rastkirin',

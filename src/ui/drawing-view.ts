@@ -2390,8 +2390,25 @@ export class DrawingView extends TextFileView {
 	}
 
 	private labelOf(folder: NotebookFolder | string): string {
+		const path = typeof folder === 'string' ? folder : folder.path;
+		// The vault root itself is shown by the vault's name
+		if (path === '/') return this.app.vault.getName();
 		const label = typeof folder === 'string' ? folderLabel(this.rootFolderPath(), folder) : folder.label;
 		return label || t('folder_none');
+	}
+
+	/** Runs a folder action and shows a notice instead of failing silently. */
+	private async runFolderAction(action: () => Promise<void>): Promise<void> {
+		try {
+			await action();
+		} catch (err) {
+			if (err instanceof FolderExistsError) {
+				new Notice(t('folder_exists'));
+			} else {
+				console.error('BetterNoteBooks:', err);
+				new Notice(`${t('folder_action_failed')} ${err instanceof Error ? err.message : String(err)}`);
+			}
+		}
 	}
 
 	private currentFolderLabel(): string {
@@ -2421,7 +2438,7 @@ export class DrawingView extends TextFileView {
 						.setTitle(`${isActive ? '✓  ' : '    '}${this.labelOf(folder)}`)
 						.setIcon('folder')
 						.onClick(() => {
-							if (!isActive) void this.switchToFolder(folder.path);
+							if (!isActive) void this.runFolderAction(() => this.switchToFolder(folder.path));
 						}),
 				);
 			}
@@ -2432,8 +2449,9 @@ export class DrawingView extends TextFileView {
 					.setIcon('folder-plus')
 					.onClick(() => this.promptCreateFolder()),
 			);
+			// Only folders the plugin manages, below the notebooks folder, can be renamed here
 			const currentFolder = current ? this.app.vault.getAbstractFileByPath(current) : null;
-			if (currentFolder instanceof TFolder && current !== this.rootFolderPath()) {
+			if (currentFolder instanceof TFolder && current?.startsWith(`${this.rootFolderPath()}/`)) {
 				menu.addItem((item) =>
 					item
 						.setTitle(`${t('folder_rename')}…`)
@@ -2458,32 +2476,22 @@ export class DrawingView extends TextFileView {
 
 	private promptCreateFolder(): void {
 		new PromptModal(this.app, t('folder_new'), '', t('folder_name_prompt'), (name) => {
-			void (async () => {
-				if (!name.trim()) return;
-				try {
-					const created = await this.store.createFolder(name, this.rootFolderPath());
-					await this.switchToFolder(created.path);
-				} catch (err) {
-					if (err instanceof FolderExistsError) new Notice(t('folder_exists'));
-					else throw err;
-				}
-			})();
+			if (!name.trim()) return;
+			void this.runFolderAction(async () => {
+				const created = await this.store.createFolder(name, this.rootFolderPath());
+				await this.switchToFolder(created.path);
+			});
 		}).open();
 	}
 
 	private promptRenameFolder(folder: TFolder): void {
 		new PromptModal(this.app, t('folder_rename'), folder.name, t('folder_name_prompt'), (name) => {
-			void (async () => {
-				if (!name.trim() || name.trim() === folder.name) return;
-				try {
-					await this.save();
-					await this.store.renameFolder(folder, name);
-					this.updateNotebookTitleUI();
-				} catch (err) {
-					if (err instanceof FolderExistsError) new Notice(t('folder_exists'));
-					else throw err;
-				}
-			})();
+			if (!name.trim() || name.trim() === folder.name) return;
+			void this.runFolderAction(async () => {
+				await this.save();
+				await this.store.renameFolder(folder, name);
+				this.updateNotebookTitleUI();
+			});
 		}).open();
 	}
 
@@ -2503,12 +2511,12 @@ export class DrawingView extends TextFileView {
 						.setDisabled(isActive)
 						.onClick(() => {
 							if (isActive) return;
-							void (async () => {
+							void this.runFolderAction(async () => {
 								await this.save();
 								await this.store.moveNotebook(file, folder.path);
 								this.updateNotebookTitleUI();
 								new Notice(`${t('notice_notebook_moved')} "${this.labelOf(folder)}"`);
-							})();
+							});
 						}),
 				);
 			}
