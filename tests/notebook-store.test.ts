@@ -96,3 +96,21 @@ test('hidden or dot-only folder names are refused', async () => {
 	await assert.rejects(store.createFolder('.privat'), /empty name|invalid name/);
 	await assert.rejects(store.createFolder('..'), /empty name|invalid name/);
 });
+
+test('notebooks without a name get the default name and a free number', async () => {
+	const { store } = setup(['Notebooks/Mathe/']);
+	const a = await store.createNewNotebookFile('', undefined, undefined, undefined, 'Notebooks/Mathe');
+	const b = await store.createNewNotebookFile('', undefined, undefined, undefined, 'Notebooks/Mathe');
+	const c = await store.createNewNotebookFile('  ', undefined, undefined, undefined, 'Notebooks/Mathe');
+	assert.deepEqual([a.path, b.path, c.path], [
+		'Notebooks/Mathe/Neues Notizbuch.bnp',
+		'Notebooks/Mathe/Neues Notizbuch 2.bnp',
+		'Notebooks/Mathe/Neues Notizbuch 3.bnp',
+	]);
+});
+
+test('a new notebook gets a free number when only the case differs', async () => {
+	const { store } = setup(['Notebooks/vorlesung.bnp']);
+	const created = await store.createNewNotebookFile('Vorlesung');
+	assert.equal(created.path, 'Notebooks/Vorlesung 2.bnp');
+});

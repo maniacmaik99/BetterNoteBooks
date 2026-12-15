@@ -21,7 +21,7 @@ import { RadialMenu } from './radial-menu';
 import { LassoManager } from '../engine/lasso-manager';
 import { NotebookEngine, NotebookAction } from '../engine/notebook-engine';
 import { NotebookSidebar } from './notebook-sidebar';
-import { FolderExistsError, NotebookStore } from '../storage/notebook-store';
+import { DEFAULT_NOTEBOOK_NAME, FolderExistsError, NotebookStore } from '../storage/notebook-store';
 import { NotebookFolder, folderLabel, listFolders } from '../storage/notebook-folders';
 import { PageSettingsModal } from './page-settings-modal';
 import { DefaultPageSettingsModal } from './default-page-settings-modal';
@@ -260,6 +260,11 @@ export class DrawingView extends TextFileView {
 				const open = this.file;
 				if (open && (renamed === open || open.path.startsWith(`${renamed.path}/`))) {
 					this.updateNotebookTitleUI();
+					// Reopen this notebook at its new path after a restart
+					if (this.plugin.settings.lastActiveNotebookPath !== open.path) {
+						this.plugin.settings.lastActiveNotebookPath = open.path;
+						void this.plugin.saveSettings();
+					}
 				}
 			}),
 		);
@@ -2604,11 +2609,11 @@ export class DrawingView extends TextFileView {
 			this.app,
 			title,
 			'',
-			'...',
+			DEFAULT_NOTEBOOK_NAME,
 			(name) => {
 				void (async () => {
+					// An empty name gets the default name (with a number if it is taken)
 					const trimmed = name.trim();
-					if (!trimmed) return;
 
 					await this.save();
 
@@ -2623,9 +2628,10 @@ export class DrawingView extends TextFileView {
 					await this.plugin.saveSettings();
 
 					await this.leaf.openFile(newFile);
-					new Notice(`${t('command_create_new_notebook')}: "${trimmed}"`);
+					new Notice(`${t('command_create_new_notebook')}: "${newFile.basename}"`);
 				})();
 			},
+			true,
 		);
 		modal.open();
 	}

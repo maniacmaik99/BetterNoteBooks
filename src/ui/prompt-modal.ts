@@ -13,6 +13,8 @@ export class PromptModal extends Modal {
 		defaultValue: string,
 		placeholder: string,
 		onSubmit: (value: string) => void,
+		/** Also accept an empty value (the caller then uses its default). */
+		private allowEmpty = false,
 	) {
 		super(app);
 		this.titleText = titleText;
@@ -41,7 +43,7 @@ export class PromptModal extends Modal {
 				if (e.key === 'Enter') {
 					e.preventDefault();
 					const trimmed = val.trim();
-					if (trimmed) {
+					if (trimmed || this.allowEmpty) {
 						this.onSubmit(trimmed);
 						this.close();
 					}
@@ -59,7 +61,7 @@ export class PromptModal extends Modal {
 		});
 		confirmBtn.addEventListener('click', () => {
 			const trimmed = val.trim();
-			if (trimmed) {
+			if (trimmed || this.allowEmpty) {
 				this.onSubmit(trimmed);
 				this.close();
 			}

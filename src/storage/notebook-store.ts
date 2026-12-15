@@ -4,6 +4,9 @@ import { NotebookEngine } from '../engine/notebook-engine';
 import { PageFormat, PageOrientation, PageBackground } from '../types';
 import { allNotebooks, notebooksIn } from './notebook-folders';
 
+/** Name of a new notebook when none is given. */
+export const DEFAULT_NOTEBOOK_NAME = 'Neues Notizbuch';
+
 /** Thrown when a folder would get a name that another folder already has. */
 export class FolderExistsError extends Error {
 	constructor(path: string) {
@@ -141,19 +144,18 @@ export class NotebookStore {
 		folderPath?: string,
 	): Promise<TFile> {
 		const folder = folderPath ? normalizePath(folderPath) : await this.ensureFolderExists();
-		const safeTitle = (title || 'Neues Notizbuch')
-			.replace(/[\\/:*?"<>|]/g, '_')
-			.trim();
+		// No usable name: fall back to the default name
+		let safeTitle = DEFAULT_NOTEBOOK_NAME;
+		try {
+			safeTitle = safeName(title ?? '');
+		} catch {
+			// keep the default
+		}
 
+		// A taken name gets a number: "Neues Notizbuch 2", "Neues Notizbuch 3", …
 		let finalTitle = safeTitle;
-		let counter = 1;
-		while (
-			this.app.vault.getAbstractFileByPath(
-				normalizePath(`${folder}/${finalTitle}.bnp`),
-			)
-		) {
-			counter++;
-			finalTitle = `${safeTitle} ${counter}`;
+		for (let n = 2; this.nameTaken(folder, `${finalTitle}.bnp`); n++) {
+			finalTitle = `${safeTitle} ${n}`;
 		}
 
 		const engine = new NotebookEngine(
