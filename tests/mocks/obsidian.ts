@@ -7,11 +7,18 @@ export class TFile {
 	path = '';
 	basename = '';
 	name = '';
+	extension = '';
+	parent: TFolder | null = null;
 	stat = { mtime: Date.now() };
 }
 export class TFolder {
 	path = '';
+	name = '';
+	parent: TFolder | null = null;
 	children: any[] = [];
+	isRoot(): boolean {
+		return this.path === '/' || this.path === '';
+	}
 }
 export function normalizePath(path: string): string {
 	return path.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/|\/$/g, '');
