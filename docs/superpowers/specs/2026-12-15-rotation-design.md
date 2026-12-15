@@ -71,3 +71,8 @@ The user wants to rotate shapes and images "like in GoodNotes", and to add it to
 - The exact button offset (about 28 screen px above the top edge, constant on screen via `--bnb-ui-scale`).
 - The look of the angle label.
 - The file split.
+
+## Calls settled after the builder check
+- **Cropping a rotated image** keeps the world position of the local top-left corner, as resizing does.
+- **The lasso angle label and snapping** are relative to the start of the drag. A single object shows its absolute angle.
+- **The shape centre for lines, triangles and polygons** is the centre of the handles' bounds in the local frame. It does not move under rotation, so a later handle drag does not drift.
