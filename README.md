@@ -98,6 +98,11 @@ Organize multi-page digital notebooks directly inside your Obsidian vault, sketc
 
 ---
 
+## 📝 What's New in v1.6.1
+
+- **Reliable pinch zoom on touchscreens** – zooming with two fingers no longer jumps, and palm rejection no longer mistakes every finger for a palm on devices that report one fixed contact size.
+- **Menus stay the same size when zooming** – the bars above shapes, lines and selections, the handles and the image buttons keep their size on screen at every zoom level.
+
 ## 📝 What's New in v1.6.0
 
 - **Export as PDF or PNG** – the whole notebook, the current page or a selection such as `1-3, 5`, with or without paper lines. Handwriting stays sharp in the PDF at any zoom. On desktop you choose where to save; on mobile the file is saved next to the notebook.
