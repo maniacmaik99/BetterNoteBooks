@@ -10,6 +10,15 @@ import {
 	computeBoundingBox,
 	computeShapeBoundingBox,
 } from './geometry';
+import {
+	imageBounds,
+	imageCenter,
+	imageCorners,
+	rotateImageAbout,
+	rotatePoint,
+	rotateShapeAbout,
+	shapeCenter,
+} from './rotation';
 
 /**
  * Checks whether a stroke matches the lasso filter settings.
@@ -82,8 +91,11 @@ export function isStrokeSelectedByLasso(
 				let circInside = 0;
 				for (let i = 0; i < 8; i++) {
 					const angle = (i * Math.PI) / 4;
-					const px = shape.center.x + rx * Math.cos(angle);
-					const py = shape.center.y + ry * Math.sin(angle);
+					const { x: px, y: py } = rotatePoint(
+						{ x: shape.center.x + rx * Math.cos(angle), y: shape.center.y + ry * Math.sin(angle) },
+						shape.center,
+						shape.rotation ?? 0,
+					);
 					if (px >= rMinX && px <= rMaxX && py >= rMinY && py <= rMaxY) {
 						circInside++;
 					}
@@ -196,8 +208,11 @@ export function isStrokeSelectedByLasso(
 			let circInside = 0;
 			for (let i = 0; i < 8; i++) {
 				const angle = (i * Math.PI) / 4;
-				const px = shape.center.x + rx * Math.cos(angle);
-				const py = shape.center.y + ry * Math.sin(angle);
+				const { x: px, y: py } = rotatePoint(
+					{ x: shape.center.x + rx * Math.cos(angle), y: shape.center.y + ry * Math.sin(angle) },
+					shape.center,
+					shape.rotation ?? 0,
+				);
 				if (isPointInPolygon(lassoPoints, px, py)) {
 					circInside++;
 				}
@@ -279,19 +294,10 @@ export function isImageSelectedByLasso(
 ): boolean {
 	if (image.isLocked) return false;
 
-	const imgMinX = image.x;
-	const imgMaxX = image.x + image.width;
-	const imgMinY = image.y;
-	const imgMaxY = image.y + image.height;
-	const centerX = image.x + image.width / 2;
-	const centerY = image.y + image.height / 2;
-
-	const corners = [
-		{ x: imgMinX, y: imgMinY },
-		{ x: imgMaxX, y: imgMinY },
-		{ x: imgMaxX, y: imgMaxY },
-		{ x: imgMinX, y: imgMaxY },
-	];
+	// The image as drawn (turned about its centre)
+	const { minX: imgMinX, maxX: imgMaxX, minY: imgMinY, maxY: imgMaxY } = imageBounds(image);
+	const { x: centerX, y: centerY } = imageCenter(image);
+	const corners = imageCorners(image);
 
 	if (mode === 'rectangle') {
 		if (!rectBounds) return false;
@@ -376,10 +382,11 @@ export function computeCombinedBoundingBox(
 	}
 
 	for (const img of images) {
-		if (img.x < minX) minX = img.x;
-		if (img.y < minY) minY = img.y;
-		if (img.x + img.width > maxX) maxX = img.x + img.width;
-		if (img.y + img.height > maxY) maxY = img.y + img.height;
+		const b = imageBounds(img);
+		if (b.minX < minX) minX = b.minX;
+		if (b.minY < minY) minY = b.minY;
+		if (b.maxX > maxX) maxX = b.maxX;
+		if (b.maxY > maxY) maxY = b.maxY;
 	}
 
 	if (minX === Infinity) {
@@ -453,7 +460,24 @@ export function scaleSelectedItems(
 			p.y = origin.y + (p.y - origin.y) * sy;
 		}
 
-		if (s.shape) {
+		if (s.shape && s.shape.rotation && (s.shape.type === 'rectangle' || s.shape.type === 'circle')) {
+			// A turned rectangle or ellipse cannot stretch along page axes without
+			// skewing: its centre follows the scale, its size scales uniformly
+			const shape = s.shape;
+			const uniform = Math.sqrt(sx * sy);
+			const c = shapeCenter(shape);
+			const nc = { x: origin.x + (c.x - origin.x) * sx, y: origin.y + (c.y - origin.y) * sy };
+			const move = (p: { x: number; y: number }) => ({ x: nc.x + (p.x - c.x) * uniform, y: nc.y + (p.y - c.y) * uniform });
+			for (const h of shape.handles) {
+				const n = move(h);
+				h.x = n.x;
+				h.y = n.y;
+			}
+			if (shape.center) shape.center = move(shape.center);
+			if (shape.radiusX !== undefined) shape.radiusX = Math.max(4, shape.radiusX * uniform);
+			if (shape.radiusY !== undefined) shape.radiusY = Math.max(4, shape.radiusY * uniform);
+			s.bbox = computeShapeBoundingBox(shape, s.style.width);
+		} else if (s.shape) {
 			for (const h of s.shape.handles) {
 				h.x = origin.x + (h.x - origin.x) * sx;
 				h.y = origin.y + (h.y - origin.y) * sy;
@@ -479,11 +503,48 @@ export function scaleSelectedItems(
 	}
 
 	for (const img of images) {
+		if (img.rotation) {
+			// Turned: the centre follows the scale, the size scales uniformly
+			const uniform = Math.sqrt(sx * sy);
+			const c = imageCenter(img);
+			const w = Math.max(20, img.width * uniform);
+			const h = Math.max(20, img.height * uniform);
+			img.x = origin.x + (c.x - origin.x) * sx - w / 2;
+			img.y = origin.y + (c.y - origin.y) * sy - h / 2;
+			img.width = w;
+			img.height = h;
+			continue;
+		}
 		img.x = origin.x + (img.x - origin.x) * sx;
 		img.y = origin.y + (img.y - origin.y) * sy;
 		img.width = Math.max(20, img.width * sx);
 		img.height = Math.max(20, img.height * sy);
 	}
+}
+
+/**
+ * Turns selected strokes and images about a point.
+ */
+export function rotateSelectedItems(
+	strokes: Stroke[],
+	images: PageImage[],
+	c: { x: number; y: number },
+	delta: number,
+): void {
+	for (const s of strokes) {
+		for (const p of s.points) {
+			const n = rotatePoint(p, c, delta);
+			p.x = n.x;
+			p.y = n.y;
+		}
+		if (s.shape) {
+			rotateShapeAbout(s.shape, c, delta);
+			s.bbox = computeShapeBoundingBox(s.shape, s.style.width);
+		} else {
+			s.bbox = computeBoundingBox(s.points, s.style.width);
+		}
+	}
+	for (const img of images) rotateImageAbout(img, c, delta);
 }
 
 /**

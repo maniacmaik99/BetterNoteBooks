@@ -1,3 +1,4 @@
+import { rotatePoint } from './rotation';
 import {
 	Point,
 	Stroke,
@@ -153,11 +154,16 @@ export function computeShapeBoundingBox(
 	if (shape.type === 'circle' && shape.center) {
 		const rx = shape.radiusX ?? 30;
 		const ry = shape.radiusY ?? rx;
+		// Half extents of the turned ellipse
+		const cos = Math.cos(shape.rotation ?? 0);
+		const sin = Math.sin(shape.rotation ?? 0);
+		const hx = Math.sqrt(rx * rx * cos * cos + ry * ry * sin * sin);
+		const hy = Math.sqrt(rx * rx * sin * sin + ry * ry * cos * cos);
 		return {
-			minX: shape.center.x - rx - pad,
-			minY: shape.center.y - ry - pad,
-			maxX: shape.center.x + rx + pad,
-			maxY: shape.center.y + ry + pad,
+			minX: shape.center.x - hx - pad,
+			minY: shape.center.y - hy - pad,
+			maxX: shape.center.x + hx + pad,
+			maxY: shape.center.y + hy + pad,
 		};
 	}
 	let minX = Infinity;
@@ -271,8 +277,10 @@ export function isPointNearStroke(
 		if (shape.type === 'circle' && shape.center) {
 			const rx = (shape.radiusX ?? 30) + threshold;
 			const ry = (shape.radiusY ?? shape.radiusX ?? 30) + threshold;
-			const dx = (x - shape.center.x) / rx;
-			const dy = (y - shape.center.y) / ry;
+			// In the ellipse's own frame
+			const local = rotatePoint({ x, y }, shape.center, -(shape.rotation ?? 0));
+			const dx = (local.x - shape.center.x) / rx;
+			const dy = (local.y - shape.center.y) / ry;
 			// Touches the outline OR inside the ellipse
 			return dx * dx + dy * dy <= 1;
 		} else if (shape.type === 'line') {
