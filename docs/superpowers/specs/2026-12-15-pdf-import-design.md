@@ -1,6 +1,6 @@
 # PDF import and annotation — design
 
-Status: draft, 2026-12-15. Release 1.7. Builds on notebook folders (PR #16).
+Status: approved pending user review, 2026-12-15. Release 1.7. Builds on notebook folders (PR #16).
 
 ## Intent
 
@@ -52,7 +52,7 @@ Display has one sensible way: render with Obsidian's PDF.js into a cached bitmap
 ### Import
 
 - Entry points: a toolbar/notebook-menu item "PDF importieren…", a command, and the file explorer's context menu on a `.pdf` ("Mit BetterNoteBooks beschriften").
-- Source: a PDF from the vault (fuzzy picker) or from the computer (file dialog). A PDF from the computer is copied into the target folder (free name if taken: "Skript 2.pdf"); a vault PDF is referenced where it is, not copied.
+- Source: a PDF from the vault (fuzzy picker) or from the computer (file dialog). A PDF from the computer is copied into the target folder (free name if taken: "Skript 2.pdf"). A vault PDF outside the notebooks folder is **moved** into the target folder with `fileManager.renameFile` (the user's choice, so a module's PDF and notebooks sit together; Obsidian updates links to it in other notes). A vault PDF that is already somewhere inside the notebooks folder stays where it is (it is already filed, and other notebooks may use it).
 - Dialog: "Neues Notizbuch" or "In dieses Notizbuch einfügen", plus a page range field (`1-3, 5`, same parser as export; empty = all pages).
 - New notebook: named after the PDF (free name if taken), created in the current folder, one page per selected PDF page.
 - Insert: pages go after the current page, in PDF order.
@@ -65,7 +65,7 @@ Display has one sensible way: render with Obsidian's PDF.js into a cached bitmap
 - Drawing never triggers a PDF re-render.
 - Thumbnails in the sidebar and page embeds in notes show the PDF page too (low-resolution render).
 - Missing PDF (deleted, renamed outside Obsidian, not yet synced): the page shows a plain background with a short notice on the page ("PDF nicht gefunden: <path>"); annotations stay visible and editable.
-- Renaming/moving the PDF inside Obsidian updates `pdf.path` in every open notebook that references it (vault `rename` event) and in notebooks on disk when they are next opened if a cheap lookup is possible; at minimum the open view is updated and saved.
+- Renaming or moving a PDF inside Obsidian (by the import, the file explorer or a folder rename) updates `pdf.path` in **every** notebook that references it: the plugin listens to the vault `rename` event, and for a `.pdf` (or a folder containing PDFs) rewrites the references in all notebooks below the notebooks folder; open views update their in-memory document too. Notebooks are only rewritten when they actually reference the old path.
 
 ### Export
 
