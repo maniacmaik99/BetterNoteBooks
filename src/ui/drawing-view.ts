@@ -1,4 +1,4 @@
-import { TextFileView, WorkspaceLeaf, setIcon, Notice, TFile, TFolder, Menu, normalizePath } from 'obsidian';
+import { TextFileView, WorkspaceLeaf, setIcon, Notice, TFile, TFolder, Menu, Scope, normalizePath } from 'obsidian';
 import type BetterNotebookPlugin from '../main';
 import {
 	StrokeStyle,
@@ -130,6 +130,28 @@ export class DrawingView extends TextFileView {
 		super(leaf);
 		this.plugin = plugin;
 		this.store = new NotebookStore(plugin.app, plugin);
+
+		// Undo / redo keys while this notebook has focus (not in Markdown notes)
+		this.scope = new Scope(this.app.scope);
+		// In a text field (page search, page title) the keys keep editing the text
+		const typing = () => {
+			const el = this.containerEl.ownerDocument.activeElement;
+			return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el as HTMLElement | null)?.isContentEditable === true;
+		};
+		const undo = (): boolean => {
+			if (typing()) return true;
+			this.applyHistory(this.engine.undo());
+			return false;
+		};
+		const redo = (): boolean => {
+			if (typing()) return true;
+			this.applyHistory(this.engine.redo());
+			return false;
+		};
+		this.scope.register(['Mod'], 'z', undo);
+		this.scope.register(['Mod', 'Shift'], 'z', redo);
+		this.scope.register(['Mod'], 'y', redo);
+
 		this.stylusOnlyMode = plugin.settings?.stylusOnlyMode ?? false;
 
 		// Respect user's default settings when instantiating new notebook
