@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { isPointNearStroke, lineShapePoints } from '../src/utils/geometry';
+import { computeShapeBoundingBox, isPointNearStroke, lineShapePoints } from '../src/utils/geometry';
 import { Stroke, GeometricShape } from '../src/types';
 
 const style = { color: '#000', width: 2, tool: 'pen' as const, smoothing: 0.35 };
@@ -59,5 +59,27 @@ describe('shape hit-testing', () => {
 
 	it('a point within the width but outside the height misses', () => {
 		assert.equal(isPointNearStroke(strokeOf(ellipse), 100, 160, 4), false);
+	});
+});
+
+describe('curved line bounds', () => {
+	it('the bounding box holds the whole drawn curve, also where it bulges past the handles', () => {
+		// mid near the end along the chord: the curve overshoots the end by ~chord/8
+		const start = { x: 0, y: 0 };
+		const mid = { x: 380, y: 0.5 };
+		const end = { x: 400, y: 0 };
+		const shape: GeometricShape = {
+			type: 'line',
+			isClosed: false,
+			handles: [
+				{ id: 'a', ...start, role: 'start' },
+				{ id: 'm', ...mid, role: 'mid' },
+				{ id: 'b', ...end, role: 'end' },
+			],
+		};
+		const box = computeShapeBoundingBox(shape, 2);
+		for (const p of lineShapePoints(start, mid, end, 200)) {
+			assert.ok(p.x >= box.minX && p.x <= box.maxX && p.y >= box.minY && p.y <= box.maxY, `(${p.x},${p.y}) outside`);
+		}
 	});
 });

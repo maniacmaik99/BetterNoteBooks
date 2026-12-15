@@ -164,7 +164,12 @@ export function computeShapeBoundingBox(
 	let minY = Infinity;
 	let maxX = -Infinity;
 	let maxY = -Infinity;
-	for (const h of shape.handles) {
+	// A bent line bulges past its handles: bound the drawn curve as well
+	const start = shape.type === 'line' ? shape.handles.find((h) => h.role === 'start') : undefined;
+	const end = shape.type === 'line' ? shape.handles.find((h) => h.role === 'end') : undefined;
+	const curve =
+		start && end ? lineShapePoints(start, shape.handles.find((h) => h.role === 'mid'), end) : [];
+	for (const h of [...shape.handles, ...curve]) {
 		if (h.x < minX) minX = h.x;
 		if (h.x > maxX) maxX = h.x;
 		if (h.y < minY) minY = h.y;
