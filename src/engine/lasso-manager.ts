@@ -22,6 +22,9 @@ import {
 	scaleSelectedItems,
 	duplicateSelectedItems,
 } from '../utils/lasso-geometry';
+import { rotateSelectedItems } from '../utils/lasso-geometry';
+import { rotateButtonPoint, snapAngle } from '../utils/rotation';
+import { createRotateButton, placeRotateButton, ROTATE_BUTTON_OFFSET } from './rotate-button';
 import { invalidateStrokeCache, unionRect } from './stroke-renderer';
 import { cloneStroke, cloneImage } from '../utils/clone';
 
@@ -68,6 +71,16 @@ export class LassoManager {
 	public isLassoDrawing = false;
 	public isDraggingSelection = false;
 	public isScalingSelection = false;
+	public isRotatingSelection = false;
+	private rotateButtonEl: HTMLElement | null = null;
+	/** While turning: the pivot, the box at the start and the items as they were. */
+	private rotateState: {
+		center: { x: number; y: number };
+		startBbox: BoundingBox;
+		lastBbox: BoundingBox;
+		strokes: Stroke[];
+		images: PageImage[];
+	} | null = null;
 	private lassoPoints: { x: number; y: number }[] = [];
 	private activeSelection: ActiveLassoSelection | null = null;
 
@@ -506,6 +519,75 @@ export class LassoManager {
 		}
 	}
 
+	private selectionCenter(): { x: number; y: number } {
+		const b = this.activeSelection?.bbox ?? { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+		return { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
+	}
+
+	public startRotating(): void {
+		if (!this.activeSelection) return;
+		this.callbacks.beginEdit();
+		this.detachSelection();
+		this.isRotatingSelection = true;
+		const b = { ...this.activeSelection.bbox };
+		this.rotateState = {
+			center: this.selectionCenter(),
+			startBbox: b,
+			lastBbox: b,
+			strokes: this.activeSelection.strokes.map(cloneStroke),
+			images: this.activeSelection.images.map(cloneImage),
+		};
+		this.overlayEl.addClass('is-rotating-selection');
+	}
+
+	/** Turns the selection by `raw` (radians) from where it started; returns the angle shown. */
+	public updateRotating(raw: number): number {
+		const st = this.rotateState;
+		const sel = this.activeSelection;
+		if (!this.isRotatingSelection || !st || !sel) return 0;
+		const delta = snapAngle(raw);
+		// Start over from the snapshot each time: no drift from many small steps
+		sel.strokes.forEach((s, i) => {
+			const snap = st.strokes[i]!;
+			s.points = snap.points.map((p) => ({ ...p }));
+			s.shape = snap.shape ? cloneStroke(snap).shape : undefined;
+		});
+		sel.images.forEach((img, i) => {
+			const snap = st.images[i]!;
+			img.x = snap.x;
+			img.y = snap.y;
+			img.width = snap.width;
+			img.height = snap.height;
+			img.rotation = snap.rotation;
+		});
+		rotateSelectedItems(sel.strokes, sel.images, st.center, delta);
+		sel.strokes.forEach(invalidateStrokeCache);
+
+		const now = computeCombinedBoundingBox(sel.strokes, sel.images, 8) ?? st.lastBbox;
+		this.callbacks.requestRedraw(unionRect(st.lastBbox, now));
+		st.lastBbox = now;
+		if (sel.images.length > 0) this.callbacks.renderImages();
+
+		// The box and its button turn with the selection until release
+		this.selectionBoxEl?.style.setProperty('--bnb-sel-rot', `${delta}rad`);
+		if (this.rotateButtonEl) {
+			const at = rotateButtonPoint(st.center, st.startBbox, delta, ROTATE_BUTTON_OFFSET / this.zoom);
+			placeRotateButton(this.rotateButtonEl, at, delta);
+		}
+		return delta;
+	}
+
+	public finishRotating(): void {
+		if (!this.isRotatingSelection) return;
+		this.isRotatingSelection = false;
+		this.rotateState = null;
+		this.overlayEl.removeClass('is-rotating-selection');
+		this.selectionBoxEl?.style.removeProperty('--bnb-sel-rot');
+		this.recalculateBoundingBox();
+		this.updateSelectionBoxPosition();
+		this.callbacks.endEdit();
+	}
+
 	public finishScaling(): void {
 		if (!this.isScalingSelection) return;
 		this.isScalingSelection = false;
@@ -650,6 +732,15 @@ export class LassoManager {
 			});
 		}
 
+		// Rotate button, centred above the box
+		this.rotateButtonEl = createRotateButton(this.overlayEl, {
+			toPage: (e) => this.callbacks.getCanvasPoint(e),
+			center: () => this.rotateState?.center ?? this.selectionCenter(),
+			begin: () => this.startRotating(),
+			turn: (now, start) => this.updateRotating(now - start),
+			end: () => this.finishRotating(),
+		});
+
 		// Floating Action Bar
 		this.renderFloatingBar();
 
@@ -668,6 +759,8 @@ export class LassoManager {
 		}
 		this.handlesElMap.forEach((el) => el.remove());
 		this.handlesElMap.clear();
+		this.rotateButtonEl?.remove();
+		this.rotateButtonEl = null;
 	}
 
 	private updateSelectionBoxPosition(): void {
@@ -705,12 +798,16 @@ export class LassoManager {
 
 		// Floating Action Bar position. The bar keeps its size on screen
 		// (see --bnb-ui-scale), so its measurements in page px shrink with zoom.
+		const ui = 1 / this.zoom;
+		if (this.rotateButtonEl) {
+			placeRotateButton(this.rotateButtonEl, { x: (b.minX + b.maxX) / 2, y: b.minY - ROTATE_BUTTON_OFFSET * ui }, 0);
+		}
 		if (this.floatingBarEl) {
-			const ui = 1 / this.zoom;
 			const barHeight = 36 * ui;
-			const gap = 12 * ui;
+			// Room for the rotate button between box and bar
+			const gap = (this.rotateButtonEl ? 12 + 36 : 12) * ui;
 			const isAbove = b.minY - barHeight - gap >= 10 * ui;
-			const barTop = isAbove ? b.minY - gap : b.maxY + gap;
+			const barTop = isAbove ? b.minY - gap : b.maxY + 12 * ui;
 			const barLeft = Math.max(10 * ui, b.minX + width / 2);
 
 			this.floatingBarEl.style.top = `${barTop}px`;

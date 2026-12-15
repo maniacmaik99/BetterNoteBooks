@@ -2682,3 +2682,13 @@ input.betternotebook-hidden-input,
 	white-space: nowrap;
 	z-index: 27;
 }
+
+/* While a lasso selection turns, its corner handles and bar step aside */
+.is-rotating-selection .betternotebook-lasso-handle,
+.is-rotating-selection .betternotebook-lasso-floating-bar {
+	visibility: hidden;
+}
+.is-rotating-selection .betternotebook-lasso-box {
+	transform-origin: center;
+	transform: rotate(var(--bnb-sel-rot, 0rad));
+}
