@@ -7,6 +7,8 @@ import { pageDimensions } from '../utils/geometry';
 import type { ExportTarget } from './export-target';
 import { PdfDocument, PdfImage, PdfPage } from './pdf-writer';
 import { t } from '../i18n';
+import { pdfSourceFor } from '../pdf/pdf-source';
+import { mergeWithOriginals } from './pdf-merge';
 
 export type ExportFormat = 'pdf' | 'png';
 
@@ -35,13 +37,18 @@ export async function exportPages(app: App, notebook: TFile, options: ExportOpti
 	const images = new ExportImages(app);
 	try {
 		if (options.format === 'pdf') {
-			const data = await buildPdf(notebook.basename, images, options);
+			let data = await buildPdf(notebook.basename, images, options);
+			// PDF pages: the original page goes under the annotations
+			if (options.pages.some((p) => p.background === 'pdf' && p.pdf)) {
+				const source = pdfSourceFor(app);
+				data = await mergeWithOriginals(data, options.pages, (path) => source.bytes(path));
+			}
 			await target.write(`${exportName(notebook, options)}.pdf`, toArrayBuffer(data));
 			return;
 		}
 		let done = 0;
 		for (const page of options.pages) {
-			const data = await renderPng(page, images, options.withPattern);
+			const data = await renderPng(app, page, images, options.withPattern);
 			await target.write(`${notebook.basename} - ${pageLabel([page])}.png`, data);
 			options.onProgress?.(++done, options.pages.length);
 			await nextTask();
@@ -93,7 +100,7 @@ export function drawPdfPage(
 	}
 }
 
-async function renderPng(page: NotebookPage, images: ExportImages, withPattern: boolean): Promise<ArrayBuffer> {
+async function renderPng(app: App, page: NotebookPage, images: ExportImages, withPattern: boolean): Promise<ArrayBuffer> {
 	const dims = pageDimensions(page);
 	const elements = new Map<string, HTMLImageElement>();
 	for (const img of [...page.images, ...(page.backgroundImage ? [page.backgroundImage] : [])]) {
@@ -106,8 +113,10 @@ async function renderPng(page: NotebookPage, images: ExportImages, withPattern: 
 	try {
 		const ctx = canvas.getContext('2d');
 		if (!ctx) throw new Error(t('crop_no_context'));
-		const shown: NotebookPage = withPattern || page.background === 'image' ? page : { ...page, background: 'blank' };
-		drawWholePage(ctx, shown, PNG_SCALE, (img) => elements.get(img.id) ?? null, false);
+		const keep = withPattern || page.background === 'image' || page.background === 'pdf';
+		const shown: NotebookPage = keep ? page : { ...page, background: 'blank' };
+		const pdf = page.background === 'pdf' && page.pdf ? await pdfSourceFor(app).render(page.pdf, PNG_SCALE, { cache: false }) : null;
+		drawWholePage(ctx, shown, PNG_SCALE, (img) => elements.get(img.id) ?? null, false, pdf);
 		return await (await canvasBlob(canvas, 'image/png')).arrayBuffer();
 	} finally {
 		canvas.width = 0;
