@@ -15,6 +15,7 @@ import {
 	LassoSelectionMode,
 	DEFAULT_LASSO_FILTER,
 	DEFAULT_PALETTE_COLORS,
+	PageDimensions,
 } from '../types';
 import { PageCanvas, InkSettings } from '../engine/page-canvas';
 import { RadialMenu } from './radial-menu';
@@ -25,6 +26,7 @@ import { DEFAULT_NOTEBOOK_NAME, FolderExistsError, NotebookStore } from '../stor
 import { NotebookFolder, folderContents, folderLabel, listFolders } from '../storage/notebook-folders';
 import { ConfirmModal } from './confirm-modal';
 import { rewritePdfPaths } from '../pdf/pdf-references';
+import { PdfImportModal } from './pdf-import-modal';
 import { closestFormat, newPageSize } from '../utils/geometry';
 import { PageSettingsModal } from './page-settings-modal';
 import { DefaultPageSettingsModal } from './default-page-settings-modal';
@@ -2538,6 +2540,28 @@ export class DrawingView extends TextFileView {
 		await this.leaf.openFile(next);
 	}
 
+	/** Inserts PDF pages after the current page (one undo step) and shows them. */
+	public insertPdfPages(path: string, pages: { page: number; size: PageDimensions }[]): void {
+		const inserted = this.engine.insertPdfPages(this.activePageId, path, pages);
+		this.renderAllPages();
+		this.sidebar.refresh();
+		this.updatePageIndicator();
+		this.scheduleSave();
+		const first = inserted[0];
+		if (first) {
+			this.activePageId = first.id;
+			this.sidebar.setActivePageId(first.id);
+			window.setTimeout(() => this.scrollToPage(first.id), 30);
+		}
+	}
+
+	/** Opens the PDF import for this notebook. */
+	public openPdfImport(): void {
+		new PdfImportModal(this.plugin, this, undefined, (file) => {
+			if (file !== this.file) void this.leaf.openFile(file);
+		}).open();
+	}
+
 	/** A PDF (or a folder above it) was renamed: point this notebook's PDF pages at the new path. */
 	public onPdfRenamed(oldPath: string, newPath: string): void {
 		if (!rewritePdfPaths(this.engine.getDocument(), oldPath, newPath)) return;
@@ -2685,6 +2709,13 @@ export class DrawingView extends TextFileView {
 					.setTitle(`${t('notebook_move_to_folder')}…`)
 					.setIcon('folder-input')
 					.onClick(() => this.openMoveToFolderMenu(e)),
+			);
+
+			menu.addItem((item) =>
+				item
+					.setTitle(`${t('pdf_import')}…`)
+					.setIcon('file-input')
+					.onClick(() => this.openPdfImport()),
 			);
 
 			menu.addItem((item) =>

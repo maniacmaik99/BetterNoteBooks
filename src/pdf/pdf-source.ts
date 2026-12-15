@@ -95,7 +95,28 @@ export class PdfSource {
 
 	/** Page count and page sizes; reads the file, renders nothing. */
 	public async info(path: string): Promise<PdfInfo> {
-		const doc = await this.load(path);
+		return this.describe(await this.load(path));
+	}
+
+	/** Page count and sizes of a PDF that is not in the vault yet. */
+	public async inspect(data: Uint8Array): Promise<PdfInfo> {
+		const lib = await this.pdfjs();
+		let doc: PdfDocument;
+		try {
+			// PDF.js may take over the buffer: give it a copy
+			doc = await lib.getDocument({ data: data.slice() }).promise;
+		} catch (err) {
+			if ((err as { name?: string })?.name === 'PasswordException') throw new PdfLockedError('');
+			throw err;
+		}
+		try {
+			return await this.describe(doc);
+		} finally {
+			void doc.destroy();
+		}
+	}
+
+	private async describe(doc: PdfDocument): Promise<PdfInfo> {
 		const sizes: PageDimensions[] = [];
 		for (let n = 1; n <= doc.numPages; n++) {
 			const page = await doc.getPage(n);

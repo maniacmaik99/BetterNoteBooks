@@ -1,7 +1,7 @@
 import { App, TAbstractFile, TFile, TFolder, normalizePath } from 'obsidian';
 import type BetterNotebookPlugin from '../main';
 import { NotebookEngine } from '../engine/notebook-engine';
-import { NotebookDocument, PageFormat, PageOrientation, PageBackground } from '../types';
+import { NotebookDocument, PageDimensions, PageFormat, PageOrientation, PageBackground } from '../types';
 import { rewritePdfPaths } from '../pdf/pdf-references';
 import { allNotebooks, notebooksIn } from './notebook-folders';
 
@@ -288,6 +288,56 @@ export class NotebookStore {
 			});
 		}
 		return changed;
+	}
+
+	/**
+	 * Puts a PDF where its notebook lives. From the computer: copied into
+	 * `targetFolder`. From the vault: moved there when it lies outside the
+	 * notebooks folder, left where it is when it is already filed inside it.
+	 * Taken names get a number ("Skript 2.pdf").
+	 */
+	public async placePdf(
+		source: { vaultFile: TFile } | { name: string; data: ArrayBuffer },
+		targetFolder: string,
+	): Promise<TFile> {
+		const target = normalizePath(targetFolder);
+		const freePath = (base: string) => {
+			let name = base;
+			for (let n = 2; this.nameTaken(target, `${name}.pdf`); n++) name = `${base} ${n}`;
+			return joinPath(target, `${name}.pdf`);
+		};
+		if ('vaultFile' in source) {
+			const file = source.vaultFile;
+			const root = await this.getRootFolder();
+			if (file.path.startsWith(`${root.path}/`)) return file;
+			await this.app.fileManager.renameFile(file, freePath(file.basename));
+			return file;
+		}
+		let base = source.name.replace(/\.pdf$/i, '');
+		try {
+			base = safeName(base);
+		} catch {
+			base = 'PDF';
+		}
+		return this.app.vault.createBinary(freePath(base), source.data);
+	}
+
+	/** Writes a new notebook whose pages are the given PDF pages. */
+	public async createPdfNotebook(
+		title: string,
+		folderPath: string,
+		pdfPath: string,
+		pages: { page: number; size: PageDimensions }[],
+	): Promise<TFile> {
+		const file = await this.createNewNotebookFile(title, undefined, undefined, undefined, folderPath);
+		await this.app.vault.process(file, (raw) => {
+			const engine = new NotebookEngine(NotebookEngine.deserialize(raw));
+			const [blank] = engine.getPages();
+			engine.insertPdfPages(null, pdfPath, pages);
+			if (blank) engine.deletePage(blank.id);
+			return engine.serialize();
+		});
+		return file;
 	}
 
 	/** Moves a notebook to the trash (Obsidian's trash setting decides where). */

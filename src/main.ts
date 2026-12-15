@@ -8,6 +8,7 @@ import { runAllBenchmarks } from './utils/benchmark';
 import { PenDiagnostics } from './ui/pen-diagnostics';
 import { EmbedContext, NotebookPageEmbed } from './ui/page-embed';
 import { disposePdfSource, pdfSourceFor } from './pdf/pdf-source';
+import { PdfImportModal } from './ui/pdf-import-modal';
 
 /** Obsidian's (undocumented) registry for ![[embeds]] of custom file types. */
 interface EmbedRegistry {
@@ -74,6 +75,25 @@ export default class BetterNotebookPlugin extends Plugin {
 				})();
 			},
 		});
+
+		this.addCommand({
+			id: 'import-pdf',
+			name: t('pdf_import'),
+			callback: () => this.openPdfImport(),
+		});
+
+		// Right-click on a PDF: import it as notebook pages
+		this.registerEvent(
+			this.app.workspace.on('file-menu', (menu, file) => {
+				if (!(file instanceof TFile) || file.extension.toLowerCase() !== 'pdf') return;
+				menu.addItem((item) =>
+					item
+						.setTitle(t('pdf_import_annotate'))
+						.setIcon('pencil')
+						.onClick(() => this.openPdfImport(file)),
+				);
+			}),
+		);
 
 		this.addCommand({
 			id: 'open-notebook-file',
@@ -316,5 +336,20 @@ export default class BetterNotebookPlugin extends Plugin {
 		} catch (err) {
 			console.error('BetterNoteBooks: could not update PDF references', err);
 		}
+	}
+
+	/** Opens the PDF import; "insert" goes into the most recently used notebook view. */
+	private openPdfImport(preset?: TFile): void {
+		const active = this.app.workspace.getActiveViewOfType(DrawingView);
+		const view =
+			active ??
+			this.app.workspace
+				.getLeavesOfType(VIEW_TYPE_DRAWING)
+				.map((leaf) => leaf.view)
+				.find((v): v is DrawingView => v instanceof DrawingView) ??
+			null;
+		new PdfImportModal(this, view, preset, (file) => {
+			if (file !== view?.file) void this.activateView(file);
+		}).open();
 	}
 }

@@ -67,6 +67,12 @@ export function fakeVault(paths: string[] = []) {
 			getAbstractFileByPath: (p: string) => nodes.get(p) ?? null,
 			createFolder,
 			create,
+			createBinary: async (p: string, _data: ArrayBuffer) => {
+				if (nodes.has(p)) throw new Error('File already exists.');
+				const f = file(p, Date.now());
+				attach(f);
+				return f;
+			},
 			read: async (f: TFile) => contents.get(f) ?? '',
 			cachedRead: async (f: TFile) => contents.get(f) ?? '',
 			process: async (f: TFile, fn: (data: string) => string) => {
