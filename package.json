@@ -30,6 +30,7 @@
 		"eslint": "^9.39.4",
 		"eslint-plugin-obsidianmd": "^0.4.0",
 		"globals": "^17.6.0",
+		"hersheytext": "^2.0.0",
 		"jiti": "^2.6.1",
 		"obsidian": "latest",
 		"tsx": "^4.23.15",

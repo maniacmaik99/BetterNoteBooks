@@ -14,6 +14,8 @@ export default defineConfig(
 		'package-lock.json',
 		'tsconfig.json',
 		'tests',
+		// Node tools that record the README media; not part of the plugin
+		'scripts',
 	]),
 	{
 		languageOptions: {
