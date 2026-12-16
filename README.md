@@ -136,6 +136,8 @@ Ideas and bug reports are welcome in the [issues](https://github.com/maniacmaik9
 
 ## What's new
 
+**1.8.1**: MIT license file and fixes for the plugin directory's automated review.
+
 **1.8.0**: rotate shapes, images and selections; an image bar (lock, layer, crop, delete); ellipses; shape fixes. See the [changelog](CHANGELOG.md) for every release.
 
 ## Development

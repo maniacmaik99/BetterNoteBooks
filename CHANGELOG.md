@@ -2,6 +2,11 @@
 
 All notable changes to BetterNoteBooks. Releases: https://github.com/maniacmaik99/BetterNoteBooks/releases
 
+## 1.8.1
+
+- **License** – the repository's license file now says MIT, like the README (it still held the sample plugin's 0BSD text, which the plugin directory showed).
+- **Plugin directory review** – fixes the findings of the automated review: no unused variables, no runtime `atob` (images decode with Obsidian's own helper), and the toolbar no longer uses a CSS property flagged as only partly supported.
+
 ## 1.8.0
 
 - **Rotate shapes, images and selections** – a round ↻ button sits centred above a selected shape, an image (long-press it) or a lasso selection and turns with it. It snaps to 45° steps and shows the angle while you drag. Rotated objects stay fully editable (handles, resize, crop), and rotation shows in thumbnails, embeds and PDF/PNG export.
