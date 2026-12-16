@@ -21,7 +21,7 @@
 - Every rename or move goes through `app.fileManager.renameFile`.
 - PDF from the computer: copied into the target folder (free name). Vault PDF outside the notebooks folder: moved into the target folder (free name). Vault PDF inside the notebooks folder: stays.
 - New UI text in all 14 locales (`ar bn ckb de en es fr hi kmr pt ru sdh ur zh`).
-- Do not restart the user's running Obsidian; hand builds over by copying `main.js`, `styles.css`, `manifest.json` into `/home/maiks/Dokumente/Obsidian/Obsidian Vault/.obsidian/plugins/betternotebooks/` and asking the user to toggle the plugin.
+- Do not restart the user's running Obsidian; hand builds over by copying `main.js`, `styles.css`, `manifest.json` into `<your vault>/.obsidian/plugins/betternotebooks/` and asking the user to toggle the plugin.
 
 ## Review Focus
 
