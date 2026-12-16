@@ -40,7 +40,7 @@
 
 ## Approaches
 - **A:** the user records the handwriting.
-- **B (chosen):** generated handwriting (Hershey single-stroke script font, npm `hersheytext`, MIT, devDependency) plus scripted UI.
+- **B (chosen):** generated handwriting (Hershey single-stroke script font, npm `hersheytext` (MIT); the EMS Readability font itself is SIL OFL; devDependency) plus scripted UI.
 - **C:** mixed.
 
 The user chose B: their handwriting would not be readable, and the demos should show features.

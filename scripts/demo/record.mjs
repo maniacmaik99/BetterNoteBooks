@@ -1,4 +1,7 @@
-// Records the demo GIFs: node scripts/demo/record.mjs [scene ...]
+// Records the demo GIFs: node scripts/demo/record.mjs [scene ...] [--fresh] [--keep-open]
+//   --fresh      recreate the demo vault first (needed on the first run)
+//   --keep-open  leave the demo window open and the vault in Obsidian's vault list
+//                (for quick reruns; run once without it to clean up)
 import { mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { closeDemoVault, createDemoVault, openDemoVault } from './vault.mjs';
@@ -14,8 +17,9 @@ const keepOpen = process.argv.includes('--keep-open');
 const fresh = process.argv.includes('--fresh');
 
 if (fresh) await createDemoVault();
-const session = await openDemoVault();
+let session = null;
 try {
+	session = await openDemoVault();
 	for (const name of wanted.length ? wanted : [...Object.keys(scenes), 'stills']) {
 		if (name === 'stills') {
 			await stills(session, OUT, { still, run: promisify(execFile) });
@@ -26,6 +30,7 @@ try {
 		console.log(`${name}: ${frames} frames → ${gif}`);
 	}
 } finally {
-	if (keepOpen) session.close();
+	if (keepOpen) session?.close();
+	// Also forgets the vault when opening it failed half-way
 	else await closeDemoVault(session);
 }

@@ -290,9 +290,12 @@ export const scenes = {
 			};
 			return true;
 		})()`);
+		// Find the settings window by a title only this run gives it
+		const marker = `bnb-demo-settings-${process.pid}-${Date.now()}`;
+		await s.evaluate(`app.setting.win.document.title = ${JSON.stringify(marker)}; true`);
 		let win = null;
 		for (let k = 0; k < 20 && !win; k++) {
-			win = await connect((t) => t.type === 'page' && t.url === 'about:blank' && t.title.includes('Study Notes')).catch(() => null);
+			win = await connect((t) => t.type === 'page' && t.title === marker).catch(() => null);
 			if (!win) await sleep(250);
 		}
 		s.shooter = win;

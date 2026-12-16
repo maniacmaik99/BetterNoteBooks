@@ -15,7 +15,7 @@ BetterNoteBooks is for students and pupils who learn by hand and want their note
 - **Free and open source** (MIT). No account, no subscription, no ads.
 - **Your files, your vault.** Every notebook is a `.bnp` file in a folder you choose. Back it up or sync it like any other note.
 - **Offline.** The plugin makes no network requests and collects no data.
-- **14 languages**, including right-to-left layouts for Arabic, Urdu and Kurdish.
+- **14 languages**, including right-to-left layouts for Arabic, Urdu and two Kurdish variants (Sorani, Southern).
 
 ---
 
@@ -98,7 +98,7 @@ English, Deutsch, Español, Français, Português, Русский, 中文, ह�
 ### Made for pens and touchscreens
 
 - **Stylus-only mode**: your palm and fingers scroll and zoom, only the pen writes.
-- **Smooth on ordinary laptops**: pages render only while visible and never block the pen. A *Performance* setting helps on machines without a dedicated graphics card.
+- **Smooth on ordinary laptops**: pages render only when they are on or near the screen, and rendering stays out of the way of your pen. A *Performance* setting helps on machines without a dedicated graphics card.
 - **Precision and stroke eraser**, dashed and dotted lines, adjustable smoothing and pressure.
 
 ---
@@ -125,7 +125,7 @@ English, Deutsch, Español, Français, Português, Русский, 中文, ह�
 
 ## Privacy
 
-BetterNoteBooks works entirely offline. It reads and writes only files in your vault: notebooks (`.bnp`), images you add, and the exports you ask for. It sends nothing anywhere and contains no telemetry.
+BetterNoteBooks works entirely offline. Notebooks (`.bnp`) and the images you add are stored in your vault. Files you import from your computer are read only when you pick them, and exports go where you choose to save them. It sends nothing anywhere and contains no telemetry.
 
 ## Roadmap
 
