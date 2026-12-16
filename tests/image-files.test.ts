@@ -142,3 +142,12 @@ test('a paper image is stored as a file and kept through save and load', async (
 	assert.ok(changed.has(loaded.pages[0]!.id));
 	assert.equal(loaded.pages[0]!.backgroundImage?.src, PNG);
 });
+
+test('an embedded base64 image is written byte for byte', async () => {
+	const { app, files } = fakeApp();
+	const store = new ImageFiles(app);
+	// "iVBORw0KGgo=" is the PNG signature: 89 50 4E 47 0D 0A 1A 0A
+	await store.externalize(docWith([{ id: 'i1', src: PNG, x: 0, y: 0, width: 10, height: 10 } as PageImage]), 'A.bnp', 'A');
+	const [data] = [...files.values()];
+	assert.deepEqual([...new Uint8Array(data!)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+});

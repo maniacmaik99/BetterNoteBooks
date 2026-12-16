@@ -9,6 +9,8 @@ export interface BenchmarkResult {
 	iterations: number;
 	durationMs: number;
 	opsPerSec: number;
+	/** What the measured loop found; reported so the loop can't be optimised away. */
+	matches: number;
 }
 
 export function runAllBenchmarks(): BenchmarkResult[] {
@@ -49,11 +51,11 @@ export function runAllBenchmarks(): BenchmarkResult[] {
 		}
 
 		const t0 = performance.now();
-		let _hits = 0;
+		let hits = 0;
 		for (const qp of queryPoints) {
 			for (const strk of strokes) {
 				if (isPointNearStroke(strk, qp.x, qp.y, 16)) {
-					_hits++;
+					hits++;
 				}
 			}
 		}
@@ -66,6 +68,7 @@ export function runAllBenchmarks(): BenchmarkResult[] {
 			iterations: totalOps,
 			durationMs: Math.round(durationMs * 100) / 100,
 			opsPerSec: Math.round(totalOps / (durationMs / 1000)),
+			matches: hits,
 		});
 	}
 
@@ -117,11 +120,11 @@ export function runAllBenchmarks(): BenchmarkResult[] {
 
 		const runs = 20;
 		const t0 = performance.now();
-		let _selectedCount = 0;
+		let selectedCount = 0;
 		for (let r = 0; r < runs; r++) {
 			for (const stroke of strokes) {
 				if (isStrokeSelectedByLasso(stroke, lassoLoop, 'freehand', lassoRectBounds)) {
-					_selectedCount++;
+					selectedCount++;
 				}
 			}
 		}
@@ -134,6 +137,7 @@ export function runAllBenchmarks(): BenchmarkResult[] {
 			iterations: totalOps,
 			durationMs: Math.round(durationMs * 100) / 100,
 			opsPerSec: Math.round(totalOps / (durationMs / 1000)),
+			matches: selectedCount,
 		});
 	}
 
@@ -167,11 +171,11 @@ export function runAllBenchmarks(): BenchmarkResult[] {
 
 		const iterations = 500;
 		const t0 = performance.now();
-		let _recognized = 0;
+		let recognized = 0;
 		for (let i = 0; i < iterations; i++) {
 			const path = samplePaths[i % samplePaths.length]!;
 			const shape = recognizeShape(path);
-			if (shape) _recognized++;
+			if (shape) recognized++;
 		}
 		const t1 = performance.now();
 		const durationMs = t1 - t0;
@@ -181,6 +185,7 @@ export function runAllBenchmarks(): BenchmarkResult[] {
 			iterations,
 			durationMs: Math.round(durationMs * 100) / 100,
 			opsPerSec: Math.round(iterations / (durationMs / 1000)),
+			matches: recognized,
 		});
 	}
 
@@ -208,9 +213,10 @@ export function runAllBenchmarks(): BenchmarkResult[] {
 
 		const iterations = 40;
 		const t0 = performance.now();
+		let pagesRead = 0;
 		for (let i = 0; i < iterations; i++) {
 			const serialized = engine.serialize();
-			NotebookEngine.deserialize(serialized);
+			pagesRead += NotebookEngine.deserialize(serialized).pages.length;
 		}
 		const t1 = performance.now();
 		const durationMs = t1 - t0;
@@ -220,6 +226,7 @@ export function runAllBenchmarks(): BenchmarkResult[] {
 			iterations,
 			durationMs: Math.round(durationMs * 100) / 100,
 			opsPerSec: Math.round(iterations / (durationMs / 1000)),
+			matches: pagesRead,
 		});
 	}
 
@@ -256,7 +263,7 @@ export function runAllBenchmarks(): BenchmarkResult[] {
 		}
 
 		const t0 = performance.now();
-		let _candidates = 0;
+		let candidates = 0;
 		for (const sweep of eraserSweeps) {
 			const radius = sweep.r;
 			const radiusSq = radius * radius;
@@ -278,7 +285,7 @@ export function runAllBenchmarks(): BenchmarkResult[] {
 					return dx * dx + dy * dy <= radiusSq;
 				});
 				if (pointsInside || isPointNearStroke(stroke, sweep.x, sweep.y, radius)) {
-					_candidates++;
+					candidates++;
 				}
 			}
 		}
@@ -291,6 +298,7 @@ export function runAllBenchmarks(): BenchmarkResult[] {
 			iterations: totalOps,
 			durationMs: Math.round(durationMs * 100) / 100,
 			opsPerSec: Math.round(totalOps / (durationMs / 1000)),
+			matches: candidates,
 		});
 	}
 

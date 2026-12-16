@@ -47,3 +47,9 @@ export const Platform = { isDesktopApp: false };
 export function loadPdfJs(): Promise<unknown> {
 	return Promise.reject(new Error('PDF.js is not available in tests'));
 }
+
+/** Same contract as Obsidian's helper (the real one is provided by the app). */
+export function base64ToArrayBuffer(base64: string): ArrayBuffer {
+	const bytes = Buffer.from(base64, 'base64');
+	return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+}
