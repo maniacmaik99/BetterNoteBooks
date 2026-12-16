@@ -81,10 +81,10 @@ A sidebar shows every page as a thumbnail. You can group pages into topics and s
 
 ### Your handwriting in Markdown notes
 
-Embed any notebook page in a normal note with `![[Linear Algebra.bnp#1]]` (a page number or a page title). The embed follows your edits and opens the notebook when you click it.
+Put any notebook page into a normal Markdown note. Long-press or right-click the page in the sidebar, choose **Copy embed link** and paste it into the note. There is no syntax to remember. The page in the note updates as you keep writing in the notebook, and selecting it opens the notebook at that page.
 
 <p align="center">
-  <img src="docs/media/embed.png" alt="A Markdown note that shows a handwritten notebook page" width="800">
+  <img src="docs/media/embed.gif" alt="Copying a page's embed link from the sidebar, pasting it into a note, then writing more on the page while the note updates" width="800">
 </p>
 
 ### Your language
@@ -92,7 +92,7 @@ Embed any notebook page in a normal note with `![[Linear Algebra.bnp#1]]` (a pag
 English, Deutsch, Español, Français, Português, Русский, 中文, हिन्दी, বাংলা, العربية, اردو and three Kurdish variants (Sorani, Kurmanji, Southern). Right-to-left languages mirror the whole interface.
 
 <p align="center">
-  <img src="docs/media/languages.png" alt="The notebook toolbar and sidebar in English, Chinese, Hindi and Arabic" width="800">
+  <img src="docs/media/languages.gif" alt="The notebook and its menu in English, German, Spanish, Chinese, Hindi and Arabic (mirrored right to left)" width="760">
 </p>
 
 ### Made for pens and touchscreens

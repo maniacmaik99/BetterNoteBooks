@@ -264,6 +264,111 @@ export const scenes = {
 		s.clip = null;
 	},
 
+	/** Copy a page's embed link in the app, paste it into a note, keep writing: the note follows. */
+	async embed(s, frame) {
+		// The recording uses the clipboard: keep the user's content and put it back afterwards
+		await s.evaluate(`(() => { const { clipboard } = require('electron'); window.__clipSaved = { text: clipboard.readText(), image: clipboard.readImage() }; return true; })()`);
+		s.viewport = { width: 1080, height: 700 };
+		try {
+			await notebook(s, 'Mathematics/Linear Algebra', { sidebar: true, zoom: 0.9 });
+			await writeQuietly(s, 'Linear Algebra - Lecture 3', 60, 90, { size: 34 });
+			await writeQuietly(s, 'Eigenvalues and eigenvectors', 60, 160, { seed: 2 });
+			await writeQuietly(s, 'det(A - k I) = 0', 60, 212, { seed: 4 });
+			await s.evaluate(`__demo.view().save?.(); true`);
+			await sleep(500);
+			await frame(8);
+			// Long press / right-click on the page card → Copy embed link
+			const card = `document.querySelector('.betternotebook-page-card')`;
+			await s.evaluate(`__demo.hover(${card})`);
+			await frame(5);
+			await s.evaluate(`(() => { const el = ${card}; const r = el.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2; __demo.cursor(x, y, 'press'); el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 })); })()`);
+			await frame(8);
+			const item = `[...document.querySelectorAll('.menu .menu-item')].find((e) => e.textContent.includes('Copy embed link'))`;
+			await s.evaluate(`__demo.hover(${item})`);
+			await frame(6);
+			await s.evaluate(`(() => { const el = ${item}; const r = el.getBoundingClientRect(); __demo.cursor(r.left + r.width / 2, r.top + r.height / 2, 'press'); el.click(); })()`);
+			await frame(14);
+			// A note next to the notebook
+			await s.evaluate(`(async () => {
+				const path = 'Eigenvalues - summary.md';
+				const text = 'Notes from lecture 3, handwritten in my notebook:\\n\\n';
+				const old = app.vault.getAbstractFileByPath(path);
+				if (old) await app.vault.modify(old, text); else await app.vault.create(path, text);
+				const nb = app.workspace.getLeavesOfType('drawing-view')[0];
+				const leaf = app.workspace.createLeafBySplit(nb, 'vertical');
+				await leaf.setViewState({ type: 'markdown', state: { file: path, mode: 'source', source: false }, active: true });
+				__demo.cursor(-50, -50, 'hide');
+				await new Promise((r) => setTimeout(r, 900));
+				return true;
+			})()`);
+			await install(s);
+			await frameView(s, { sidebar: false, zoom: 0.75 });
+			await frame(10);
+			// Paste at the end of the note
+			await s.evaluate(`(() => {
+				const v = app.workspace.getLeavesOfType('markdown')[0].view;
+				v.editor.focus();
+				v.editor.setCursor(v.editor.lastLine(), 0);
+				const r = v.contentEl.querySelector('.cm-line:last-child')?.getBoundingClientRect() ?? v.contentEl.getBoundingClientRect();
+				__demo.cursor(r.left + 20, r.top + r.height / 2, 'pen');
+				__demo.keys('Ctrl + V', r.left + 40, r.top - 6);
+				return true;
+			})()`);
+			await frame(10);
+			await s.evaluate(`(() => { const v = app.workspace.getLeavesOfType('markdown')[0].view; v.editor.replaceSelection(require('electron').clipboard.readText()); __demo.keys(''); __demo.cursor(-50, -50, 'hide'); return true; })()`);
+			await sleep(1200);
+			await frame(16);
+			// Keep writing in the notebook: the note follows after the notebook saves
+			await s.evaluate(`__demo.view().selectColor('#1a56db'); true`);
+			await write(s, frame, 'Example:  A = [2 1; 1 2]', 60, 264, { seed: 5, perFrame: 14 });
+			await write(s, frame, 'k = 1  and  k = 3', 60, 316, { seed: 6, perFrame: 14 });
+			await s.evaluate(`__demo.cursor(-50, -50, 'hide'); true`);
+			for (let k = 0; k < 40; k++) await frame();
+			await frame(10);
+		} finally {
+			s.viewport = null;
+			await install(s);
+			await s.evaluate(`(() => { const { clipboard } = require('electron'); const c = window.__clipSaved; if (c) { if (!c.image.isEmpty()) clipboard.writeImage(c.image); else clipboard.writeText(c.text); } __demo.keys(''); return true; })()`);
+		}
+	},
+
+	/** The same notebook and its menus in several languages. */
+	async languages(s, frame) {
+		const langs = [['en', 'English'], ['de', 'Deutsch'], ['es', 'Español'], ['zh', '中文'], ['hi', 'हिन्दी'], ['ar', 'العربية']];
+		await notebook(s, 'Mathematics/Linear Algebra', { sidebar: true, zoom: 0.9 });
+		await writeQuietly(s, 'Linear Algebra - Lecture 3', 60, 90, { size: 34 });
+		await writeQuietly(s, 'Eigenvalues and eigenvectors', 60, 160, { seed: 2 });
+		await s.evaluate(`(() => { const v = __demo.view(); for (const p of ['grid', 'cornell']) v.addNewPage('a4', p); v.save?.(); return true; })()`);
+		await sleep(600);
+		try {
+			for (const [code, name] of langs) {
+				await setPluginLanguage(s, code);
+				await s.evaluate(`(async () => {
+					await __demo.show(app.vault.getAbstractFileByPath('Notebooks/Mathematics/Linear Algebra.bnp'));
+					return true;
+				})()`);
+				await install(s);
+				await frameView(s, { sidebar: true, zoom: 0.9 });
+				await s.evaluate(`__demo.caption(${JSON.stringify(name)}); __demo.quiet(true); true`);
+				// Right-to-left languages mirror the layout: show the right-hand side
+				s.clip = { x: code === 'ar' ? 1280 - 760 : 0, y: 0, width: 760, height: 470 };
+				await frame(8);
+				const nb = `document.querySelector('.betternotebook-notebook-selector-btn:not(.betternotebook-folder-selector-btn)')`;
+				await s.evaluate(`__demo.hover(${nb})`);
+				await frame(3);
+				await s.evaluate(`__demo.tap(${nb})`);
+				await frame(16);
+				await s.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+				await s.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+				await s.evaluate(`__demo.cursor(-50, -50, 'hide'); true`);
+			}
+		} finally {
+			s.clip = null;
+			await s.evaluate(`__demo.caption(''); __demo.quiet(false); true`);
+			await setPluginLanguage(s, 'en');
+		}
+	},
+
 	/** Settings: find out what the pen's buttons send, then give one a job. */
 	async penbuttons(s, frame) {
 		await install(s);
@@ -342,8 +447,8 @@ async function setPluginLanguage(s, code) {
 	})()`);
 }
 
-/** Still images: pages and templates, a page inside a Markdown note, languages. */
-export async function stills(s, outDir, { still, run }) {
+/** Still image: one notebook with pages on several paper types. */
+export async function stills(s, outDir, { still }) {
 	await install(s);
 	await s.evaluate(`__demo.quiet(true); true`);
 	// 1. Topics & pages: one notebook, several paper types
@@ -373,53 +478,7 @@ export async function stills(s, outDir, { still, run }) {
 	await sleep(800);
 	await still(s, `${outDir}/pages.png`);
 
-	// 2. A page inside a Markdown note
-	await s.evaluate(`(async () => {
-		const path = 'Eigenvalues - summary.md';
-		const text = [
-			'Notes from lecture 3, handwritten in my notebook:',
-			'',
-			'![[Notebooks/Mathematics/Linear Algebra.bnp#1]]',
-			'',
-			'- [ ] Exercise sheet 4, tasks 2 and 3',
-			'- [ ] Revise diagonalisation before Friday',
-		].join('\\n');
-		const old = app.vault.getAbstractFileByPath(path);
-		if (old) await app.vault.modify(old, text); else await app.vault.create(path, text);
-		await __demo.show(null, { type: 'markdown', state: { file: path, mode: 'preview' } });
-		await new Promise((r) => setTimeout(r, 900));
-		return true;
-	})()`);
-	await s.screenshot({ x: 0, y: 0, width: 1280, height: 800 }).then((png) => import('node:fs/promises').then((fs) => fs.writeFile(`${outDir}/embed.raw.png`, png)));
-	await run('ffmpeg', ['-y', '-loglevel', 'error', '-i', `${outDir}/embed.raw.png`, '-vf', 'scale=1200:-2:flags=lanczos', `${outDir}/embed.png`]);
-	await import('node:fs/promises').then((fs) => fs.rm(`${outDir}/embed.raw.png`));
-
-	// 3. Languages: the same notebook in four of them
-	const langs = ['en', 'zh', 'hi', 'ar'];
-	const crops = [];
-	for (const code of langs) {
-		await setPluginLanguage(s, code);
-		await s.evaluate(`(async () => {
-			await __demo.show(app.vault.getAbstractFileByPath('Notebooks/Mathematics/Linear Algebra.bnp'));
-			await new Promise((r) => setTimeout(r, 300));
-			return true;
-		})()`);
-		await install(s);
-		await frameView(s, { sidebar: true, zoom: 0.9 });
-		const file = `${outDir}/lang-${code}.png`;
-		// Right-to-left languages mirror the layout: take the right-hand side
-		const png = await s.screenshot({ x: code === 'ar' ? 520 : 0, y: 0, width: 760, height: 330 });
-		await import('node:fs/promises').then((fs) => fs.writeFile(file, png));
-		crops.push(file);
-	}
-	await setPluginLanguage(s, 'en');
 	await s.evaluate(`__demo.quiet(false); true`);
-	await run('ffmpeg', [
-		'-y', '-loglevel', 'error', ...crops.flatMap((f) => ['-i', f]),
-		'-filter_complex', `${crops.map((_, k) => `[${k}]scale=760:-2,pad=iw+8:ih+8:4:4:color=0xe5e7eb[v${k}]`).join(';')};[v0][v1][v2][v3]xstack=inputs=4:layout=0_0|w0_0|0_h0|w0_h0[out]`,
-		'-map', '[out]', `${outDir}/languages.png`,
-	]);
-	await import('node:fs/promises').then((fs) => Promise.all(crops.map((f) => fs.rm(f))));
 }
 
 function densifyLine([a, b]) {

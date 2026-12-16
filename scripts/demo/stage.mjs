@@ -37,6 +37,28 @@ window.__demo = {
 		await new Promise((r) => setTimeout(r, 900));
 		return true;
 	},
+	/** A label in the top centre (e.g. the language name), '' removes it. */
+	caption(text) {
+		let el = document.getElementById('bnb-demo-caption');
+		if (!text) { el?.remove(); return; }
+		if (!el) {
+			el = document.body.createDiv({ attr: { id: 'bnb-demo-caption' } });
+			el.style.cssText = 'position:fixed;z-index:99998;left:50%;top:14px;transform:translateX(-50%);padding:6px 16px;border-radius:999px;background:rgba(30,30,30,.85);color:#fff;font:600 15px/1.4 system-ui,sans-serif;pointer-events:none;';
+		}
+		el.setText(text);
+	},
+	/** A key hint next to a point, e.g. "Ctrl + V"; '' removes it. */
+	keys(text, x, y) {
+		let el = document.getElementById('bnb-demo-keys');
+		if (!text) { el?.remove(); return; }
+		if (!el) {
+			el = document.body.createDiv({ attr: { id: 'bnb-demo-keys' } });
+			el.style.cssText = 'position:fixed;z-index:99998;padding:4px 10px;border-radius:6px;background:#fff;border:1px solid #cbd5e1;box-shadow:0 2px 0 #cbd5e1;color:#1f2937;font:600 14px/1.4 system-ui,sans-serif;pointer-events:none;';
+		}
+		el.style.left = x + 'px';
+		el.style.top = y + 'px';
+		el.setText(text);
+	},
 	/** Hides Obsidian's notices (for still images). */
 	quiet(on = true) {
 		document.body.toggleClass('bnb-demo-quiet', on);
@@ -118,7 +140,10 @@ true;
 `;
 
 /** Fixed 1280×800 viewport at 2× (independent of the window manager), plus the helpers. */
-export async function install(session, { width = 1280, height = 800 } = {}) {
+export async function install(session, { width, height } = {}) {
+	// A scene may ask for a smaller window, so the interface looks larger in the GIF
+	width ??= session.viewport?.width ?? 1280;
+	height ??= session.viewport?.height ?? 800;
 	await session.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: false });
 	await session.evaluate(IN_PAGE);
 	await sleep(300);
@@ -132,10 +157,10 @@ export async function record(session, name, scene, { fps = 15, width = 800, outD
 	let n = 0;
 	await install(session);
 	// The notebook view fills the window once a scene opened a notebook
-	const full = { x: 0, y: 0, width: 1280, height: 800 };
+	const full = () => ({ x: 0, y: 0, width: session.viewport?.width ?? 1280, height: session.viewport?.height ?? 800 });
 	session.clip = null; // a scene may set a smaller area (e.g. a settings panel)
 	const frame = async (repeat = 1) => {
-		const png = await (session.shooter ?? session).screenshot(session.clip ?? full);
+		const png = await (session.shooter ?? session).screenshot(session.clip ?? full());
 		for (let k = 0; k < repeat; k++) await writeFile(join(dir, `${String(n++).padStart(5, '0')}.png`), png);
 	};
 	await scene(frame);
