@@ -1,4 +1,4 @@
-import { App, TFile } from 'obsidian';
+import { App, TFile, base64ToArrayBuffer } from 'obsidian';
 import { NotebookDocument, NotebookPage, PageImage } from '../types';
 
 /** Longest image side kept in memory; larger images cost CPU on every redraw. */
@@ -158,11 +158,11 @@ export class ImageFiles {
 		const mime = match[1]!;
 		const ext = EXT_BY_MIME[mime];
 		if (!ext) return null;
-		const bytes = match[2] ? base64ToBytes(match[3]!) : new TextEncoder().encode(decodeURIComponent(match[3]!));
+		const bytes = match[2] ? new Uint8Array(base64ToArrayBuffer(match[3]!)) : new TextEncoder().encode(decodeURIComponent(match[3]!));
 		const name = `${sanitize(baseName)}-${timestamp()}.${ext}`;
 		try {
 			const path = await this.app.fileManager.getAvailablePathForAttachment(name, sourcePath);
-			await this.app.vault.createBinary(path, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+			await this.app.vault.createBinary(path, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
 			this.register(path, dataUrl);
 			return path;
 		} catch (err) {
@@ -230,13 +230,6 @@ function downscaleUrl(url: string): Promise<string> {
 		img.onerror = () => resolve(url);
 		img.src = url;
 	});
-}
-
-function base64ToBytes(b64: string): Uint8Array {
-	const bin = atob(b64);
-	const bytes = new Uint8Array(bin.length);
-	for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-	return bytes;
 }
 
 function sanitize(name: string): string {
