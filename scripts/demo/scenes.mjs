@@ -334,7 +334,7 @@ export const scenes = {
 
 	/** The same notebook and its menus in several languages. */
 	async languages(s, frame) {
-		const langs = [['en', 'English'], ['de', 'Deutsch'], ['es', 'Español'], ['zh', '中文'], ['hi', 'हिन्दी'], ['ar', 'العربية']];
+		const langs = [['en', 'English'], ['de', 'German'], ['es', 'Spanish'], ['zh', 'Chinese'], ['hi', 'Hindi'], ['ar', 'Arabic']];
 		await notebook(s, 'Mathematics/Linear Algebra', { sidebar: true, zoom: 0.9 });
 		await writeQuietly(s, 'Linear Algebra - Lecture 3', 60, 90, { size: 34 });
 		await writeQuietly(s, 'Eigenvalues and eigenvectors', 60, 160, { seed: 2 });

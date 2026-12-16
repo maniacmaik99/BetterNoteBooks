@@ -89,7 +89,7 @@ Put any notebook page into a normal Markdown note. Long-press or right-click the
 
 ### Your language
 
-English, Deutsch, Español, Français, Português, Русский, 中文, हिन्दी, বাংলা, العربية, اردو and three Kurdish variants (Sorani, Kurmanji, Southern). Right-to-left languages mirror the whole interface.
+English, German, Spanish, French, Portuguese, Russian, Chinese, Hindi, Bengali, Arabic, Urdu and three Kurdish variants (Sorani, Kurmanji, Southern). Right-to-left languages mirror the whole interface.
 
 <p align="center">
   <img src="docs/media/languages.gif" alt="The notebook and its menu in English, German, Spanish, Chinese, Hindi and Arabic (mirrored right to left)" width="760">
