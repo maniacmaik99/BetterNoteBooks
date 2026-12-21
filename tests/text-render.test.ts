@@ -187,3 +187,61 @@ describe('drawWholePage with text', () => {
 		assert.deepEqual(out, ['text:behind', 'highlighter', 'ink', 'text:front']);
 	});
 });
+
+describe('drawTextBox: highlight like a CSS background', () => {
+	it('covers the font ascent to descent, not the whole line', () => {
+		const b = box([{ text: 'mark', highlight: '#ffff00' }]);
+		const layout = layoutText(b, measure, D);
+		const rec = recordingContext();
+		drawTextBox(rec.ctx, b, layout);
+		const hl = rec.calls.find((c) => c.op === 'fillRect' && c.fillStyle === '#ffff00')!;
+		const line = layout.lines[0]!;
+		const baseline = layout.contentY + line.baseline;
+		// fallback metrics: ascent 0.8, descent 0.2 of 16 px
+		assert.ok(Math.abs((hl.args[1] as number) - (baseline - 12.8)) < 1e-9);
+		assert.ok(Math.abs((hl.args[3] as number) - 16) < 1e-9);
+	});
+});
+
+describe('drawTextLayer: partial redraws and broken boxes', () => {
+	const many = (n: number) => box([{ text: Array.from({ length: n }, (_, i) => `line${i}`).join('\n') }], { x: 0, y: 0 });
+
+	it('draws only the lines of a box that lie in the redrawn area', () => {
+		const b = many(40);
+		const all = recordingContext();
+		drawTextLayer(all.ctx, [b], 'behind', measure, D);
+		assert.equal(texts(all.calls).length, 40);
+		const part = recordingContext();
+		// lines are 21.6 px tall from y = 4: this area touches lines 4 (90.4–112) and 5 only
+		drawTextLayer(part.ctx, [b], 'behind', measure, D, undefined, { minX: 0, minY: 100, maxX: 50, maxY: 115 });
+		assert.deepEqual(texts(part.calls).map((c) => c.args[0]), ['line4', 'line5']);
+	});
+
+	it('culls the lines of a turned box in its own coordinates', () => {
+		const b = { ...many(40), rotation: Math.PI };
+		const layout = layoutText(b, measure, D);
+		const part = recordingContext();
+		// turned half a turn: the page top shows the box's last lines
+		drawTextLayer(part.ctx, [b], 'behind', measure, D, undefined, { minX: 0, minY: 0, maxX: 300, maxY: 10 });
+		const drawn = texts(part.calls).map((c) => c.args[0]);
+		assert.ok(drawn.length >= 1 && drawn.length <= 2, String(drawn));
+		assert.ok(drawn.includes('line39'));
+		assert.ok(layout.height > 800);
+	});
+
+	it('skips a box that cannot be laid out and draws the others', () => {
+		const broken = { ...box([{ text: 'x' }]), id: 'bad', blocks: null } as unknown as PageText;
+		const good = box([{ text: 'ok' }], { id: 'good' });
+		const rec = recordingContext();
+		const error = console.error;
+		console.error = () => {};
+		try {
+			assert.doesNotThrow(() => drawTextLayer(rec.ctx, [broken, good], 'behind', measure, D));
+		} finally {
+			console.error = error;
+		}
+		assert.deepEqual(texts(rec.calls).map((c) => c.args[0]), ['ok']);
+		const saves = rec.calls.filter((c) => c.op === 'save').length;
+		assert.equal(saves, rec.calls.filter((c) => c.op === 'restore').length);
+	});
+});

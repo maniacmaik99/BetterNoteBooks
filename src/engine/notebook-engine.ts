@@ -314,14 +314,6 @@ export class NotebookEngine {
 		this.commitPageEdit(snap);
 	}
 
-	/** Convenience for a text box that was already appended to the page. */
-	public recordTextAdded(pageId: string, text: PageText): void {
-		const snap = this.snapshotPage(pageId);
-		if (!snap) return;
-		snap.texts = snap.texts.filter((t) => t !== text);
-		this.commitPageEdit(snap);
-	}
-
 	private applySnapshot(snap: PageSnapshot): void {
 		const page = this.getPage(snap.pageId);
 		if (!page) return;

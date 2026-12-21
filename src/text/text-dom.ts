@@ -1,8 +1,8 @@
 import { Align, PageText, TextBlock, TextRun } from '../types';
 import { calloutOf, calloutTitle } from './callouts';
 import { cssFont, ptToPx, runSizePx } from './fonts';
-import { CALLOUT_ICON_GAP, isRtlBlock } from './text-layout';
-import { blockText, listNumbers, normalize, Pos, Range, sliceRuns } from './text-model';
+import { CALLOUT_ICON_GAP, headingFactor, LINE_HEIGHT, LIST_INDENT_EM, PARAGRAPH_GAP } from './text-metrics';
+import { blockText, isRtlBlock, listNumbers, normalize, Pos, Range, sliceRuns } from './text-model';
 
 /**
  * Model ↔ DOM of the text editor. Pure: it works on a minimal node interface,
@@ -15,12 +15,6 @@ export interface MiniNode {
 	childNodes: ArrayLike<MiniNode>;
 	getAttribute?(n: string): string | null;
 }
-
-/** Must match text-layout.ts. */
-const LINE_HEIGHT = 1.35;
-const PARAGRAPH_GAP = 0.4;
-const LIST_INDENT_EM = 1.5;
-const HEADING_FACTORS = [1.6, 1.35, 1.15];
 
 const ALIGNS: readonly Align[] = ['left', 'center', 'right', 'justify'];
 const LISTS = ['bullet', 'number', 'check'] as const;
@@ -67,10 +61,6 @@ function safeBlock(b: TextBlock): TextBlock {
 
 function px(n: number): string {
 	return `${Number(n.toFixed(2))}px`;
-}
-
-function headingFactor(b: TextBlock): number {
-	return b.type === 'h' ? (HEADING_FACTORS[b.level - 1] ?? 1) : 1;
 }
 
 function attrs(map: Record<string, string | undefined>): string {

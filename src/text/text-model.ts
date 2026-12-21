@@ -283,6 +283,23 @@ export function deleteBackward(blocks: TextBlock[], pos: Pos): { blocks: TextBlo
 	};
 }
 
+const RTL_CHAR = new RegExp('[\\u0590-\\u08FF\\uFB1D-\\uFDFF\\uFE70-\\uFEFF]');
+const LTR_CHAR = /\p{L}/u;
+
+/** Right-to-left text: its first strong letter is Hebrew, Arabic and so on (like `dir="auto"`). */
+export function isRtlBlock(text: string): boolean {
+	for (const ch of text) {
+		if (RTL_CHAR.test(ch)) return true;
+		if (LTR_CHAR.test(ch)) return false;
+	}
+	return false;
+}
+
+/** The alignment a block shows: its own, or the start of its text direction. */
+export function effectiveAlign(align: Align | undefined, rtl: boolean): Align {
+	return align ?? (rtl ? 'right' : 'left');
+}
+
 export function isEmpty(blocks: TextBlock[]): boolean {
 	return blocks.every((b) => blockText(b) === '');
 }

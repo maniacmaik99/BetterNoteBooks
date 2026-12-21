@@ -71,18 +71,6 @@ describe('text boxes in the engine', () => {
 		assert.equal(engine.getPage(page.id)!.texts?.length, 1);
 	});
 
-	it('recordTextAdded records one undo step', () => {
-		const engine = new NotebookEngine();
-		const page = engine.getPages()[0]!;
-		const text = makeText();
-		page.texts = [text];
-		engine.recordTextAdded(page.id, text);
-		engine.undo();
-		assert.deepEqual(engine.getPage(page.id)!.texts, []);
-		engine.redo();
-		assert.equal(engine.getPage(page.id)!.texts?.[0], text);
-	});
-
 	it('commitPageEdit with no text change records nothing', () => {
 		const engine = new NotebookEngine();
 		const page = engine.getPages()[0]!;

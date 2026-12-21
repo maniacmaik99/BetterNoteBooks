@@ -1,7 +1,8 @@
 import { PageText } from '../types';
-import { CALLOUT_BAR_WIDTH, calloutOf, calloutTitle } from './callouts';
+import { calloutOf, calloutTitle } from './callouts';
 import { Layout, Measure } from './text-layout';
 import { boxLayout } from './layout-cache';
+import { CALLOUT_BAR_WIDTH, CHECKBOX_RADIUS, CHECKBOX_SIDE, CHECKBOX_TOP, LINE_HEIGHT } from './text-metrics';
 
 interface Bounds {
 	minX: number;
@@ -11,14 +12,23 @@ interface Bounds {
 }
 
 /**
- * Text width from the canvas. The font is set on every call: drawing and
- * save/restore change it in between. Layouts are cached, so this runs rarely.
+ * Text width and font metrics from the canvas. The font is set on every
+ * call: drawing and save/restore change it in between. Layouts are cached,
+ * so this runs rarely.
  */
 export function canvasMeasure(ctx: CanvasRenderingContext2D): Measure {
-	return (text, font) => {
+	const measure: Measure = (text, font) => {
 		ctx.font = font;
 		return ctx.measureText(text).width;
 	};
+	measure.metrics = (font) => {
+		ctx.font = font;
+		const m = ctx.measureText('');
+		const ascent = m.fontBoundingBoxAscent;
+		const descent = m.fontBoundingBoxDescent;
+		return typeof ascent === 'number' && typeof descent === 'number' ? { ascent, descent } : null;
+	};
+	return measure;
 }
 
 /** Obsidian's text font (`--font-text`), or `sans-serif` outside Obsidian. */
@@ -115,11 +125,54 @@ function drawCallout(ctx: CanvasRenderingContext2D, box: PageText, layout: Layou
 	ctx.direction = 'ltr';
 }
 
-/** Draws one box: background, border, runs and list markers, turned about its centre. */
-export function drawTextBox(ctx: CanvasRenderingContext2D, box: PageText, layout: Layout): void {
+/**
+ * The vertical span of a page area in the box's own (unrotated) coordinates,
+ * from the box's top; lines outside it need not be drawn.
+ */
+export function localSpan(box: PageText, layout: Layout, area: Bounds): { top: number; bottom: number } {
+	const rot = box.rotation ?? 0;
+	if (!rot) return { top: area.minY - box.y, bottom: area.maxY - box.y };
+	const cx = box.x + layout.width / 2;
+	const cy = box.y + layout.height / 2;
+	const c = Math.cos(-rot);
+	const s = Math.sin(-rot);
+	let top = Infinity;
+	let bottom = -Infinity;
+	for (const [x, y] of [
+		[area.minX, area.minY],
+		[area.maxX, area.minY],
+		[area.minX, area.maxY],
+		[area.maxX, area.maxY],
+	] as const) {
+		const ly = (x - cx) * s + (y - cy) * c + layout.height / 2;
+		top = Math.min(top, ly);
+		bottom = Math.max(bottom, ly);
+	}
+	return { top, bottom };
+}
+
+/**
+ * Draws one box: background, border, runs and list markers, turned about its
+ * centre. With `span` (box coordinates, see localSpan) only the lines and
+ * markers inside it are drawn.
+ */
+export function drawTextBox(
+	ctx: CanvasRenderingContext2D,
+	box: PageText,
+	layout: Layout,
+	span?: { top: number; bottom: number },
+): void {
+	ctx.save();
+	try {
+		paintBox(ctx, box, layout, span);
+	} finally {
+		ctx.restore();
+	}
+}
+
+function paintBox(ctx: CanvasRenderingContext2D, box: PageText, layout: Layout, span?: { top: number; bottom: number }): void {
 	const { width, height } = layout;
 	const style = box.style;
-	ctx.save();
 	if (box.rotation) {
 		ctx.translate(box.x + width / 2, box.y + height / 2);
 		ctx.rotate(box.rotation);
@@ -152,14 +205,17 @@ export function drawTextBox(ctx: CanvasRenderingContext2D, box: PageText, layout
 	const oy = layout.contentY;
 	ctx.textAlign = 'left';
 	ctx.textBaseline = 'alphabetic';
+	const outside = (top: number, bottom: number) => !!span && (bottom < span.top || top > span.bottom);
 	for (const ln of layout.lines) {
+		if (outside(oy + ln.y, oy + ln.y + ln.height)) continue;
 		ctx.direction = ln.rtl ? 'rtl' : 'ltr';
 		const baseline = oy + ln.baseline;
 		for (const r of ln.runs) {
 			const x = ox + r.x;
 			if (r.run.highlight) {
+				// The font's ascent to descent, as a CSS background on the span
 				ctx.fillStyle = r.run.highlight;
-				ctx.fillRect(x, oy + ln.y, r.width, ln.height);
+				ctx.fillRect(x, baseline - r.ascent, r.width, r.ascent + r.descent);
 			}
 			const color = r.run.color ?? box.color;
 			ctx.font = r.font;
@@ -178,13 +234,14 @@ export function drawTextBox(ctx: CanvasRenderingContext2D, box: PageText, layout
 	for (const m of layout.markers) {
 		const x = ox + m.x;
 		const baseline = oy + m.baseline;
+		if (outside(oy + m.top, oy + m.top + LINE_HEIGHT * m.size)) continue;
 		ctx.fillStyle = box.color;
 		ctx.strokeStyle = box.color;
 		if (m.kind === 'check') {
-			const side = m.size * 0.7;
-			const top = baseline - side * 0.95;
+			const side = m.size * CHECKBOX_SIDE;
+			const top = oy + m.top + m.size * CHECKBOX_TOP;
 			ctx.lineWidth = Math.max(1, m.size / 14);
-			roundedRect(ctx, x, top, side, side, side * 0.15);
+			roundedRect(ctx, x, top, side, side, side * CHECKBOX_RADIUS);
 			ctx.stroke();
 			if (m.checked) {
 				ctx.lineCap = 'round';
@@ -201,7 +258,6 @@ export function drawTextBox(ctx: CanvasRenderingContext2D, box: PageText, layout
 			ctx.fillText(m.kind === 'number' ? (m.label ?? '1.') : '•', x, baseline);
 		}
 	}
-	ctx.restore();
 }
 
 /**
@@ -220,11 +276,16 @@ export function drawTextLayer(
 	const front = layer === 'front';
 	for (const box of texts) {
 		if ((box.layer === 'front') !== front || box.id === skipId) continue;
-		const layout = boxLayout(box, measure, defaultStack);
-		if (area) {
-			const b = textBoxBounds(box, layout);
-			if (b.maxX < area.minX || b.minX > area.maxX || b.maxY < area.minY || b.minY > area.maxY) continue;
+		// One broken box (a crafted or damaged file) must not stop the page from drawing
+		try {
+			const layout = boxLayout(box, measure, defaultStack);
+			if (area) {
+				const b = textBoxBounds(box, layout);
+				if (b.maxX < area.minX || b.minX > area.maxX || b.maxY < area.minY || b.minY > area.maxY) continue;
+			}
+			drawTextBox(ctx, box, layout, area && localSpan(box, layout, area));
+		} catch (err) {
+			console.error('BetterNoteBooks: a text box could not be drawn', err);
 		}
-		drawTextBox(ctx, box, layout);
 	}
 }

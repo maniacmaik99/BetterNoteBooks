@@ -79,8 +79,7 @@ export const CALLOUTS: readonly CalloutInfo[] = [
 	},
 ];
 
-/** Width of the accent bar, page px. */
-export const CALLOUT_BAR_WIDTH = 4;
+export { CALLOUT_BAR_WIDTH } from './text-metrics';
 
 /** The box's callout, or undefined for a normal box or an unknown type (a crafted or newer file). */
 export function calloutOf(style: TextBoxStyle): CalloutInfo | undefined {

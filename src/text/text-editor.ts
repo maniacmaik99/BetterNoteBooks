@@ -3,7 +3,7 @@ import { Align, PageText, TextBlock } from '../types';
 import { calloutOf } from './callouts';
 import { ptToPx } from './fonts';
 import { applyShortcuts, fromMarkdown, toMarkdown } from './markdown';
-import { isRtlBlock } from './text-layout';
+import { CALLOUT_HEADER_SPACE } from './text-metrics';
 import {
 	blocksToHtml,
 	CALLOUT_HEADER_ATTR,
@@ -218,8 +218,10 @@ export class TextEditor {
 			'--bn-text-bg-opacity': String(s.backgroundOpacity),
 			'--bn-text-color': b.color,
 			'--bn-callout-color': calloutOf(s)?.color ?? 'transparent',
-			// Header line (1.35 × size) plus the paragraph gap (0.4 × size), as in text-layout.ts
-			'--bn-callout-offset': px(calloutOf(s) ? 1.75 * ptToPx(b.fontSize > 0 ? b.fontSize : 12) : 0),
+			// Header line plus the paragraph gap, as in text-layout.ts
+			'--bn-callout-offset': px(
+				calloutOf(s) ? CALLOUT_HEADER_SPACE * ptToPx(Number.isFinite(b.fontSize) && b.fontSize > 0 ? b.fontSize : 12) : 0,
+			),
 		});
 		this.el.toggleClass('is-callout', !!calloutOf(s));
 	}
@@ -257,7 +259,7 @@ export class TextEditor {
 	/** Header and accent bar follow the first block's direction (no re-render while typing). */
 	private updateDirection(): void {
 		const first = this.blocks[0];
-		const rtl = !!first && isRtlBlock(model.blockText(first));
+		const rtl = !!first && model.isRtlBlock(model.blockText(first));
 		this.header()?.setAttr('dir', rtl ? 'rtl' : 'ltr');
 		this.el.toggleClass('is-callout-rtl', rtl);
 	}

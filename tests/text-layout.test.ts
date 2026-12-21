@@ -177,3 +177,92 @@ describe('fonts', () => {
 		assert.equal(cssFont({ text: '' }, b, 1.6, D), `bold 25.6px ${D}`);
 	});
 });
+
+describe('layoutText: vertical metrics as CSS places them', () => {
+	/** Fonts with their own ascent and descent (in sizes), as canvas fontBoundingBox gives them. */
+	const withMetrics = (table: Record<string, [number, number]>): Measure => {
+		const m: Measure = (text, font) => measure(text, font);
+		m.metrics = (font) => {
+			const px = Number(/([\d.]+)px/.exec(font)![1]);
+			const key = Object.keys(table).find((k) => font.includes(k));
+			if (!key) return null;
+			const [a, d] = table[key]!;
+			return { ascent: a * px, descent: d * px };
+		};
+		return m;
+	};
+
+	it('without font metrics keeps the baseline at 0.975 em (0.8 / 0.2 of the size)', () => {
+		const line = layoutText(box([p('a')]), measure, D).lines[0]!;
+		assert.ok(Math.abs(line.baseline - 0.975 * 16) < 1e-9);
+		assert.ok(Math.abs(line.height - 1.35 * 16) < 1e-9);
+	});
+
+	it('puts the baseline at half-leading + ascent of the font', () => {
+		const line = layoutText(box([p('a')]), withMetrics({ DefaultFont: [0.9, 0.3] }), D).lines[0]!;
+		// half-leading = (1.35 - 1.2) / 2 em; baseline = half-leading + 0.9 em
+		assert.ok(Math.abs(line.baseline - (0.075 + 0.9) * 16) < 1e-9);
+		assert.ok(Math.abs(line.height - 1.35 * 16) < 1e-9);
+	});
+
+	it('a line with fonts of other ascent/descent ratios grows as the CSS line box does', () => {
+		const b: TextBlock = { type: 'p', runs: [{ text: 'a' }, { text: 'b', font: 'georgia' }] };
+		const l = layoutText(box([b]), withMetrics({ DefaultFont: [0.8, 0.2], Georgia: [1.0, 0.5] }), D);
+		const line = l.lines[0]!;
+		// above = max((1.35 + 0.6) / 2, (1.35 + 0.5) / 2) = 0.975; below = max(0.375, 0.425) = 0.425
+		assert.ok(Math.abs(line.baseline - 0.975 * 16) < 1e-9);
+		assert.ok(Math.abs(line.height - 1.4 * 16) < 1e-9);
+		assert.ok(Math.abs(l.height - (1.4 * 16 + 8)) < 1e-9);
+	});
+
+	it('gives each run its font ascent and descent (for the highlight)', () => {
+		const run = layoutText(box([p('a')]), withMetrics({ DefaultFont: [0.9, 0.3] }), D).lines[0]!.runs[0]!;
+		assert.ok(Math.abs(run.ascent - 0.9 * 16) < 1e-9);
+		assert.ok(Math.abs(run.descent - 0.3 * 16) < 1e-9);
+	});
+
+	it('places a list marker on its own CSS line box at the block top', () => {
+		const li: TextBlock = { type: 'li', list: 'bullet', indent: 0, runs: [{ text: 'x' }] };
+		const m = layoutText(box([p('a'), li]), withMetrics({ DefaultFont: [0.9, 0.3] }), D).markers[0]!;
+		const top = 1.35 * 16 + 0.4 * 16;
+		assert.ok(Math.abs(m.top - top) < 1e-9);
+		assert.ok(Math.abs(m.baseline - (top + (1.35 * 16 + 0.6 * 16) / 2)) < 1e-9);
+	});
+});
+
+describe('layoutText: break opportunities the browser has', () => {
+	const lines = (text: string, width = 108) =>
+		layoutText(box([p(text)], { width }), measure, D).lines.map((x) => x.runs.map((r) => r.text).join(''));
+
+	it('after a slash before a letter', () => {
+		assert.deepEqual(lines('xx Schüler/innen'), ['xx Schüler/', 'innen']);
+		assert.deepEqual(lines('xxxxxxxx km/h'), ['xxxxxxxx km/', 'h']);
+	});
+
+	it('before and after an em dash', () => {
+		assert.deepEqual(lines('aaaaaaaaa—bbbbbbb'), ['aaaaaaaaa—', 'bbbbbbb']);
+		assert.deepEqual(lines('aaaaaaaaaaaa—b'), ['aaaaaaaaaaaa', '—b']);
+	});
+
+	it('at a zero-width space', () => {
+		assert.deepEqual(lines('aaaaaaa​bbbbbbb'), ['aaaaaaa​', 'bbbbbbb']);
+	});
+
+	it('at a soft hyphen, showing a hyphen only where the line breaks', () => {
+		assert.deepEqual(lines('Silben­trennung'), ['Silben-', 'trennung']);
+		const wide = layoutText(box([p('Silben­trennung')], { width: 308 }), measure, D).lines;
+		assert.equal(wide.length, 1);
+		assert.equal(wide[0]!.runs[0]!.text, 'Silbentrennung');
+		assert.equal(wide[0]!.runs[0]!.width, 14 * 8);
+	});
+
+	it('justify gives each of several spaces its own share (pre-wrap)', () => {
+		const l = layoutText(box([p('aa  bb cc dddddddddd', { align: 'justify' })]), measure, D);
+		const runs = l.lines[0]!.runs;
+		const extra = (100 - 9 * 8) / 3;
+		const bb = runs.find((r) => r.text === 'bb')!;
+		assert.ok(Math.abs(bb.x - (32 + 2 * extra)) < 1e-9);
+		const cc = runs.find((r) => r.text === 'cc')!;
+		assert.ok(Math.abs(cc.x + cc.width - 100) < 1e-9);
+	});
+});

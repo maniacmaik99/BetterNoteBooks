@@ -2718,6 +2718,8 @@ input.betternotebook-hidden-input,
 	word-break: normal;
 	line-break: auto;
 	hyphens: manual;
+	/* Justify widens only the spaces, as text-layout.ts does */
+	text-justify: inter-word;
 	/* Inherited text settings the canvas does not have */
 	letter-spacing: normal;
 	word-spacing: normal;
@@ -2824,6 +2826,11 @@ input.betternotebook-hidden-input,
 ---------------------------------------------------- */
 .betternotebook-page.is-text-tool .betternotebook-canvas {
 	cursor: text;
+}
+
+/* With the Text tool, boxes are made and opened over images too (e.g. a worksheet) */
+.betternotebook-page.is-text-tool .betternotebook-image-overlay * {
+	pointer-events: none;
 }
 
 .betternotebook-text-overlay {
