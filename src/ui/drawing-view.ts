@@ -17,6 +17,7 @@ import {
 	DEFAULT_LASSO_FILTER,
 	DEFAULT_PALETTE_COLORS,
 	PageDimensions,
+	PageText,
 } from '../types';
 import { PageCanvas, InkSettings } from '../engine/page-canvas';
 import { RadialMenu } from './radial-menu';
@@ -41,6 +42,7 @@ import { ZoomController } from './zoom-controller';
 import { PromptModal } from './prompt-modal';
 import { LassoPopover } from './lasso-popover';
 import { textDefaultsOf } from '../text/text-controller';
+import { mergeOpenTexts } from '../text/text-session';
 import {
 	PenPopover,
 	HighlighterPopover,
@@ -246,8 +248,15 @@ export class DrawingView extends TextFileView {
 	}
 
 	public setViewData(data: string, clear: boolean): void {
+		// The file may be reloaded from disk while a box is open: its typed text is kept
+		const openEdits: { pageId: string; box: PageText }[] = [];
+		this.pageCanvases.forEach((pc, pageId) => {
+			const box = pc.openTextEdit();
+			if (box) openEdits.push({ pageId, box });
+		});
 		// Before the engine is replaced: the open box belongs to the old notebook
 		this.commitOpenText();
+		const oldEngine = this.engine;
 		if (data && data.trim()) {
 			try {
 				const doc = NotebookEngine.deserialize(data);
@@ -279,6 +288,9 @@ export class DrawingView extends TextFileView {
 
 		void this.loadImageFiles();
 
+		// Only into the same notebook reloaded (page ids match), never into another file
+		const kept = this.engine !== oldEngine && mergeOpenTexts(this.engine.getPages(), openEdits) > 0;
+
 		if (this.rootContainerEl) {
 			this.sidebar?.setEngine(this.engine);
 			this.updateNotebookTitleUI();
@@ -286,6 +298,7 @@ export class DrawingView extends TextFileView {
 			this.updateSaveStatus('saved');
 			this.applyPendingSubpath();
 		}
+		if (kept) this.scheduleSave();
 	}
 
 	public clear(): void {
@@ -1428,6 +1441,8 @@ export class DrawingView extends TextFileView {
 					this.sidebar?.invalidatePage(pageId);
 					this.scheduleSave();
 				},
+				// Typing in a box: save soon (getViewData syncs the text); thumbnails follow on commit
+				onTextTyping: () => this.scheduleSave(),
 				isTouchIgnored: (pointerId) => this.zoomController?.isTouchIgnored(pointerId) ?? false,
 				isGestureActive: () => {
 					return this.zoomController?.isGestureActive() ?? false;
@@ -1543,6 +1558,8 @@ export class DrawingView extends TextFileView {
 	/** Opens the export dialog, for one page if `pageId` is given. */
 	public openExport(pageId?: string): void {
 		if (!this.file) return;
+		// The export reads the pages: the text being typed into an open box goes in too
+		this.pageCanvases.forEach((pc) => pc.syncTextForSave());
 		const current = this.engine.getPage(pageId ?? this.activePageId ?? '');
 		new ExportModal(this.app, this.file, this.engine.getPages(), current, pageId ? 'current' : 'all').open();
 	}

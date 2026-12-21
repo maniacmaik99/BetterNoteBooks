@@ -1,5 +1,5 @@
 import { PageSnapshot } from '../engine/notebook-engine';
-import { PageText, TextBlock } from '../types';
+import { NotebookPage, PageText, TextBlock } from '../types';
 import { isEmpty, normalize } from './text-model';
 
 /** The part of the engine text boxes record undo steps with. */
@@ -83,6 +83,20 @@ export class BoxSession {
 		return dirty;
 	}
 
+	/**
+	 * The box with the text typed so far when the session changed it since
+	 * the last recorded step (null otherwise, and for an empty text). Kept
+	 * when the file is reloaded from disk while the box is open.
+	 */
+	edited(blocks: TextBlock[]): PageText | null {
+		const text = normalize(blocks);
+		const box = this.current();
+		if (!box || isEmpty(text)) return null;
+		const next = { ...box, blocks: text };
+		const original = this.snap?.texts.find((b) => b.id === this.id);
+		return original && same(original, next) ? null : next;
+	}
+
 	/** A frame or design change as its own undo step; returns the changed box. */
 	action(blocks: TextBlock[], mutate: (b: PageText) => PageText): PageText | null {
 		const text = normalize(blocks);
@@ -132,4 +146,22 @@ export class BoxSession {
 		this.store.setTexts(this.store.texts().filter((b) => b.id !== this.id));
 		return this.settle(this.snap ? this.history.commitPageEdit(this.snap) : false);
 	}
+}
+
+/**
+ * Puts boxes edited in open sessions into freshly loaded pages (the file was
+ * reloaded while typing): a box replaces the one with its id or is added to
+ * its page. Returns how many boxes were put back.
+ */
+export function mergeOpenTexts(pages: NotebookPage[], edits: { pageId: string; box: PageText }[]): number {
+	let merged = 0;
+	for (const { pageId, box } of edits) {
+		const page = pages.find((p) => p.id === pageId);
+		if (!page) continue;
+		const texts = page.texts ?? [];
+		const at = texts.findIndex((b) => b.id === box.id);
+		page.texts = at >= 0 ? texts.map((b, i) => (i === at ? box : b)) : [...texts, box];
+		merged++;
+	}
+	return merged;
 }

@@ -1,9 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { NotebookEngine } from '../src/engine/notebook-engine';
-import { BoxSession, TextHistory, TextStore } from '../src/text/text-session';
+import { BoxSession, mergeOpenTexts, TextHistory, TextStore } from '../src/text/text-session';
 import { createBox } from '../src/text/text-controller';
-import { PageText, TextBlock } from '../src/types';
+import { NotebookPage, PageText, TextBlock } from '../src/types';
 
 const typed = (text: string): TextBlock[] => [{ type: 'p', runs: [{ text }] }];
 const empty = typed('');
@@ -171,5 +171,34 @@ describe('text session: a save while editing (sync) is never left stale', () => 
 		const saves = saver();
 		saves.save(BoxSession.open(history, store, box.id)!.end(typed('old')));
 		assert.equal(saves.count(), 0);
+	});
+});
+
+describe('text session: a reload from disk while a box is open', () => {
+	it('edited() is the box with the typed text, null while nothing changed', () => {
+		const box = { ...newBox(), blocks: typed('old') };
+		const { history, store } = setup([box]);
+		const s = BoxSession.open(history, store, box.id)!;
+		assert.equal(s.edited(typed('old')), null);
+		assert.equal(s.edited(empty), null);
+		const e = s.edited(typed('new'))!;
+		assert.equal(e.id, box.id);
+		assert.deepEqual(e.blocks, typed('new'));
+	});
+
+	it('a new box with text counts as edited', () => {
+		const { history, store } = setup();
+		const s = BoxSession.create(history, store, newBox());
+		assert.deepEqual(s.edited(typed('hi'))!.blocks, typed('hi'));
+	});
+
+	it('mergeOpenTexts replaces the box with its id or adds it to its page', () => {
+		const a = { ...newBox(), id: 'a', blocks: typed('remote') };
+		const pages = [{ id: 'p1', texts: [a] }, { id: 'p2' }] as unknown as NotebookPage[];
+		const mine = { ...a, blocks: typed('typed') };
+		const other = { ...newBox(), id: 'b', blocks: typed('new') };
+		assert.equal(mergeOpenTexts(pages, [{ pageId: 'p1', box: mine }, { pageId: 'p2', box: other }, { pageId: 'gone', box: other }]), 2);
+		assert.deepEqual(pages[0]!.texts, [mine]);
+		assert.deepEqual(pages[1]!.texts, [other]);
 	});
 });

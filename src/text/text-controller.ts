@@ -28,6 +28,8 @@ const RIGHT_MARGIN = 40;
 const DRAG_SLOP = 6;
 /** Pointer travel (screen px) after which a press is no tap (a scroll, a pinch). */
 const TAP_SLOP = 10;
+/** Typing pauses this long (ms) before a save is requested. */
+const TYPING_SAVE_DELAY = 300;
 
 // ── pure helpers (tested) ────────────────────────────────────────────────
 
@@ -125,6 +127,8 @@ export interface TextControllerDeps {
 	setEditingId(id: string | null): void;
 	/** The page content changed: save, refresh thumbnails. */
 	onChanged(): void;
+	/** Text is being typed into the open box: request a (debounced) save only, no thumbnails. */
+	onTyping?(): void;
 	/** Screen px → page px (1 / zoom). */
 	uiScale(): number;
 	/** The visible part of the page, page px. */
@@ -160,6 +164,7 @@ export class TextBoxController {
 	private lockedBar: { id: string; el: HTMLElement } | null = null;
 	private gestureCleanup: (() => void) | null = null;
 	private guideEl: HTMLElement | null = null;
+	private typingTimer: number | null = null;
 
 	constructor(private deps: TextControllerDeps) {}
 
@@ -187,7 +192,9 @@ export class TextBoxController {
 		if (hit) {
 			e.preventDefault();
 			if (!canEdit(hit)) {
-				this.showLockedBar(hit.id);
+				// Like opening: only a tap, not a press that turns into a scroll
+				const id = hit.id;
+				this.onTap(e, () => this.showLockedBar(id));
 				return true;
 			}
 			const id = hit.id;
@@ -210,11 +217,12 @@ export class TextBoxController {
 		const editing = open.isEditing();
 		open.commit();
 		if (!hit || (open === this && hit.id === editing)) return;
+		const id = hit.id;
 		if (!canEdit(hit)) {
-			this.showLockedBar(hit.id);
+			if (press) this.onTap(press, () => this.showLockedBar(id));
+			else this.showLockedBar(id);
 			return;
 		}
-		const id = hit.id;
 		if (press) this.onTap(press, () => this.openExisting(id));
 		else this.openExisting(id);
 	}
@@ -250,6 +258,15 @@ export class TextBoxController {
 		const blocks = s.editor.getBlocks();
 		this.closeSession(s);
 		if (s.log.end(blocks)) this.changed();
+	}
+
+	/**
+	 * The open box with the text typed so far, when the session changed it
+	 * (for a reload from disk while typing); null otherwise.
+	 */
+	openEdit(): PageText | null {
+		const s = this.session;
+		return s ? s.log.edited(s.editor.getBlocks()) : null;
 	}
 
 	/** Puts the text being typed into the page so a save includes it; editing goes on. */
@@ -445,6 +462,7 @@ export class TextBoxController {
 			defaultStack: this.deps.defaultStack(),
 			onChange: (blocks) => {
 				editor.el.toggleClass('is-empty', isEmpty(blocks));
+				this.typed();
 			},
 			onCommit: () => this.commit(),
 			onSelection: (marks, block: BlockInfo) => this.session?.bar.showMarks(marks, block),
@@ -480,8 +498,19 @@ export class TextBoxController {
 		editor.focus();
 	}
 
+	/** Typing marks the notebook unsaved (getViewData syncs the open text); thumbnails follow on commit. */
+	private typed(): void {
+		if (!this.deps.onTyping || this.typingTimer !== null) return;
+		this.typingTimer = activeWindow.setTimeout(() => {
+			this.typingTimer = null;
+			if (this.session) this.deps.onTyping?.();
+		}, TYPING_SAVE_DELAY);
+	}
+
 	/** Removes the editor and its chrome; the page data is left as it is. */
 	private closeSession(s: Session): void {
+		if (this.typingTimer !== null) activeWindow.clearTimeout(this.typingTimer);
+		this.typingTimer = null;
 		if (this.session === s) this.session = null;
 		if (active.controller === this) active.controller = null;
 		for (const stop of s.cleanups.slice()) stop();

@@ -37,6 +37,7 @@ import {
 	RenderQuality,
 	DrawingTool,
 	PenButtonAction,
+	PageText,
 	TextDefaults,
 	DEFAULT_TEXT_DEFAULTS,
 } from '../types';
@@ -99,6 +100,8 @@ export interface PageCanvasEvents {
 	commitPageEdit?: (snapshot: PageSnapshot) => boolean | void;
 	/** Page content changed: schedule a save. */
 	onPageChanged?: (pageId: string) => void;
+	/** Text is being typed into an open box: save soon, the page view stays as it is. */
+	onTextTyping?: (pageId: string) => void;
 	isGestureActive?: () => boolean;
 	/** True for a touch that belongs to a resting hand or a gesture. */
 	isTouchIgnored?: (pointerId: number) => boolean;
@@ -327,6 +330,7 @@ export class PageCanvas {
 			defaultStack: () => this.textStack(),
 			setEditingId: (id) => this.setEditingTextId(id),
 			onChanged: () => this.events.onPageChanged?.(this.page.id),
+			onTyping: () => this.events.onTextTyping?.(this.page.id),
 			uiScale: () => 1 / Math.max(0.1, this.currentZoom),
 			visibleArea: () => this.visiblePageArea(),
 			palette: () => this.events.getCustomColors?.() ?? [],
@@ -584,6 +588,11 @@ export class PageCanvas {
 	/** Ends text editing on this page (tool change, undo). */
 	public commitText(): void {
 		this.textController.commit();
+	}
+
+	/** The open box with its typed text when it was changed (kept across a reload from disk). */
+	public openTextEdit(): PageText | null {
+		return this.textController.openEdit();
 	}
 
 	/** Puts the text of an open box into the page before a save; editing goes on. */
