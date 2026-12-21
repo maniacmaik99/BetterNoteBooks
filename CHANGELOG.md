@@ -2,7 +2,7 @@
 
 All notable changes to BetterNoteBooks. Releases: https://github.com/maniacmaik99/BetterNoteBooks/releases
 
-## Unreleased
+## 1.9.0
 
 - **Text boxes** – a new Text tool adds formatted text anywhere on a page. Format the selected text like in a word processor (font, size in pt, colour, highlight, bold, italic, underline, strikethrough), use headings, bulleted and numbered lists and checklists, and type Markdown shortcuts such as `# `, `- `, `- [ ] ` and `**bold**`.
 - **Box designs** – seven presets (plain, note, key point, task, warning, quote, card) plus your own corners, border, background and padding; boxes can sit in front of or behind the ink and can be locked.
