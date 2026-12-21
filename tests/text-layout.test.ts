@@ -43,6 +43,14 @@ describe('layoutText', () => {
 		for (const line of l.lines) assert.ok(line.runs.reduce((s, r) => s + r.width, 0) <= 100);
 	});
 
+	it('keeps a word whole across format runs', () => {
+		// "un"+"believable" = 12 chars = 96px > 60 content; each piece fits alone, "unbelievable" does not fit with "x "
+		const b: TextBlock = { type: 'p', runs: [{ text: 'xx un' }, { text: 'believ', bold: true }, { text: 'able' }] };
+		const l = layoutText(box([b]), measure, D);
+		const texts = l.lines.map((x) => x.runs.map((r) => r.text).join(''));
+		assert.deepEqual(texts, ['xx', 'unbelievable']);
+	});
+
 	it('forced line break inside a run', () => {
 		const l = layoutText(box([p('ab\ncd')]), measure, D);
 		assert.equal(l.lines.length, 2);

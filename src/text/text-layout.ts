@@ -141,6 +141,15 @@ export function layoutText(box: PageText, measure: Measure, defaultStack: string
 			}
 		}
 
+		// Adjacent non-space pieces (also across format runs) form one unbreakable word.
+		const items: (Token | Token[] | 'break')[] = [];
+		for (const t of toks) {
+			const last = items[items.length - 1];
+			if (t !== 'break' && !t.space && Array.isArray(last)) last.push(t);
+			else if (t !== 'break' && !t.space) items.push([t]);
+			else items.push(t);
+		}
+
 		const blockLines: { toks: Token[]; last: boolean }[] = [];
 		let cur: Token[] = [];
 		let curW = 0;
@@ -151,45 +160,48 @@ export function layoutText(box: PageText, measure: Measure, defaultStack: string
 			cur = [];
 			curW = 0;
 		};
-		for (const t of toks) {
-			if (t === 'break') {
+		for (const it of items) {
+			if (it === 'break') {
 				blockLines.push({ toks: cur, last: true });
 				cur = [];
 				curW = 0;
 				continue;
 			}
-			if (t.space) {
+			if (!Array.isArray(it)) {
 				// Spaces after a soft wrap are dropped.
 				if (cur.length === 0 && blockLines.length && !blockLines[blockLines.length - 1]!.last) continue;
-				cur.push(t);
-				curW += t.width;
+				cur.push(it);
+				curW += it.width;
 				continue;
 			}
-			if (curW + t.width <= avail) {
-				cur.push(t);
-				curW += t.width;
+			const wordW = it.reduce((s, t) => s + t.width, 0);
+			if (curW + wordW <= avail) {
+				cur.push(...it);
+				curW += wordW;
 				continue;
 			}
 			if (hasWord()) wrap();
-			if (t.width <= avail) {
-				cur.push(t);
-				curW = t.width;
+			if (wordW <= avail) {
+				cur.push(...it);
+				curW = wordW;
 				continue;
 			}
 			// Break a too-long word by character.
-			let piece = '';
-			for (const ch of t.text) {
-				const w = measure(piece + ch, t.font);
-				if (piece && w > avail) {
-					cur.push({ ...t, text: piece, width: measure(piece, t.font) });
-					wrap();
-					piece = ch;
-				} else piece += ch;
-			}
-			if (piece) {
-				const w = measure(piece, t.font);
-				cur.push({ ...t, text: piece, width: w });
-				curW = w;
+			for (const t of it) {
+				let piece = '';
+				for (const ch of t.text) {
+					const w = measure(piece + ch, t.font);
+					if (piece && curW + w > avail) {
+						cur.push({ ...t, text: piece, width: measure(piece, t.font) });
+						wrap();
+						piece = ch;
+					} else piece += ch;
+				}
+				if (piece) {
+					const w = measure(piece, t.font);
+					cur.push({ ...t, text: piece, width: w });
+					curW += w;
+				}
 			}
 		}
 		blockLines.push({ toks: cur, last: true });
