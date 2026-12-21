@@ -298,6 +298,7 @@ export class PageCanvas {
 			endEdit: () => this.endEdit(),
 			getColors: () => this.events.getCustomColors?.() ?? [],
 			getCanvasPoint: (e) => this.getCanvasPoint(e),
+			textLayout: (t) => boxLayout(t, this.measureText(), this.textStack()),
 		});
 
 		this.textController = new TextBoxController({
@@ -1770,9 +1771,8 @@ export class PageCanvas {
 	}
 
 	private addPasteItem(menu: Menu, x: number, y: number): void {
-		const clip = LassoManager.clipboard;
-		if (!clip || !LassoManager.hasClipboardContent()) return;
-		const count = clip.strokes.length + clip.images.length;
+		if (!LassoManager.hasClipboardContent()) return;
+		const count = LassoManager.clipboardCount();
 		menu.addItem((item) =>
 			item
 				.setTitle(`${t('lasso_paste')} (${count} ${t('lasso_elements')})`)

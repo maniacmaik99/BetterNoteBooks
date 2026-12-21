@@ -248,11 +248,7 @@ export class LassoPopover {
 		}
 
 		// 3. Clipboard Paste Action (if clipboard has items)
-		if (
-			LassoManager.clipboard &&
-			(LassoManager.clipboard.strokes.length > 0 ||
-				LassoManager.clipboard.images.length > 0)
-		) {
+		if (LassoManager.hasClipboardContent()) {
 			this.popoverEl.createDiv({
 				cls: 'betternotebook-lasso-popover-divider',
 			});
@@ -261,9 +257,7 @@ export class LassoPopover {
 				cls: 'betternotebook-lasso-popover-footer',
 			});
 
-			const count =
-				LassoManager.clipboard.strokes.length +
-				LassoManager.clipboard.images.length;
+			const count = LassoManager.clipboardCount();
 			const pasteBtn = footer.createEl('button', {
 				cls: 'betternotebook-lasso-paste-pop-btn',
 			});

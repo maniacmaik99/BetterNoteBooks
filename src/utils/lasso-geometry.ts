@@ -1,10 +1,13 @@
 import {
 	Stroke,
 	PageImage,
+	PageText,
 	BoundingBox,
 	LassoSelectionMode,
 	LassoFilterSettings,
 } from '../types';
+import type { Layout } from '../text/text-layout';
+import { resizeWidth } from '../text/text-controller';
 import {
 	isPointInPolygon,
 	computeBoundingBox,
@@ -15,6 +18,7 @@ import {
 	imageCenter,
 	imageCorners,
 	rotateImageAbout,
+	normalizeAngle,
 	rotatePoint,
 	rotateShapeAbout,
 	shapeCenter,
@@ -360,8 +364,9 @@ export function computeCombinedBoundingBox(
 	strokes: Stroke[],
 	images: PageImage[],
 	padding = 8,
+	extraBounds: BoundingBox[] = [],
 ): BoundingBox | null {
-	if (strokes.length === 0 && images.length === 0) {
+	if (strokes.length === 0 && images.length === 0 && extraBounds.length === 0) {
 		return null;
 	}
 
@@ -381,8 +386,7 @@ export function computeCombinedBoundingBox(
 		if (bbox.maxY > maxY) maxY = bbox.maxY;
 	}
 
-	for (const img of images) {
-		const b = imageBounds(img);
+	for (const b of [...images.map(imageBounds), ...extraBounds]) {
 		if (b.minX < minX) minX = b.minX;
 		if (b.minY < minY) minY = b.minY;
 		if (b.maxX > maxX) maxX = b.maxX;
@@ -616,4 +620,103 @@ export function duplicateSelectedItems(
 	});
 
 	return { duplicatedStrokes, duplicatedImages };
+}
+
+// ----------------------------------------------------
+// Text boxes. Boxes are immutable: every helper returns a new box.
+// ----------------------------------------------------
+
+/** The boxes the lasso may take: locked boxes are skipped. */
+export function selectableTexts(texts: PageText[]): PageText[] {
+	return texts.filter((t) => !t.isLocked);
+}
+
+function textCenter(box: PageText, layout: Layout): { x: number; y: number } {
+	return { x: box.x + layout.width / 2, y: box.y + layout.height / 2 };
+}
+
+/** Whether the box's centre lies inside the lasso polygon. */
+export function textCenterInPolygon(
+	box: PageText,
+	layout: Layout,
+	polygon: { x: number; y: number }[],
+): boolean {
+	const c = textCenter(box, layout);
+	return isPointInPolygon(polygon, c.x, c.y);
+}
+
+export function translateTextBox(box: PageText, dx: number, dy: number): PageText {
+	return { ...box, x: box.x + dx, y: box.y + dy };
+}
+
+/**
+ * Scales a box's position and width about `origin`. Sizes never change: the
+ * text rewraps. A turned box keeps its top-left offset and scales uniformly.
+ */
+export function scaleTextBox(
+	box: PageText,
+	sx: number,
+	sy: number,
+	origin: { x: number; y: number },
+): PageText {
+	const fx = Math.max(0.05, Math.abs(sx));
+	const fy = Math.max(0.05, Math.abs(sy));
+	const widthFactor = box.rotation ? Math.sqrt(fx * fy) : fx;
+	const resized = resizeWidth(box, box.width * widthFactor);
+	return {
+		...resized,
+		x: origin.x + (box.x - origin.x) * fx,
+		y: origin.y + (box.y - origin.y) * fy,
+	};
+}
+
+/** Turns the box's centre about `c` and adds `delta` to its rotation. */
+export function rotateTextBox(
+	box: PageText,
+	layout: Layout,
+	c: { x: number; y: number },
+	delta: number,
+): PageText {
+	const next = rotatePoint(textCenter(box, layout), c, delta);
+	const r = normalizeAngle((box.rotation ?? 0) + delta);
+	const out: PageText = {
+		...box,
+		x: next.x - layout.width / 2,
+		y: next.y - layout.height / 2,
+		rotation: r,
+	};
+	if (r === 0) delete out.rotation;
+	return out;
+}
+
+/** Sets the box's text colour and clears run colours; highlights stay. */
+export function recolorTextBox(box: PageText, color: string): PageText {
+	return {
+		...box,
+		color,
+		blocks: box.blocks.map((b) => ({
+			...b,
+			runs: b.runs.map((run) => {
+				if (run.color === undefined) return run;
+				const rest = { ...run };
+				delete rest.color;
+				return rest;
+			}),
+		})),
+	};
+}
+
+/** Unlocked copies with new ids, moved by the offset. */
+export function duplicateTextBoxes(texts: PageText[], offsetX = 30, offsetY = 30): PageText[] {
+	const now = Date.now();
+	return texts.map((t, idx) => {
+		const copy: PageText = {
+			...structuredClone(t),
+			id: `text_${now}_dup_${idx}_${Math.random().toString(36).substring(2, 6)}`,
+			x: t.x + offsetX,
+			y: t.y + offsetY,
+		};
+		delete copy.isLocked;
+		return copy;
+	});
 }

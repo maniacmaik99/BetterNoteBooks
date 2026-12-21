@@ -25,3 +25,13 @@ export function boxLayout(box: PageText, measure: Measure, defaultStack: string)
 export function clearLayoutCache(): void {
 	cache = new WeakMap();
 }
+
+/**
+ * Lets `to` use `from`'s cached layout. Only for a box that differs in
+ * position or rotation, which the layout does not depend on (moving and
+ * turning with the lasso replace the box on every pointer move).
+ */
+export function shareLayout(from: PageText, to: PageText): void {
+	const e = cache.get(from);
+	if (e) cache.set(to, e);
+}

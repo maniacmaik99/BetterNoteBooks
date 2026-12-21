@@ -3,6 +3,7 @@ import {
 	NotebookPage,
 	Stroke,
 	PageImage,
+	PageText,
 	BoundingBox,
 	GeometricShape,
 	ShapeHandle,
@@ -21,12 +22,35 @@ import {
 	translateSelectedItems,
 	scaleSelectedItems,
 	duplicateSelectedItems,
+	selectableTexts,
+	textCenterInPolygon,
+	translateTextBox,
+	scaleTextBox,
+	rotateTextBox,
+	recolorTextBox,
+	duplicateTextBoxes,
 } from '../utils/lasso-geometry';
 import { rotateSelectedItems } from '../utils/lasso-geometry';
 import { rotateButtonPoint, snapAngle } from '../utils/rotation';
 import { createRotateButton, placeRotateButton, ROTATE_BUTTON_OFFSET } from './rotate-button';
 import { invalidateStrokeCache, unionRect } from './stroke-renderer';
 import { cloneStroke, cloneImage } from '../utils/clone';
+import { hitTestBox, Layout, layoutText, Measure } from '../text/text-layout';
+import { shareLayout } from '../text/layout-cache';
+import { textBoxBounds } from '../text/text-render';
+
+/** Pointer travel (page px) up to which a lasso gesture counts as a tap. */
+const TAP_SLOP = 8;
+
+/** Rough metrics for when no canvas measure is wired in (tests). */
+const approxMeasure: Measure = (text, font) => text.length * Number(/([\d.]+)px/.exec(font)?.[1] ?? 16) * 0.5;
+
+export interface LassoClipboard {
+	strokes: Stroke[];
+	images: PageImage[];
+	/** Missing in clipboards from before text boxes. */
+	texts?: PageText[];
+}
 
 export interface LassoManagerCallbacks {
 	/** Redraw a region (CSS px) of the page, or the whole page when omitted. */
@@ -37,21 +61,30 @@ export interface LassoManagerCallbacks {
 	endEdit: () => void;
 	getColors: () => string[];
 	getCanvasPoint: (e: PointerEvent) => { x: number; y: number };
+	/** Layout of a text box with the page's measure and font stack. */
+	textLayout?: (t: PageText) => Layout;
 }
 
 export interface ActiveLassoSelection {
 	strokes: Stroke[];
 	images: PageImage[];
+	texts: PageText[];
 	bbox: BoundingBox;
 }
 
 export class LassoManager {
 	// Global clipboard shared across all pages and views
-	public static clipboard: { strokes: Stroke[]; images: PageImage[] } | null = null;
+	public static clipboard: LassoClipboard | null = null;
 
 	public static hasClipboardContent(): boolean {
 		const clip = LassoManager.clipboard;
-		return !!clip && (clip.strokes.length > 0 || clip.images.length > 0);
+		return !!clip && (clip.strokes.length > 0 || clip.images.length > 0 || (clip.texts?.length ?? 0) > 0);
+	}
+
+	/** Number of items in the clipboard. */
+	public static clipboardCount(): number {
+		const clip = LassoManager.clipboard;
+		return clip ? clip.strokes.length + clip.images.length + (clip.texts?.length ?? 0) : 0;
 	}
 
 	private pageEl: HTMLElement;
@@ -80,6 +113,7 @@ export class LassoManager {
 		lastBbox: BoundingBox;
 		strokes: Stroke[];
 		images: PageImage[];
+		texts: PageText[];
 	} | null = null;
 	private lassoPoints: { x: number; y: number }[] = [];
 	private activeSelection: ActiveLassoSelection | null = null;
@@ -102,6 +136,8 @@ export class LassoManager {
 			shape?: GeometricShape;
 		}[];
 		images: { x: number; y: number; width: number; height: number }[];
+		/** The boxes as they were (immutable, so no copies needed). */
+		texts: PageText[];
 	} | null = null;
 
 	constructor(
@@ -142,6 +178,55 @@ export class LassoManager {
 
 	public getActiveSelection(): ActiveLassoSelection | null {
 		return this.activeSelection;
+	}
+
+	private layoutOf(t: PageText): Layout {
+		return this.callbacks.textLayout?.(t) ?? layoutText(t, approxMeasure, 'sans-serif');
+	}
+
+	/** Combined bounds of strokes, images and text boxes. */
+	private boundsOf(strokes: Stroke[], images: PageImage[], texts: PageText[], padding = 8): BoundingBox | null {
+		const extra = texts.map((t) => textBoxBounds(t, this.layoutOf(t)));
+		return computeCombinedBoundingBox(strokes, images, padding, extra);
+	}
+
+	private selectionBounds(sel: ActiveLassoSelection): BoundingBox | null {
+		return this.boundsOf(sel.strokes, sel.images, sel.texts, 8);
+	}
+
+	/**
+	 * Puts new versions of the selected boxes on the page in place of the
+	 * current ones (boxes are immutable). `next` is in selection order.
+	 */
+	private replaceSelectedTexts(next: PageText[]): void {
+		const sel = this.activeSelection;
+		const texts = this.page.texts;
+		if (!sel || !texts || sel.texts.length === 0) return;
+		sel.texts.forEach((old, i) => {
+			const idx = texts.indexOf(old);
+			if (idx !== -1) texts[idx] = next[i]!;
+		});
+		sel.texts = next;
+	}
+
+	/** Selects the given items and shows the selection UI; false if there is nothing. */
+	private selectItems(strokes: Stroke[], images: PageImage[], texts: PageText[]): boolean {
+		const bbox = this.boundsOf(strokes, images, texts, 8);
+		if (!bbox) {
+			this.clearSelection();
+			return false;
+		}
+		this.activeSelection = { strokes, images, texts, bbox };
+		this.renderSelectionUI();
+		return true;
+	}
+
+	/** The unlocked box at a point (the top-most box decides), or null. */
+	private textAt(x: number, y: number): PageText | null {
+		const texts = this.page.texts;
+		if (!texts?.length) return null;
+		const hit = hitTestBox(texts, x, y, (t) => this.layoutOf(t));
+		return hit && !hit.isLocked ? hit : null;
 	}
 
 	/**
@@ -246,6 +331,16 @@ export class LassoManager {
 		this.svgRectEl.classList.remove('is-visible');
 		this.isLassoDrawing = false;
 
+		// A tap on a text box selects just that box
+		const start = this.lassoPoints[0];
+		if (start && this.lassoPoints.every((p) => Math.hypot(p.x - start.x, p.y - start.y) <= TAP_SLOP)) {
+			const hit = this.textAt(start.x, start.y);
+			if (hit) {
+				this.lassoPoints = [];
+				return this.selectItems([], [], [hit]);
+			}
+		}
+
 		if (this.lassoPoints.length < 2) {
 			this.lassoPoints = [];
 			return false;
@@ -300,27 +395,30 @@ export class LassoManager {
 			isImageSelectedByLasso(img, this.lassoPoints, mode, rectBounds),
 		);
 
+		// Text boxes: the centre must lie inside. The filter has no text
+		// option, so a filtered lasso (not "all") leaves boxes out.
+		const polygon = rectBounds && mode === 'rectangle'
+			? [
+					{ x: rectBounds.minX, y: rectBounds.minY },
+					{ x: rectBounds.maxX, y: rectBounds.minY },
+					{ x: rectBounds.maxX, y: rectBounds.maxY },
+					{ x: rectBounds.minX, y: rectBounds.maxY },
+				]
+			: this.lassoPoints;
+		const selectedTexts = filter.all
+			? selectableTexts(this.page.texts ?? []).filter((t) =>
+					textCenterInPolygon(t, this.layoutOf(t), polygon),
+				)
+			: [];
+
 		this.lassoPoints = [];
 
-		if (selectedStrokes.length === 0 && selectedImages.length === 0) {
+		if (selectedStrokes.length === 0 && selectedImages.length === 0 && selectedTexts.length === 0) {
 			this.clearSelection();
 			return false;
 		}
 
-		const bbox = computeCombinedBoundingBox(selectedStrokes, selectedImages, 8);
-		if (!bbox) {
-			this.clearSelection();
-			return false;
-		}
-
-		this.activeSelection = {
-			strokes: selectedStrokes,
-			images: selectedImages,
-			bbox,
-		};
-
-		this.renderSelectionUI();
-		return true;
+		return this.selectItems(selectedStrokes, selectedImages, selectedTexts);
 	}
 
 	// ----------------------------------------------------
@@ -375,6 +473,13 @@ export class LassoManager {
 			this.activeSelection.images,
 			dx,
 			dy,
+		);
+		this.replaceSelectedTexts(
+			this.activeSelection.texts.map((t) => {
+				const moved = translateTextBox(t, dx, dy);
+				shareLayout(t, moved);
+				return moved;
+			}),
 		);
 
 		this.activeSelection.bbox.minX += dx;
@@ -453,6 +558,7 @@ export class LassoManager {
 				width: img.width,
 				height: img.height,
 			})),
+			texts: this.activeSelection.texts.slice(),
 		};
 	}
 
@@ -500,13 +606,10 @@ export class LassoManager {
 			sx,
 			sy,
 		);
+		this.replaceSelectedTexts(this.scaleSnapshot.texts.map((t) => scaleTextBox(t, sx, sy, anchor)));
 
 		// Refresh bounding box
-		const newBbox = computeCombinedBoundingBox(
-			this.activeSelection.strokes,
-			this.activeSelection.images,
-			8,
-		);
+		const newBbox = this.selectionBounds(this.activeSelection);
 		if (newBbox) {
 			this.activeSelection.bbox = newBbox;
 		}
@@ -536,6 +639,7 @@ export class LassoManager {
 			lastBbox: b,
 			strokes: this.activeSelection.strokes.map(cloneStroke),
 			images: this.activeSelection.images.map(cloneImage),
+			texts: this.activeSelection.texts.slice(),
 		};
 		this.overlayEl.addClass('is-rotating-selection');
 		return true;
@@ -562,9 +666,16 @@ export class LassoManager {
 			img.rotation = snap.rotation;
 		});
 		rotateSelectedItems(sel.strokes, sel.images, st.center, delta);
+		this.replaceSelectedTexts(
+			st.texts.map((t) => {
+				const turned = rotateTextBox(t, this.layoutOf(t), st.center, delta);
+				shareLayout(t, turned);
+				return turned;
+			}),
+		);
 		sel.strokes.forEach(invalidateStrokeCache);
 
-		const now = computeCombinedBoundingBox(sel.strokes, sel.images, 8) ?? st.lastBbox;
+		const now = this.selectionBounds(sel) ?? st.lastBbox;
 		this.callbacks.requestRedraw(unionRect(st.lastBbox, now));
 		st.lastBbox = now;
 		if (sel.images.length > 0) this.callbacks.renderImages();
@@ -601,11 +712,7 @@ export class LassoManager {
 
 	private recalculateBoundingBox(): void {
 		if (!this.activeSelection) return;
-		const newBbox = computeCombinedBoundingBox(
-			this.activeSelection.strokes,
-			this.activeSelection.images,
-			8,
-		);
+		const newBbox = this.selectionBounds(this.activeSelection);
 		if (newBbox) {
 			this.activeSelection.bbox = newBbox;
 		}
@@ -949,6 +1056,7 @@ export class LassoManager {
 				}
 			}
 		}
+		this.replaceSelectedTexts(this.activeSelection.texts.map((t) => recolorTextBox(t, color)));
 
 		this.callbacks.requestRedraw(this.activeSelection.bbox);
 		this.callbacks.endEdit();
@@ -964,28 +1072,19 @@ export class LassoManager {
 			30,
 			30,
 		);
+		const duplicatedTexts = duplicateTextBoxes(this.activeSelection.texts, 30, 30);
 
 		this.callbacks.beginEdit();
 		this.page.strokes.push(...duplicatedStrokes);
 		this.page.images.push(...duplicatedImages);
+		if (duplicatedTexts.length) (this.page.texts ??= []).push(...duplicatedTexts);
 		this.callbacks.endEdit();
 
 		this.callbacks.renderImages();
 
 		// Switch selection to new duplicates
-		const newBbox = computeCombinedBoundingBox(
-			duplicatedStrokes,
-			duplicatedImages,
-			8,
-		);
-		if (newBbox) {
-			this.callbacks.requestRedraw(newBbox);
-			this.activeSelection = {
-				strokes: duplicatedStrokes,
-				images: duplicatedImages,
-				bbox: newBbox,
-			};
-			this.renderSelectionUI();
+		if (this.selectItems(duplicatedStrokes, duplicatedImages, duplicatedTexts) && this.activeSelection) {
+			this.callbacks.requestRedraw(this.activeSelection.bbox);
 		}
 
 		new Notice(t('lasso_duplicate'), 1500);
@@ -1004,9 +1103,10 @@ export class LassoManager {
 		LassoManager.clipboard = {
 			strokes: duplicatedStrokes,
 			images: duplicatedImages,
+			texts: duplicateTextBoxes(this.activeSelection.texts, 0, 0),
 		};
 
-		const count = duplicatedStrokes.length + duplicatedImages.length;
+		const count = LassoManager.clipboardCount();
 		new Notice(
 			`${count} ${t('lasso_items_copied')}`,
 			2500,
@@ -1026,12 +1126,14 @@ export class LassoManager {
 
 		const strokeIds = new Set(this.activeSelection.strokes.map((s) => s.id));
 		const imageIds = new Set(this.activeSelection.images.map((i) => i.id));
+		const textIds = new Set(this.activeSelection.texts.map((t) => t.id));
 
 		const bounds = { ...this.activeSelection.bbox };
 
 		this.callbacks.beginEdit();
 		this.page.strokes = this.page.strokes.filter((s) => !strokeIds.has(s.id));
 		this.page.images = this.page.images.filter((i) => !imageIds.has(i.id));
+		if (textIds.size && this.page.texts) this.page.texts = this.page.texts.filter((t) => !textIds.has(t.id));
 		this.callbacks.endEdit();
 
 		this.clearSelection();
@@ -1045,11 +1147,9 @@ export class LassoManager {
 			return false;
 		}
 
-		const clipBbox = computeCombinedBoundingBox(
-			LassoManager.clipboard.strokes,
-			LassoManager.clipboard.images,
-			0,
-		);
+		const clip = LassoManager.clipboard;
+		const clipTexts = clip.texts ?? [];
+		const clipBbox = this.boundsOf(clip.strokes, clip.images, clipTexts, 0);
 
 		let offsetX = 30;
 		let offsetY = 30;
@@ -1062,35 +1162,26 @@ export class LassoManager {
 		}
 
 		const { duplicatedStrokes, duplicatedImages } = duplicateSelectedItems(
-			LassoManager.clipboard.strokes,
-			LassoManager.clipboard.images,
+			clip.strokes,
+			clip.images,
 			offsetX,
 			offsetY,
 		);
+		const duplicatedTexts = duplicateTextBoxes(clipTexts, offsetX, offsetY);
 
 		this.callbacks.beginEdit();
 		this.page.strokes.push(...duplicatedStrokes);
 		this.page.images.push(...duplicatedImages);
+		if (duplicatedTexts.length) (this.page.texts ??= []).push(...duplicatedTexts);
 		this.callbacks.endEdit();
 
 		this.callbacks.renderImages();
 
-		const newBbox = computeCombinedBoundingBox(
-			duplicatedStrokes,
-			duplicatedImages,
-			8,
-		);
-		if (newBbox) {
-			this.callbacks.requestRedraw(newBbox);
-			this.activeSelection = {
-				strokes: duplicatedStrokes,
-				images: duplicatedImages,
-				bbox: newBbox,
-			};
-			this.renderSelectionUI();
+		if (this.selectItems(duplicatedStrokes, duplicatedImages, duplicatedTexts) && this.activeSelection) {
+			this.callbacks.requestRedraw(this.activeSelection.bbox);
 		}
 
-		const count = duplicatedStrokes.length + duplicatedImages.length;
+		const count = duplicatedStrokes.length + duplicatedImages.length + duplicatedTexts.length;
 		new Notice(`${count} ${t('lasso_pasted_notice')}`, 1500);
 		return true;
 	}
