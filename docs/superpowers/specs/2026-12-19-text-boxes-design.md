@@ -9,16 +9,19 @@ Students want typed text on notebook pages for two jobs:
 1. **Filling in PDFs**: type answers and remarks on imported worksheets and lecture scripts.
 2. **Making exercise sheets**: legible, structured content, easier to read than handwriting, and nicely designed.
 
-Editing should feel like Word: select text, give it a colour, make it bold; pick a font and a size. Markdown habits still work as shortcuts. Typed text must look the same on the page, in page thumbnails, in embeds inside Markdown notes and in PDF/PNG exports, because exercise sheets get exported and printed.
+Editing should feel like Word: select text, down to a single letter, and give it a font, a size, a colour or a highlight, make it bold, italic, underlined or struck through. Markdown habits still work as shortcuts. Typed text must look the same on the page, in page thumbnails, in embeds inside Markdown notes and in PDF/PNG exports, because exercise sheets get exported and printed.
 
 ## Goals
 
 - **Text tool.** A **Text** tool: tap on a page to create a box, or drag to set its width. The height grows with the content.
 - **Formatted editor, like Word (Approach B, chosen).** While a box is being edited, you already see the formatted text:
-  - **Per selection:**
-    - Text colour, bold and italic apply to the selected text.
-    - With nothing selected, they apply to what you type next, like Word.
+  - **Per selection, down to a single letter:**
+    - font family and font size;
+    - text colour and highlight (background) colour;
+    - bold, italic, underline and strikethrough.
+    - With nothing selected, a choice applies to what you type next, like Word.
   - **Per paragraph:**
+    - alignment: left, centre, right or justified;
     - normal text;
     - headings 1–3;
     - bullet list, numbered list and checkbox list, with up to 3 indent levels.
@@ -28,15 +31,16 @@ Editing should feel like Word: select text, give it a colour, make it bold; pick
     - `**text**` becomes bold and `*text*` italic as soon as the closing marker is typed.
     - **Paste:** plain text that contains Markdown is converted. Other formatting is dropped and only the text kept.
 - **Per box (box settings):**
-  - **Font family:** chosen from a list:
+  - **Default font family and size** for text that has no font or size of its own. New boxes take them from the Text tool's options.
+  - **Font family list** (used both per box and per selection):
     - Sans: Arial, Helvetica, Liberation Sans;
     - Serif: Times New Roman, Liberation Serif;
     - Georgia, Verdana, Courier New;
     - plus Obsidian's text font, which is the default.
     - Where Arial or Times are missing (common on Linux), the metric-compatible Liberation fonts are used. The fallback list is fixed per entry, so wrapping stays stable.
-  - **Font size:** a typed number in points, like in Word (e.g. `16`), plus a dropdown of common sizes (8–72).
+  - **Font size:** a typed number in points, like in Word (e.g. `16`), plus a dropdown of common sizes (8–72), for the box default and for selections.
     - Sizes are points at print size: on an A4 page (794 CSS px = 210 mm), 1 pt = 4/3 px.
-    - The size stays exactly as set. Resizing the box or scaling it with the lasso never changes it: only the box changes, and the text rewraps.
+    - Sizes stay exactly as set. Resizing the box or scaling it with the lasso never changes them: only the box changes, and the text rewraps.
   - **Default text colour**, used where no run colour is set.
   - **Box design:**
     - corner radius: square, slightly rounded or round;
@@ -67,8 +71,7 @@ Editing should feel like Word: select text, give it a colour, make it bold; pick
 
 - Formulas, tables, links, callouts, images inside boxes and inline code. Formulas may come later on request.
 - Selectable or searchable text inside exported PDFs. That would need embedded fonts for 14 languages, a separate large project.
-- Font family or font size per selection. Both apply to the whole box; bigger text inside a box comes from headings.
-- Underline, strikethrough, highlight colour per selection, text alignment buttons, and fonts the user installs.
+- Fonts the user installs themselves (only the fixed font list), superscript and subscript.
 - Toggling checkboxes by tapping on the rendered box outside of editing (v1: toggle while editing).
 
 ## Anti-goals
@@ -103,7 +106,12 @@ These would make the feature a failure even if it works technically:
    - **Cost:** an editor controller, plus a model with tests.
 3. **Canvas-only, including editing (own caret).** Rejected: very error-prone for IME, right-to-left text and selection.
 
-The user chose 2, asked for Word-like font sizes and colour per selection, font families and box designs with presets, all in 1.9.
+The user chose 2 and asked for all of these in 1.9:
+- Word-like typed font sizes;
+- every text format per selection, down to single letters: font, size, colour, highlight, bold, italic, underline and strikethrough;
+- alignment;
+- font families;
+- box designs with presets.
 
 ## Design
 
@@ -112,12 +120,20 @@ The user chose 2, asked for Word-like font sizes and colour per selection, font 
 New optional field on `NotebookPage`: `texts?: PageText[]`.
 
 ```ts
-interface TextRun { text: string; bold?: true; italic?: true; color?: string }   // color missing = box default
+interface TextRun {
+  text: string;
+  bold?: true; italic?: true; underline?: true; strike?: true;
+  color?: string;      // missing = box default colour
+  highlight?: string;  // background colour behind the run
+  font?: string;       // font id; missing = box default font
+  size?: number;       // points; missing = box default size (headings scale it)
+}
+type Align = 'left' | 'center' | 'right' | 'justify';   // on every block, missing = start of the text direction
 
 type TextBlock =
-  | { type: 'p'; runs: TextRun[] }
-  | { type: 'h'; level: 1 | 2 | 3; runs: TextRun[] }
-  | { type: 'li'; list: 'bullet' | 'number' | 'check'; indent: 0 | 1 | 2; checked?: boolean; runs: TextRun[] };
+  | { type: 'p'; align?: Align; runs: TextRun[] }
+  | { type: 'h'; level: 1 | 2 | 3; align?: Align; runs: TextRun[] }
+  | { type: 'li'; list: 'bullet' | 'number' | 'check'; indent: 0 | 1 | 2; checked?: boolean; align?: Align; runs: TextRun[] };
 
 interface TextBoxStyle {
   radius: number;            // page px (0 = square)
@@ -134,8 +150,8 @@ interface PageText {
   x: number; y: number;      // top-left of the box, page units (CSS px)
   width: number;             // outer width, page units
   blocks: TextBlock[];
-  fontFamily: string;        // id from the font list ('default' = Obsidian text font)
-  fontSize: number;          // points (default 12)
+  fontFamily: string;        // default font id ('default' = Obsidian text font)
+  fontSize: number;          // default size in points (12)
   color: string;             // default text colour (hex)
   style: TextBoxStyle;
   rotation?: number;         // radians, clockwise, about the box centre (like PageImage)
@@ -153,8 +169,8 @@ interface PageText {
 These are pure functions on `TextBlock[]`, all unit-tested:
 
 - **Positions:** positions are `{ block, offset }`. `offset` counts characters across the block's runs.
-- **Marks:** `applyMark(blocks, range, mark)` sets bold, italic or colour on a range. It splits and merges runs. Toggling bold on a range that is already all bold removes it.
-- **Blocks:** `setBlockType(blocks, range, type)` changes the block type, and `indent` / `outdent` change the indent level.
+- **Marks:** `applyMark(blocks, range, mark)` sets any run property on a range: bold, italic, underline, strike, colour, highlight, font or size. It splits and merges runs. Toggling a flag (bold, italic, underline, strike) on a range that already has it everywhere removes it. `marksAt(blocks, range)` returns the common value of each property, or "mixed", for the formatting bar's display.
+- **Blocks:** `setBlockType(blocks, range, type)` changes the block type, `setAlign(blocks, range, align)` the alignment, and `indent` / `outdent` change the indent level.
 - **Clean-up:** `normalize(blocks)` merges adjacent runs that have the same marks and drops empty runs. It keeps one empty paragraph if everything is empty.
 - **Markdown in:** `fromMarkdown(md)` converts pasted Markdown.
 - **Markdown out:** `toMarkdown(blocks)` writes plain text with Markdown markers for copy and for future use. Colour is lost there.
@@ -170,12 +186,12 @@ These are pure functions on `TextBlock[]`, all unit-tested:
 - **Reading edits back:**
   - On `input` (except during IME composition, `compositionstart`/`compositionend`), the editor reads the DOM back into the model, normalises it and applies the shortcuts.
   - It re-renders only when the structure changed, and restores the caret.
-- **Pending marks:** with a collapsed selection, picking bold, italic or colour sets a mark for the next typed text, like Word.
+- **Pending marks:** with a collapsed selection, picking any run property (font, size, colour, highlight, bold, italic, underline, strike) sets it for the next typed text, like Word.
 - **Keys:**
   - Enter splits a block; in a list it continues the list, and Enter on an empty list item ends the list.
   - Backspace at the start of a list item or heading turns it into a paragraph.
   - Tab / Shift+Tab indent and outdent list items.
-  - Ctrl+B and Ctrl+I toggle bold and italic.
+  - Ctrl+B, Ctrl+I and Ctrl+U toggle bold, italic and underline.
   - Esc commits.
 - **Clipboard:**
   - Paste takes `text/plain` only and runs it through `fromMarkdown`.
@@ -189,9 +205,11 @@ These are pure functions on `TextBlock[]`, all unit-tested:
 - `measure` is injected: canvas `measureText` in the app, a fake in tests.
 - **Wrapping:** the content width is the box width minus padding and border. Word wrapping breaks at spaces; words that are too long break by character.
 - **Sizes:**
-  - Headings relative to the box size: H1 ×1.6, H2 ×1.35, H3 ×1.15, all bold.
-  - Line height is 1.35 × the size, and paragraph spacing is 0.4 em.
+  - Each run's size is its own size, or the box default. In headings it is multiplied by H1 ×1.6, H2 ×1.35, H3 ×1.15, and heading runs are bold.
+  - Runs of different sizes share a baseline. A line's height is 1.35 × the largest size on that line. Paragraph spacing is 0.4 × the block's largest size.
   - The editor's CSS uses exactly these values.
+- **Alignment:** left, centre and right shift each line. Justify spreads the spaces on every line except the last line of a block.
+- **Decorations:** underline and strikethrough are drawn as lines under or through the run, with a thickness relative to the run size. A highlight fills the run's line box behind the text.
 - **Lists:** list items hang-indent behind their marker: `•`, `1.`, or a checkbox drawn as a small square, ticked when checked. Each indent level adds 1.5 em.
 - **Output:** lines with positioned runs, plus the content height. The box height is the content height plus padding and border.
 - **Right to left:**
@@ -206,7 +224,7 @@ These are pure functions on `TextBlock[]`, all unit-tested:
 - **What it draws:**
   - the box background (colour and opacity) with the corner radius;
   - the border;
-  - the runs, each with its own weight, style and colour (the box default otherwise);
+  - the runs, each with its own font, size, weight, style, colour, highlight, underline and strikethrough (box defaults otherwise);
   - the list markers.
 - **Rotation:** everything turns about the box centre.
 - **Used by:**
@@ -246,11 +264,11 @@ Boxes are drawn on the canvas; they never catch pointers the way unlocked images
   - a right-edge handle for the width, so the text rewraps while the size stays the same;
   - the ↻ rotate button;
   - a **formatting bar** above the box (kept inside the visible area like the existing floating bars):
-    - **B** and *I*;
-    - text colour (the palette colours plus "more…");
-    - paragraph type (normal, H1, H2, H3, bullet, numbered, checkbox);
-    - font family;
-    - font size, as a number input with a dropdown;
+    - font family and font size (a number input with a dropdown), both for the selection;
+    - **B**, *I*, underline and strikethrough;
+    - text colour and highlight colour (the palette colours plus "more…");
+    - paragraph type (normal, H1, H2, H3, bullet, numbered, checkbox) and alignment;
+    - The bar shows the selection's current values; a mixed value shows as empty.
     - **Design**, a popover with the presets plus corner, border colour and width, background colour, opacity and padding;
     - front/behind, lock and delete.
   - Tap outside, or press Esc, to commit. Committing an empty box deletes it.
@@ -264,7 +282,7 @@ Boxes are drawn on the canvas; they never catch pointers the way unlocked images
   - Freehand lasso selections include boxes whose centre lies inside.
   - **Lasso actions on boxes:**
     - move, rotate, delete, copy and paste;
-    - recolour sets the box's default text colour and clears the run colours;
+    - recolour sets the box's default text colour and clears the run colours (highlights stay);
     - scale changes position and width only, never the font size.
 - **Lock:**
   - A locked box can't be moved, resized, rotated, edited, restyled or deleted.
@@ -308,5 +326,5 @@ All of them go into all 14 locales.
   - the DOM structure for list items;
   - caret restoration;
   - how to keep the editor's metrics identical to the canvas. Test this by comparing line breaks for sample texts.
-- **Performance:** caching the layout per box, keyed by blocks, width, font and size.
+- **Performance:** caching the layout per box, keyed by the blocks, the width and the box defaults.
 - **Data compatibility (settled):** `serialize` and `deserialize` keep unknown page fields, so 1.8.x does not lose `texts`. Add a round-trip test anyway.
