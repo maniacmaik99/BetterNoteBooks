@@ -365,6 +365,7 @@ export const bn: TranslationDict = {
 	text_font: 'ফন্ট',
 	text_font_default: 'ডিফল্ট',
 	text_size: 'আকার (pt)',
+	text_size_list: 'ফন্টের আকার',
 	text_bold: 'বোল্ড',
 	text_italic: 'ইটালিক',
 	text_underline: 'আন্ডারলাইন',

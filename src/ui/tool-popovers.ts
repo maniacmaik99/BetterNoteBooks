@@ -8,7 +8,8 @@ import {
 import { t, isRtl } from '../i18n';
 import { FONTS } from '../text/fonts';
 import { PRESETS } from '../text/presets';
-import { fontLabel, FONT_SIZES, parseFontSize, presetLabel } from '../text/format-bar';
+import { fontLabel, presetLabel } from '../text/format-bar';
+import { SizeCombo } from '../text/size-combo';
 
 export class BaseToolPopover {
 	protected popoverEl: HTMLElement | null = null;
@@ -61,6 +62,9 @@ export class BaseToolPopover {
 	};
 
 	private onWindowKeyDown = (e: KeyboardEvent): void => {
+		// Escape in an open size list closes only the list
+		const target = e.target instanceof Element ? e.target : null;
+		if (e.key === 'Escape' && target?.closest('.betternotebook-size-combo.is-open')) return;
 		if (e.key === 'Escape') {
 			e.stopPropagation();
 			this.close();
@@ -830,23 +834,17 @@ export class TextPopover extends BaseToolPopover {
 		font.value = this.defaults.font;
 		font.addEventListener('change', () => this.set({ font: font.value }));
 
-		const listId = 'betternotebook-text-default-sizes';
-		const size = row.createEl('input', {
-			type: 'text',
-			cls: 'betternotebook-text-size',
-			attr: { list: listId, inputmode: 'decimal', 'aria-label': t('text_size'), title: t('text_size') },
-		});
-		const list = row.createEl('datalist', { attr: { id: listId } });
-		for (const n of FONT_SIZES) list.createEl('option', { value: String(n) });
-		size.value = String(this.defaults.size);
-		size.addEventListener('change', () => {
-			const n = parseFontSize(size.value);
-			if (n === null) size.value = String(this.defaults.size);
-			else {
-				size.value = String(n);
+		const size = new SizeCombo(row, {
+			label: t('text_size'),
+			listLabel: t('text_size_list'),
+			apply: (n) => {
+				size.setValue(String(n));
 				this.set({ size: n });
-			}
+			},
+			revert: () => size.setValue(String(this.defaults.size)),
+			done: () => size.input.blur(),
 		});
+		size.setValue(String(this.defaults.size));
 
 		el.createDiv({ cls: 'betternotebook-lasso-popover-divider' });
 		this.label(t('text_design'));

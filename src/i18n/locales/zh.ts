@@ -365,6 +365,7 @@ export const zh: TranslationDict = {
 	text_font: '字体',
 	text_font_default: '默认',
 	text_size: '大小（pt）',
+	text_size_list: '字号',
 	text_bold: '加粗',
 	text_italic: '斜体',
 	text_underline: '下划线',

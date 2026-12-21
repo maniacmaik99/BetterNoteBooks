@@ -365,6 +365,7 @@ export const ur: TranslationDict = {
 	text_font: 'فونٹ',
 	text_font_default: 'ڈیفالٹ',
 	text_size: 'سائز (pt)',
+	text_size_list: 'فونٹ سائز',
 	text_bold: 'بولڈ',
 	text_italic: 'اٹالک',
 	text_underline: 'انڈر لائن',

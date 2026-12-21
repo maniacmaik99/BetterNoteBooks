@@ -365,6 +365,7 @@ export const ar: TranslationDict = {
 	text_font: 'الخط',
 	text_font_default: 'افتراضي',
 	text_size: 'الحجم (pt)',
+	text_size_list: 'أحجام الخط',
 	text_bold: 'غامق',
 	text_italic: 'مائل',
 	text_underline: 'تسطير',

@@ -5,14 +5,11 @@ import { Align, CalloutType, PageText, TextBoxStyle } from '../types';
 import { CALLOUTS, calloutOf, cleanCalloutTitle, MAX_CALLOUT_TITLE } from './callouts';
 import { FONTS } from './fonts';
 import { PRESETS } from './presets';
+import { panelPlacement, SizeCombo } from './size-combo';
 import { EditorMarks } from './text-editor';
 import { BlockInfo, BlockKind, BlockType, Mark } from './text-model';
 
-/** Common sizes in the size field's dropdown (points). */
-export const FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 72];
-/** Sizes a typed value is kept within (points). */
-export const MIN_FONT_SIZE = 1;
-export const MAX_FONT_SIZE = 400;
+export { FONT_SIZES, MAX_FONT_SIZE, MIN_FONT_SIZE, panelPlacement, parseFontSize } from './size-combo';
 
 const CORNERS: { radius: number; key: keyof TranslationDict }[] = [
 	{ radius: 0, key: 'text_corner_square' },
@@ -62,33 +59,6 @@ export function presetLabel(id: string): string {
 	return key ? t(key) : id;
 }
 
-/** A typed size, kept within limits; null for anything that is not a number. */
-export function parseFontSize(value: string): number | null {
-	const n = Number(value.replace(',', '.'));
-	if (!Number.isFinite(n) || n <= 0) return null;
-	return Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, Math.round(n * 2) / 2));
-}
-
-/**
- * Where a bar panel opens (all screen px): above the bar if it fits, else on
- * the side with more room; `maxHeight` (scrolling) when it fits on neither.
- */
-export function panelPlacement(o: {
-	barTop: number;
-	barBottom: number;
-	viewTop: number;
-	viewBottom: number;
-	height: number;
-	gap: number;
-	margin: number;
-}): { below: boolean; maxHeight: number | null } {
-	const above = o.barTop - o.gap - (o.viewTop + o.margin);
-	const below = o.viewBottom - o.margin - (o.barBottom + o.gap);
-	const down = o.height > above && below > above;
-	const room = Math.max(80, down ? below : above);
-	return { below: down, maxHeight: o.height > room ? room : null };
-}
-
 export interface FormatBarActions {
 	mark(mark: Mark): void;
 	blockType(type: BlockType): void;
@@ -110,8 +80,6 @@ export interface FormatBarActions {
 	refocus(): void;
 }
 
-let barCount = 0;
-
 /** The bar above an edited text box: selection formats, paragraph, design and box actions. */
 export class TextFormatBar {
 	readonly el: HTMLElement;
@@ -121,7 +89,7 @@ export class TextFormatBar {
 	private paragraphButton: HTMLElement;
 	private alignButton: HTMLElement;
 	private fontSelect: HTMLSelectElement;
-	private sizeInput: HTMLInputElement;
+	private sizeCombo: SizeCombo;
 	private flagButtons = new Map<'bold' | 'italic' | 'underline' | 'strike', HTMLElement>();
 	private colorButton: HTMLElement;
 	private highlightButton: HTMLElement;
@@ -159,33 +127,13 @@ export class TextFormatBar {
 			this.actions.refocus();
 		});
 
-		const listId = `betternotebook-text-sizes-${++barCount}`;
-		this.sizeInput = bar.createEl('input', {
-			cls: 'betternotebook-text-size',
-			type: 'text',
-			attr: { list: listId, inputmode: 'decimal', 'aria-label': t('text_size'), title: t('text_size') },
-		});
-		const list = bar.createEl('datalist', { attr: { id: listId } });
-		for (const s of FONT_SIZES) list.createEl('option', { value: String(s) });
-		const applySize = () => {
-			const size = parseFontSize(this.sizeInput.value);
-			if (size === null) {
-				this.showMarks(this.marks);
-				return;
-			}
-			this.actions.mark({ size: size === this.box.fontSize ? undefined : size });
-		};
-		this.sizeInput.addEventListener('change', applySize);
-		this.sizeInput.addEventListener('keydown', (e) => {
-			e.stopPropagation();
-			if (e.key === 'Enter') {
-				e.preventDefault();
-				applySize();
-				this.actions.refocus();
-			} else if (e.key === 'Escape') {
-				e.preventDefault();
-				this.actions.refocus();
-			}
+		this.sizeCombo = new SizeCombo(bar, {
+			label: t('text_size'),
+			listLabel: t('text_size_list'),
+			apply: (size) => this.actions.mark({ size: size === this.box.fontSize ? undefined : size }),
+			revert: () => this.showMarks(this.marks),
+			done: () => this.actions.refocus(),
+			onOpen: () => this.closePanel(),
 		});
 		this.sep();
 
@@ -265,7 +213,7 @@ export class TextFormatBar {
 		const font = marks?.font;
 		this.fontSelect.value = font === 'mixed' ? '' : (font ?? this.box.fontFamily);
 		const size = marks?.size;
-		this.sizeInput.value = size === 'mixed' ? '' : String(size ?? this.box.fontSize);
+		this.sizeCombo.setValue(size === 'mixed' ? '' : String(size ?? this.box.fontSize));
 		for (const [key, btn] of this.flagButtons) btn.toggleClass('is-active', marks?.[key] === true);
 		const swatch = (btn: HTMLElement, value: string | undefined, fallback: string) => {
 			btn.toggleClass('is-mixed', value === 'mixed');
@@ -310,6 +258,7 @@ export class TextFormatBar {
 
 	destroy(): void {
 		this.closePanel();
+		this.sizeCombo.destroy();
 		this.el.remove();
 	}
 
@@ -335,6 +284,7 @@ export class TextFormatBar {
 	private togglePanel(owner: HTMLElement, build: (panel: HTMLElement) => void): void {
 		const same = this.panelOwner === owner;
 		this.closePanel();
+		this.sizeCombo.close();
 		if (same) return;
 		const panel = this.el.createDiv({ cls: 'betternotebook-text-panel' });
 		panel.setCssProps({ '--bn-panel-x': `${owner.offsetLeft}px` });

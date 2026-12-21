@@ -365,6 +365,7 @@ export const sdh: TranslationDict = {
 	text_font: 'فۆنت',
 	text_font_default: 'بنەڕەتی',
 	text_size: 'قەبارە (pt)',
+	text_size_list: 'قەبارەیل فۆنت',
 	text_bold: 'ئەستوور',
 	text_italic: 'لار',
 	text_underline: 'ژێرهێڵ',

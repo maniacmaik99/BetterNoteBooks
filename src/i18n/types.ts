@@ -397,6 +397,7 @@ export interface TranslationDict {
 	text_font: string;
 	text_font_default: string;
 	text_size: string;
+	text_size_list: string;
 	text_bold: string;
 	text_italic: string;
 	text_underline: string;

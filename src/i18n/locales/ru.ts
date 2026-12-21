@@ -365,6 +365,7 @@ export const ru: TranslationDict = {
 	text_font: 'Шрифт',
 	text_font_default: 'По умолчанию',
 	text_size: 'Размер (pt)',
+	text_size_list: 'Размеры шрифта',
 	text_bold: 'Жирный',
 	text_italic: 'Курсив',
 	text_underline: 'Подчёркнутый',

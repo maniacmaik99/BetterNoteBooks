@@ -365,6 +365,7 @@ export const hi: TranslationDict = {
 	text_font: 'फ़ॉन्ट',
 	text_font_default: 'डिफ़ॉल्ट',
 	text_size: 'आकार (pt)',
+	text_size_list: 'फ़ॉन्ट आकार',
 	text_bold: 'बोल्ड',
 	text_italic: 'इटैलिक',
 	text_underline: 'रेखांकित',

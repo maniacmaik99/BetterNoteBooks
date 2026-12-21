@@ -365,6 +365,7 @@ export const de: TranslationDict = {
 	text_font: 'Schriftart',
 	text_font_default: 'Standard',
 	text_size: 'Größe (pt)',
+	text_size_list: 'Schriftgrößen',
 	text_bold: 'Fett',
 	text_italic: 'Kursiv',
 	text_underline: 'Unterstrichen',

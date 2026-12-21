@@ -2946,13 +2946,103 @@ input.betternotebook-hidden-input,
 	font-size: 12px;
 }
 
-.betternotebook-text-bar .betternotebook-text-size,
-.betternotebook-text-defaults-row .betternotebook-text-size {
-	width: 48px;
+/* Font size box like Word's: a field for any size plus a list of common sizes */
+.betternotebook-size-combo {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	flex: none;
 	height: 26px;
-	padding: 0 6px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--input-radius, 5px);
+	background-color: var(--background-modifier-form-field);
+}
+
+.betternotebook-size-combo:focus-within {
+	border-color: var(--interactive-accent);
+}
+
+.betternotebook-size-combo .betternotebook-text-size {
+	width: 40px;
+	height: 100%;
+	padding: 0 2px 0 6px;
+	border: none;
+	background: transparent;
+	box-shadow: none;
 	font-size: 12px;
 	text-align: center;
+}
+
+.betternotebook-size-combo .betternotebook-size-combo-toggle {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 18px;
+	height: 100%;
+	padding: 0;
+	border: none;
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-muted);
+	cursor: pointer;
+}
+
+.betternotebook-size-combo .betternotebook-size-combo-toggle svg {
+	width: 14px;
+	height: 14px;
+}
+
+.betternotebook-size-combo.is-open .betternotebook-size-combo-toggle {
+	color: var(--interactive-accent);
+}
+
+.betternotebook-size-list {
+	position: absolute;
+	left: 0;
+	bottom: calc(100% + 4px);
+	transform: translateX(var(--bn-size-list-shift, 0px));
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	min-width: 100%;
+	max-height: var(--bn-size-list-max-h, 260px);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	padding: 4px;
+	border-radius: 8px;
+	background-color: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+	z-index: 40;
+}
+
+.betternotebook-size-list.is-below {
+	bottom: auto;
+	top: calc(100% + 4px);
+}
+
+.betternotebook-size-combo .betternotebook-size-list-item {
+	flex: none;
+	justify-content: center;
+	height: auto;
+	padding: 3px 10px;
+	border: 1px solid transparent;
+	border-radius: 5px;
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-normal);
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+	cursor: pointer;
+}
+
+.betternotebook-size-combo .betternotebook-size-list-item:hover {
+	background-color: var(--background-modifier-hover);
+}
+
+.betternotebook-size-combo .betternotebook-size-list-item.is-active {
+	border-color: var(--interactive-accent);
+	color: var(--interactive-accent);
 }
 
 :is(.betternotebook-view-root, .modal-container) .betternotebook-text-bar-btn {
