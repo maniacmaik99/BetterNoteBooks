@@ -1,6 +1,5 @@
 import { App } from 'obsidian';
 import { t } from '../i18n';
-import { PageSnapshot } from '../engine/notebook-engine';
 import { createRotateButton, placeRotateButton, ROTATE_BUTTON_OFFSET } from '../engine/rotate-button';
 import { ColorPickerModal } from '../ui/color-picker-modal';
 import { Box, placeFloatingBar } from '../utils/floating-bar';
@@ -13,7 +12,8 @@ import { boxLayout } from './layout-cache';
 import { defaultStyle, PRESETS } from './presets';
 import { TextEditor } from './text-editor';
 import { hitTestBox, Measure } from './text-layout';
-import { isEmpty, normalize } from './text-model';
+import { BlockInfo, isEmpty } from './text-model';
+import { BoxSession, TextHistory, TextStore } from './text-session';
 
 type P = { x: number; y: number };
 
@@ -25,6 +25,8 @@ const MIN_NEW_BOX_WIDTH = 120;
 const RIGHT_MARGIN = 40;
 /** Pointer travel (page px) that turns a tap into a drag. */
 const DRAG_SLOP = 6;
+/** Pointer travel (screen px) after which a press is no tap (a scroll, a pinch). */
+const TAP_SLOP = 10;
 
 // ── pure helpers (tested) ────────────────────────────────────────────────
 
@@ -102,17 +104,9 @@ export function textDefaultsOf(settings: { textDefaults?: Partial<TextDefaults> 
 	return { font, size, preset };
 }
 
-function sameBlocks(a: unknown, b: unknown): boolean {
-	return JSON.stringify(a) === JSON.stringify(b);
-}
-
 // ── controller ───────────────────────────────────────────────────────────
 
-/** The part of the engine the controller records undo steps with. */
-export interface TextHistory {
-	snapshotPage(): PageSnapshot | null;
-	commitPageEdit(before: PageSnapshot): void;
-}
+export type { TextHistory } from './text-session';
 
 export interface TextControllerDeps {
 	page(): NotebookPage;
@@ -140,10 +134,10 @@ export interface TextControllerDeps {
 
 interface Session {
 	id: string;
-	/** Page content before this session (for its single undo step). */
-	snap: PageSnapshot | null;
-	/** The box was created in this session and is not in `snap`. */
-	isNew: boolean;
+	/** Undo steps of this session. */
+	log: BoxSession;
+	/** Listeners of handle drags in progress; removed when the session closes. */
+	cleanups: (() => void)[];
 	editor: TextEditor;
 	frame: HTMLElement;
 	bar: TextFormatBar;
@@ -178,23 +172,16 @@ export class TextBoxController {
 		this.cancelGesture();
 		this.hideLockedBar();
 		const hit = hitTestBox(this.texts(), p.x, p.y, (b) => this.layoutOf(b));
-		const other = active.controller;
-		if (other && other !== this) {
-			// A box is open on another page: this tap only ends it, unless it opens a box here
-			other.commit();
-			if (!hit) {
-				e.preventDefault();
-				return true;
+		const open = active.controller;
+		if (open) {
+			e.preventDefault();
+			// A finger only ends editing with a tap: a scroll or a pinch keeps the box open
+			if (e.pointerType === 'touch') {
+				this.onTap(e, () => this.tapWhileOpen(open, hit, null));
+			} else {
+				this.tapWhileOpen(open, hit, e);
 			}
-		}
-		const editing = this.session?.id ?? null;
-		if (editing) {
-			// A tap outside commits; on another box it opens that one
-			this.commit();
-			if (!hit || hit.id === editing) {
-				e.preventDefault();
-				return true;
-			}
+			return true;
 		}
 		if (hit) {
 			e.preventDefault();
@@ -204,13 +191,31 @@ export class TextBoxController {
 			}
 			const id = hit.id;
 			// Opened on release: the press would otherwise take the focus away again
-			this.onRelease(e, () => this.openExisting(id));
+			this.onTap(e, () => this.openExisting(id));
 			return true;
 		}
-		if (!shouldCreate(e, this.deps.stylusOnly())) return editing !== null;
+		if (!shouldCreate(e, this.deps.stylusOnly())) return false;
 		e.preventDefault();
 		this.startCreate(e, p);
 		return true;
+	}
+
+	/**
+	 * A tap while a box is open (here or on another page) commits it. On
+	 * another box of this page it opens that one: at once after a finger
+	 * tap (`press` null), on release after a pen or mouse press.
+	 */
+	private tapWhileOpen(open: TextBoxController, hit: PageText | null, press: PointerEvent | null): void {
+		const editing = open.isEditing();
+		open.commit();
+		if (!hit || (open === this && hit.id === editing)) return;
+		if (!canEdit(hit)) {
+			this.showLockedBar(hit.id);
+			return;
+		}
+		const id = hit.id;
+		if (press) this.onTap(press, () => this.openExisting(id));
+		else this.openExisting(id);
 	}
 
 	/** Toolbar palette colour while editing: the text colour of the selection or of what is typed next. */
@@ -240,15 +245,15 @@ export class TextBoxController {
 		this.hideLockedBar();
 		const s = this.session;
 		if (!s) return;
-		const blocks = normalize(s.editor.getBlocks());
+		const blocks = s.editor.getBlocks();
 		this.closeSession(s);
-		const box = this.current(s.id);
-		if (box) {
-			if (isEmpty(blocks)) this.removeBox(s.id);
-			else if (!sameBlocks(blocks, box.blocks)) this.replaceBox({ ...box, blocks });
-		}
-		if (s.snap) this.deps.engine.commitPageEdit(s.snap);
-		this.changed();
+		if (s.log.end(blocks)) this.changed();
+	}
+
+	/** Puts the text being typed into the page so a save includes it; editing goes on. */
+	syncForSave(): void {
+		const s = this.session;
+		if (s) s.log.sync(s.editor.getBlocks());
 	}
 
 	destroy(): void {
@@ -271,9 +276,11 @@ export class TextBoxController {
 		page.texts = this.texts().map((b) => (b.id === next.id ? next : b));
 	}
 
-	private removeBox(id: string): void {
-		const page = this.deps.page();
-		page.texts = this.texts().filter((b) => b.id !== id);
+	private store(): TextStore {
+		return {
+			texts: () => this.texts(),
+			setTexts: (texts) => (this.deps.page().texts = texts),
+		};
 	}
 
 	private layoutOf(box: PageText) {
@@ -301,6 +308,24 @@ export class TextBoxController {
 		this.gestureCleanup = () => {
 			win.removeEventListener('pointerup', up, true);
 			win.removeEventListener('pointercancel', up, true);
+		};
+	}
+
+	/** Like onRelease, but a press that travels (a scroll, a pinch) is no tap. */
+	private onTap(e: PointerEvent, fn: () => void): void {
+		const win = activeWindow;
+		const id = e.pointerId;
+		const x = e.clientX;
+		const y = e.clientY;
+		const move = (ev: PointerEvent) => {
+			if (ev.pointerId === id && Math.hypot(ev.clientX - x, ev.clientY - y) > TAP_SLOP) this.cancelGesture();
+		};
+		win.addEventListener('pointermove', move, true);
+		this.onRelease(e, () => fn());
+		const releaseCleanup = this.gestureCleanup;
+		this.gestureCleanup = () => {
+			win.removeEventListener('pointermove', move, true);
+			releaseCleanup?.();
 		};
 	}
 
@@ -339,6 +364,7 @@ export class TextBoxController {
 
 	/** Follows one pointer from a handle; `move` gets the page-px offset from the press. */
 	private dragHandle(
+		s: Session,
 		e: PointerEvent,
 		el: HTMLElement,
 		move: (dx: number, dy: number) => void,
@@ -356,8 +382,16 @@ export class TextBoxController {
 			// capture unsupported
 		}
 		el.addClass('is-dragging');
+		const stop = () => {
+			win.removeEventListener('pointermove', onMove);
+			win.removeEventListener('pointerup', onUp);
+			win.removeEventListener('pointercancel', onUp);
+			el.removeClass('is-dragging');
+			s.cleanups = s.cleanups.filter((c) => c !== stop);
+		};
 		const onMove = (ev: PointerEvent) => {
 			if (ev.pointerId !== e.pointerId) return;
+			if (this.session !== s) return stop();
 			const p = this.deps.toPage(ev.clientX, ev.clientY);
 			const dx = p.x - start.x;
 			const dy = p.y - start.y;
@@ -367,12 +401,11 @@ export class TextBoxController {
 		};
 		const onUp = (ev: PointerEvent) => {
 			if (ev.pointerId !== e.pointerId) return;
-			win.removeEventListener('pointermove', onMove);
-			win.removeEventListener('pointerup', onUp);
-			win.removeEventListener('pointercancel', onUp);
-			el.removeClass('is-dragging');
-			end(moved && ev.type === 'pointerup');
+			stop();
+			// The session may have closed meanwhile (Esc, undo, another tool)
+			if (this.session === s) end(moved && ev.type === 'pointerup');
 		};
+		s.cleanups.push(stop);
 		win.addEventListener('pointermove', onMove);
 		win.addEventListener('pointerup', onUp);
 		win.addEventListener('pointercancel', onUp);
@@ -381,24 +414,27 @@ export class TextBoxController {
 	// ── sessions ─────────────────────────────────────────────────────────
 
 	private create(at: P, width: number): void {
-		const snap = this.deps.engine.snapshotPage();
+		this.closeOthers();
 		const box = createBox(at, this.deps.defaults(), width);
-		const page = this.deps.page();
-		page.texts = [...this.texts(), box];
-		this.open(box, snap, true);
+		this.open(box, BoxSession.create(this.deps.engine, this.store(), box));
 		const preset = PRESETS.find((p) => p.id === box.style.preset);
 		if (preset?.italic) this.session?.editor.applyMark({ italic: true });
 	}
 
 	private openExisting(id: string): void {
+		this.closeOthers();
+		const log = BoxSession.open(this.deps.engine, this.store(), id);
 		const box = this.current(id);
-		if (!box || !canEdit(box)) return;
-		this.open(box, this.deps.engine.snapshotPage(), false);
+		if (log && box) this.open(box, log);
 	}
 
-	private open(box: PageText, snap: PageSnapshot | null, isNew: boolean): void {
+	/** Only one box is open: commit any other before a session starts (and takes its snapshot). */
+	private closeOthers(): void {
 		if (active.controller && active.controller !== this) active.controller.commit();
-		if (this.session) this.commit();
+		this.commit();
+	}
+
+	private open(box: PageText, log: BoxSession): void {
 		active.controller = this;
 
 		const overlay = this.deps.overlay;
@@ -409,7 +445,7 @@ export class TextBoxController {
 				editor.el.toggleClass('is-empty', isEmpty(blocks));
 			},
 			onCommit: () => this.commit(),
-			onSelection: (marks) => this.session?.bar.showMarks(marks),
+			onSelection: (marks, block: BlockInfo) => this.session?.bar.showMarks(marks, block),
 		});
 		editor.el.setAttr('data-placeholder', t('text_placeholder'));
 		editor.el.toggleClass('is-empty', isEmpty(box.blocks));
@@ -425,7 +461,7 @@ export class TextBoxController {
 		const bar = new TextFormatBar(overlay, box, this.barActions());
 		const rotate = this.createRotate();
 
-		const session: Session = { id: box.id, snap, isNew, editor, frame, bar, rotate, resize: null, live: null };
+		const session: Session = { id: box.id, log, cleanups: [], editor, frame, bar, rotate, resize: null, live: null };
 		this.session = session;
 		if (typeof ResizeObserver !== 'undefined') {
 			// The frame follows the editor's height without touching the editor
@@ -446,6 +482,7 @@ export class TextBoxController {
 	private closeSession(s: Session): void {
 		if (this.session === s) this.session = null;
 		if (active.controller === this) active.controller = null;
+		for (const stop of s.cleanups.slice()) stop();
 		s.resize?.disconnect();
 		s.bar.destroy();
 		s.rotate.remove();
@@ -461,27 +498,9 @@ export class TextBoxController {
 	 */
 	private boxAction(mutate: (b: PageText) => PageText): void {
 		const s = this.session;
-		const box = s && this.current(s.id);
-		if (!s || !box) return;
-		const blocks = normalize(s.editor.getBlocks());
-		let base = box;
-		let next: PageText;
-		if (s.isNew && isEmpty(blocks)) {
-			next = mutate(base);
-			this.replaceBox(next);
-		} else {
-			if (!sameBlocks(blocks, box.blocks)) {
-				base = { ...box, blocks };
-				this.replaceBox(base);
-			}
-			if (s.snap) this.deps.engine.commitPageEdit(s.snap);
-			const snap = this.deps.engine.snapshotPage();
-			next = mutate(base);
-			this.replaceBox(next);
-			if (snap) this.deps.engine.commitPageEdit(snap);
-			s.snap = this.deps.engine.snapshotPage();
-			s.isNew = false;
-		}
+		if (!s) return;
+		const next = s.log.action(s.editor.getBlocks(), mutate);
+		if (!next) return;
 		s.live = null;
 		s.editor.setBox(next);
 		s.bar.showBox(next);
@@ -494,6 +513,7 @@ export class TextBoxController {
 		const box = s && this.current(s.id);
 		if (!s || !box) return;
 		this.dragHandle(
+			s,
 			e,
 			handle,
 			(dx, dy) => {
@@ -519,6 +539,7 @@ export class TextBoxController {
 		const cos = Math.cos(rot);
 		const sin = Math.sin(rot);
 		this.dragHandle(
+			s,
 			e,
 			handle,
 			(dx, dy) => {
@@ -542,11 +563,13 @@ export class TextBoxController {
 	private createRotate(): HTMLElement {
 		let start = 0;
 		let base: PageText | null = null;
+		let owner: Session | null = null;
 		return createRotateButton(this.deps.overlay, {
 			toPage: (e) => this.deps.toPage(e.clientX, e.clientY),
 			center: () => this.frameGeometry()?.center ?? { x: 0, y: 0 },
 			begin: () => {
 				const s = this.session;
+				owner = s;
 				base = s ? (this.current(s.id) ?? null) : null;
 				if (!s || !base) return false;
 				start = base.rotation ?? 0;
@@ -554,7 +577,7 @@ export class TextBoxController {
 			},
 			turn: (delta) => {
 				const s = this.session;
-				if (!s || !base) return 0;
+				if (!s || s !== owner || !base) return 0;
 				const rotation = snapAngle(start + delta);
 				s.live = { x: base.x, y: base.y, width: base.width, rotation };
 				this.showLive(s);
@@ -563,8 +586,10 @@ export class TextBoxController {
 			end: () => {
 				const s = this.session;
 				const live = s?.live;
+				const same = s !== null && s === owner;
 				base = null;
-				if (!s || !live) return;
+				owner = null;
+				if (!s || !same || !live) return;
 				this.boxAction((b) => {
 					const next = { ...b };
 					if (live.rotation) next.rotation = live.rotation;
@@ -718,9 +743,7 @@ export class TextBoxController {
 		const s = this.session;
 		if (!s) return;
 		this.closeSession(s);
-		this.removeBox(s.id);
-		if (s.snap) this.deps.engine.commitPageEdit(s.snap);
-		this.changed();
+		if (s.log.remove()) this.changed();
 	}
 
 	private lockEdited(): void {
@@ -735,8 +758,7 @@ export class TextBoxController {
 	private recordChange(fn: () => void): void {
 		const snap = this.deps.engine.snapshotPage();
 		fn();
-		if (snap) this.deps.engine.commitPageEdit(snap);
-		this.changed();
+		if (!snap || this.deps.engine.commitPageEdit(snap)) this.changed();
 	}
 
 	// ── locked boxes ─────────────────────────────────────────────────────

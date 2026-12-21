@@ -22,7 +22,8 @@ export interface TextEditorOptions {
 	defaultStack: string;
 	onChange(blocks: TextBlock[]): void;
 	onCommit(): void;
-	onSelection(marks: EditorMarks): void;
+	/** The selection's formats and its paragraph type and alignment. */
+	onSelection(marks: EditorMarks, block: model.BlockInfo): void;
 }
 
 /** A pending mark value; `null` clears the property for the next typed text. */
@@ -506,6 +507,6 @@ export class TextEditor {
 			const out = marks as Record<string, unknown>;
 			for (const [k, v] of Object.entries(this.pending)) out[k] = v === null ? undefined : v;
 		}
-		this.opts.onSelection(marks);
+		this.opts.onSelection(marks, model.blockInfo(this.blocks, sel));
 	}
 }

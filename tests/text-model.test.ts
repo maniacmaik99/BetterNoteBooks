@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
 	applyMark,
+	blockInfo,
 	blockText,
 	deleteBackward,
 	indent,
@@ -211,5 +212,26 @@ describe('text-model editing', () => {
 	it('isEmpty', () => {
 		assert.equal(isEmpty([p({ text: '' })]), true);
 		assert.equal(isEmpty([p({ text: '' }), p({ text: 'a' })]), false);
+	});
+});
+
+describe('blockInfo (formatting bar: paragraph type and alignment)', () => {
+	const blocks: TextBlock[] = [
+		{ type: 'h', level: 2, align: 'center', runs: [{ text: 'Title' }] },
+		{ type: 'li', list: 'check', indent: 0, runs: [{ text: 'a' }] },
+		{ type: 'li', list: 'check', indent: 1, align: 'center', runs: [{ text: 'b' }] },
+		{ type: 'p', runs: [{ text: 'c' }] },
+	];
+	const at = (block: number, offset = 0) => ({ block, offset });
+
+	it('names the caret block', () => {
+		assert.deepEqual(blockInfo(blocks, { start: at(0, 2), end: at(0, 2) }), { kind: 'h2', align: 'center' });
+		assert.deepEqual(blockInfo(blocks, { start: at(3), end: at(3) }), { kind: 'p', align: undefined });
+	});
+
+	it('is mixed across different blocks, in either direction', () => {
+		assert.deepEqual(blockInfo(blocks, { start: at(1), end: at(2, 1) }), { kind: 'check', align: 'mixed' });
+		assert.deepEqual(blockInfo(blocks, { start: at(3, 1), end: at(2) }), { kind: 'mixed', align: 'mixed' });
+		assert.deepEqual(blockInfo(blocks, { start: at(0), end: at(2) }), { kind: 'mixed', align: 'mixed' });
 	});
 });

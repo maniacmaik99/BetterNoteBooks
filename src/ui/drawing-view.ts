@@ -207,7 +207,20 @@ export class DrawingView extends TextFileView {
 	}
 
 	public getViewData(): string {
+		// Text typed into an open box is saved too (the box stays open)
+		this.pageCanvases.forEach((pc) => pc.syncTextForSave());
 		return this.engine.serialize(false, this.imageFiles.replacer());
+	}
+
+	/** Ends text editing on every page, so its undo step lands in this notebook's history. */
+	private commitOpenText(): void {
+		this.pageCanvases.forEach((pc) => pc.commitText());
+	}
+
+	/** The file is saved here before the view closes or shows another file: commit open text first. */
+	public override async onUnloadFile(file: TFile): Promise<void> {
+		this.commitOpenText();
+		await super.onUnloadFile(file);
 	}
 
 	/** Moves embedded images into vault files before the notebook is written. */
@@ -233,6 +246,8 @@ export class DrawingView extends TextFileView {
 	}
 
 	public setViewData(data: string, clear: boolean): void {
+		// Before the engine is replaced: the open box belongs to the old notebook
+		this.commitOpenText();
 		if (data && data.trim()) {
 			try {
 				const doc = NotebookEngine.deserialize(data);
@@ -274,6 +289,7 @@ export class DrawingView extends TextFileView {
 	}
 
 	public clear(): void {
+		this.commitOpenText();
 		this.engine = new NotebookEngine(
 			undefined,
 			this.plugin.settings?.defaultPageFormat || 'a4',
@@ -1399,15 +1415,15 @@ export class DrawingView extends TextFileView {
 	}
 
 	private createPageCanvasInstance(page: NotebookPage): PageCanvas {
+		const engine = this.engine;
 		const pc = new PageCanvas(
 			this.zoomContentEl,
 			page,
 			this.currentStyle,
 			{
-				snapshotPage: () => this.engine.snapshotPage(page.id),
-				commitPageEdit: (snap) => {
-					this.engine.commitPageEdit(snap);
-				},
+				// The engine of this page's notebook, even if another one is loaded later
+				snapshotPage: () => engine.snapshotPage(page.id),
+				commitPageEdit: (snap) => engine.commitPageEdit(snap),
 				onPageChanged: (pageId: string) => {
 					this.sidebar?.invalidatePage(pageId);
 					this.scheduleSave();
@@ -2272,7 +2288,7 @@ export class DrawingView extends TextFileView {
 
 	/** Undo or redo; an open text box is committed first so its edit is a step of its own. */
 	private historyStep(redo: boolean): void {
-		this.pageCanvases.forEach((pc) => pc.commitText());
+		this.commitOpenText();
 		this.applyHistory(redo ? this.engine.redo() : this.engine.undo());
 	}
 

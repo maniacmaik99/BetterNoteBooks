@@ -3118,3 +3118,8 @@ input.betternotebook-hidden-input,
 .betternotebook-text-defaults-row select {
 	flex: 1;
 }
+
+/* Paragraph type or alignment differs across the selection */
+.betternotebook-text-bar-btn.is-mixed:not(.betternotebook-text-color-btn) {
+	opacity: 0.55;
+}

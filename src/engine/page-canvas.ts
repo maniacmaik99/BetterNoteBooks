@@ -96,7 +96,7 @@ export interface PageCanvasEvents {
 	/** Captures the page content before an edit (for undo). */
 	snapshotPage?: () => PageSnapshot | null;
 	/** Records the edit since the snapshot as one undo step. */
-	commitPageEdit?: (snapshot: PageSnapshot) => void;
+	commitPageEdit?: (snapshot: PageSnapshot) => boolean | void;
 	/** Page content changed: schedule a save. */
 	onPageChanged?: (pageId: string) => void;
 	isGestureActive?: () => boolean;
@@ -305,7 +305,8 @@ export class PageCanvas {
 			page: () => this.page,
 			engine: {
 				snapshotPage: () => this.events.snapshotPage?.() ?? null,
-				commitPageEdit: (snap) => this.events.commitPageEdit?.(snap),
+				// The view reports whether anything changed; without an answer assume it did
+				commitPageEdit: (snap) => this.events.commitPageEdit?.(snap) !== false,
 			},
 			overlay: this.textOverlayEl,
 			toClient: (p) => {
@@ -583,6 +584,11 @@ export class PageCanvas {
 	/** Ends text editing on this page (tool change, undo). */
 	public commitText(): void {
 		this.textController.commit();
+	}
+
+	/** Puts the text of an open box into the page before a save; editing goes on. */
+	public syncTextForSave(): void {
+		this.textController.syncForSave();
 	}
 
 	/** Hides the box being edited (null: none) and redraws. */
@@ -886,6 +892,8 @@ export class PageCanvas {
 	}
 
 	public destroy(): void {
+		// Commit an open text box first; the redraw it requests is cancelled below
+		this.textController.destroy();
 		this.clearLongPress();
 		this.clearHoldTimer();
 		this.clearLassoHoldTimer();
@@ -893,7 +901,6 @@ export class PageCanvas {
 		this.clearLiveLayer();
 		this.safeReleasePointerCapture();
 		// Close any open edit so nothing is lost from history
-		this.textController.destroy();
 		while (this.editDepth > 0) this.endEdit();
 		this.destroyed = true;
 		this.canvas.ownerDocument?.fonts?.removeEventListener('loadingdone', this.onFontsLoaded);
@@ -1391,6 +1398,8 @@ export class PageCanvas {
 	};
 
 	public cancelCurrentStroke(): void {
+		// A pinch or pan that began with a finger on the page is no text-tool tap
+		this.textController.cancelGesture();
 		this.clearLassoHoldTimer();
 		this.isLassoHoldTriggered = false;
 		if (this.isErasing) {

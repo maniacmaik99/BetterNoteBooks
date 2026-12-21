@@ -308,3 +308,32 @@ export function listNumbers(blocks: TextBlock[]): (number | null)[] {
 		return counters[b.indent]!;
 	});
 }
+
+/** Paragraph type as the formatting bar names it. */
+export type BlockKind = 'p' | 'h1' | 'h2' | 'h3' | 'bullet' | 'number' | 'check';
+
+export interface BlockInfo {
+	/** 'mixed' when the range spans blocks of different kinds. */
+	kind: BlockKind | 'mixed';
+	/** undefined = start of the text direction; 'mixed' as above. */
+	align: Align | undefined | 'mixed';
+}
+
+export function blockKind(b: TextBlock): BlockKind {
+	if (b.type === 'h') return `h${b.level}`;
+	if (b.type === 'li') return b.list;
+	return 'p';
+}
+
+/** Paragraph type and alignment of the blocks a range touches. */
+export function blockInfo(blocks: TextBlock[], range: Range): BlockInfo {
+	const { start, end } = orderRange(range);
+	const touched = blocks.slice(start.block, end.block + 1);
+	const first = touched[0];
+	if (!first) return { kind: 'p', align: undefined };
+	const kind = blockKind(first);
+	return {
+		kind: touched.every((b) => blockKind(b) === kind) ? kind : 'mixed',
+		align: touched.every((b) => b.align === first.align) ? first.align : 'mixed',
+	};
+}

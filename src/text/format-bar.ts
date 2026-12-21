@@ -5,7 +5,7 @@ import { Align, PageText, TextBoxStyle } from '../types';
 import { FONTS } from './fonts';
 import { PRESETS } from './presets';
 import { EditorMarks } from './text-editor';
-import { BlockType, Mark } from './text-model';
+import { BlockInfo, BlockKind, BlockType, Mark } from './text-model';
 
 /** Common sizes in the size field's dropdown (points). */
 export const FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 72];
@@ -31,14 +31,14 @@ const PRESET_NAMES: Record<string, keyof TranslationDict> = {
 	card: 'text_preset_card',
 };
 
-const BLOCK_TYPES: { key: keyof TranslationDict; type: BlockType }[] = [
-	{ key: 'text_para_normal', type: { type: 'p' } },
-	{ key: 'text_para_h1', type: { type: 'h', level: 1 } },
-	{ key: 'text_para_h2', type: { type: 'h', level: 2 } },
-	{ key: 'text_para_h3', type: { type: 'h', level: 3 } },
-	{ key: 'text_para_bullet', type: { type: 'li', list: 'bullet' } },
-	{ key: 'text_para_number', type: { type: 'li', list: 'number' } },
-	{ key: 'text_para_check', type: { type: 'li', list: 'check' } },
+const BLOCK_TYPES: { kind: BlockKind; key: keyof TranslationDict; icon: string; type: BlockType }[] = [
+	{ kind: 'p', key: 'text_para_normal', icon: 'pilcrow', type: { type: 'p' } },
+	{ kind: 'h1', key: 'text_para_h1', icon: 'heading-1', type: { type: 'h', level: 1 } },
+	{ kind: 'h2', key: 'text_para_h2', icon: 'heading-2', type: { type: 'h', level: 2 } },
+	{ kind: 'h3', key: 'text_para_h3', icon: 'heading-3', type: { type: 'h', level: 3 } },
+	{ kind: 'bullet', key: 'text_para_bullet', icon: 'list', type: { type: 'li', list: 'bullet' } },
+	{ kind: 'number', key: 'text_para_number', icon: 'list-ordered', type: { type: 'li', list: 'number' } },
+	{ kind: 'check', key: 'text_para_check', icon: 'list-checks', type: { type: 'li', list: 'check' } },
 ];
 
 const ALIGNS: { align: Align; icon: string; key: keyof TranslationDict }[] = [
@@ -90,6 +90,9 @@ export class TextFormatBar {
 	readonly el: HTMLElement;
 	private box: PageText;
 	private marks: EditorMarks | null = null;
+	private block: BlockInfo = { kind: 'p', align: undefined };
+	private paragraphButton: HTMLElement;
+	private alignButton: HTMLElement;
 	private fontSelect: HTMLSelectElement;
 	private sizeInput: HTMLInputElement;
 	private flagButtons = new Map<'bold' | 'italic' | 'underline' | 'strike', HTMLElement>();
@@ -182,18 +185,18 @@ export class TextFormatBar {
 		this.sep();
 
 		// Paragraph
-		this.iconButton('pilcrow', t('text_paragraph'), (btn) =>
+		this.paragraphButton = this.iconButton('pilcrow', t('text_paragraph'), (btn) =>
 			this.togglePanel(btn, (panel) => {
 				panel.addClass('is-list');
 				for (const b of BLOCK_TYPES) {
-					this.panelItem(panel, t(b.key), () => this.actions.blockType(b.type));
+					this.panelItem(panel, t(b.key), () => this.actions.blockType(b.type), this.block.kind === b.kind);
 				}
 			}),
 		);
-		this.iconButton('align-left', t('text_align'), (btn) =>
+		this.alignButton = this.iconButton('align-left', t('text_align'), (btn) =>
 			this.togglePanel(btn, (panel) => {
 				for (const a of ALIGNS) {
-					const item = this.panelItem(panel, '', () => this.actions.align(a.align));
+					const item = this.panelItem(panel, '', () => this.actions.align(a.align), this.block.align === a.align);
 					item.setAttr('aria-label', t(a.key));
 					item.setAttr('title', t(a.key));
 					setIcon(item, a.icon);
@@ -213,9 +216,23 @@ export class TextFormatBar {
 		this.showBox(box);
 	}
 
-	/** The selection's formats; a mixed value shows as an empty field. */
-	showMarks(marks: EditorMarks | null): void {
+	/** The selection's formats, paragraph type and alignment; a mixed value shows as an empty field. */
+	showMarks(marks: EditorMarks | null, block: BlockInfo = this.block): void {
 		this.marks = marks;
+		this.block = block;
+		const kind = BLOCK_TYPES.find((b) => b.kind === block.kind);
+		setIcon(this.paragraphButton, kind?.icon ?? 'pilcrow');
+		this.paragraphButton.toggleClass('is-mixed', !kind);
+		const paraLabel = kind ? `${t('text_paragraph')}: ${t(kind.key)}` : t('text_paragraph');
+		this.paragraphButton.setAttr('aria-label', paraLabel);
+		this.paragraphButton.setAttr('title', paraLabel);
+		// No alignment of its own: the start of the text direction (left for most text)
+		const align = block.align === 'mixed' ? undefined : ALIGNS.find((a) => a.align === (block.align ?? 'left'));
+		setIcon(this.alignButton, align?.icon ?? 'align-left');
+		this.alignButton.toggleClass('is-mixed', block.align === 'mixed');
+		const alignLabel = align && block.align ? `${t('text_align')}: ${t(align.key)}` : t('text_align');
+		this.alignButton.setAttr('aria-label', alignLabel);
+		this.alignButton.setAttr('title', alignLabel);
 		const font = marks?.font;
 		this.fontSelect.value = font === 'mixed' ? '' : (font ?? this.box.fontFamily);
 		const size = marks?.size;
