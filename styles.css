@@ -2711,7 +2711,19 @@ input.betternotebook-hidden-input,
 	transform: rotate(var(--bn-text-rotation));
 	transform-origin: center;
 	white-space: pre-wrap;
+	/* Line breaking as text-layout.ts does it: at spaces, after a hyphen
+	   in a word and around CJK; an over-long word breaks by character only
+	   when it does not fit on a line of its own. */
 	overflow-wrap: break-word;
+	word-break: normal;
+	line-break: auto;
+	hyphens: manual;
+	/* Inherited text settings the canvas does not have */
+	letter-spacing: normal;
+	word-spacing: normal;
+	text-indent: 0;
+	text-transform: none;
+	font-variant-ligatures: normal;
 	outline: none;
 	cursor: text;
 	user-select: text;

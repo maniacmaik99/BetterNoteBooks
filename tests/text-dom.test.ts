@@ -171,6 +171,27 @@ describe('text-dom', () => {
 		assert.deepEqual(readBlocks(parse(html)), blocks);
 	});
 
+	it('keeps invalid model values out of the inline CSS', () => {
+		const evil = 'left; background: url(x)';
+		const blocks = [
+			{ type: 'p', align: evil, runs: [{ text: 'a', size: 'x; color: red' }] },
+			{ type: 'li', list: 'bullet', indent: '0; color: red', runs: [{ text: 'b', size: -3, font: '"><b>x' }] },
+			{ type: 'h', level: 1, runs: [{ text: 'c', size: Infinity }] },
+		] as unknown as TextBlock[];
+		const html = blocksToHtml(blocks, { ...box, fontSize: 'y' as unknown as number }, D);
+		assert.ok(!html.includes('url('), html);
+		assert.ok(!html.includes('NaN'), html);
+		assert.ok(!html.includes('Infinity'), html);
+		assert.ok(!/color: red/.test(html), html);
+		assert.ok(!html.includes('<b>'), html);
+		// Invalid sizes fall back to the 12 pt default (16 px), the indent to 0.
+		assert.match(html, /font: 16px DefaultFont/);
+		assert.match(html, /--bn-text-indent: 24px/);
+		const back = readBlocks(parse(html));
+		assert.equal(back[0]!.align, undefined);
+		assert.equal(back[0]!.runs[0]!.size, undefined);
+	});
+
 	it('round-trips a caret inside the second span of the second block', () => {
 		const blocks: TextBlock[] = [
 			{ type: 'p', runs: [{ text: 'first' }] },

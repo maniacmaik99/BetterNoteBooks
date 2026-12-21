@@ -39,6 +39,30 @@ function safeColor(c: string | undefined): string | undefined {
 	return undefined;
 }
 
+function validSize(n: unknown): n is number {
+	return typeof n === 'number' && Number.isFinite(n) && n > 0;
+}
+
+/** The run without values that could not be rendered (a crafted notebook must not inject CSS). */
+function safeRun(run: TextRun): TextRun {
+	if (run.size === undefined || validSize(run.size)) return run;
+	const { size: _size, ...rest } = run;
+	return rest;
+}
+
+/** The block with its type, list, indent, level and align checked. */
+function safeBlock(b: TextBlock): TextBlock {
+	const align = b.align && ALIGNS.includes(b.align) ? { align: b.align } : {};
+	const runs = (b.runs.length ? b.runs : [{ text: '' }]).map(safeRun);
+	if (b.type === 'h') return { type: 'h', level: b.level === 2 || b.level === 3 ? b.level : 1, ...align, runs };
+	if (b.type === 'li') {
+		const list = LISTS.find((l) => l === b.list) ?? 'bullet';
+		const indent = b.indent === 1 || b.indent === 2 ? b.indent : 0;
+		return { type: 'li', list, indent, ...(b.checked ? { checked: true } : {}), ...align, runs };
+	}
+	return { type: 'p', ...align, runs };
+}
+
 function px(n: number): string {
 	return `${Number(n.toFixed(2))}px`;
 }
@@ -82,12 +106,14 @@ function runHtml(run: TextRun, box: PageText, factor: number, defaultStack: stri
  * One `div` per block, one `span` per run, with inline CSS that reproduces
  * the layout metrics (sizes, line height, paragraph gap, list indent).
  */
-export function blocksToHtml(blocks: TextBlock[], box: PageText, defaultStack: string): string {
+export function blocksToHtml(input: TextBlock[], frame: PageText, defaultStack: string): string {
+	const box = validSize(frame.fontSize) ? frame : { ...frame, fontSize: 12 };
+	const blocks = input.map(safeBlock);
 	const numbers = listNumbers(blocks);
 	return blocks
 		.map((b, bi) => {
 			const factor = headingFactor(b);
-			const runs = b.runs.length ? b.runs : [{ text: '' }];
+			const runs = b.runs;
 			const em = Math.max(...runs.map((r) => runSizePx(r, box, factor)));
 			const firstFont = cssFont(runs[0]!, box, factor, defaultStack);
 			const css = [`font: ${firstFont}`, 'line-height: 0', `--bn-text-em: ${px(em)}`];

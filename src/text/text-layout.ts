@@ -63,6 +63,24 @@ interface Token {
 	font: string;
 	width: number;
 	space: boolean;
+	/** A line may break before this piece although no space precedes it. */
+	breakBefore?: boolean;
+}
+
+// Break opportunities inside words, as the browser's editor has them (UAX #14, simplified):
+// after a hyphen between a letter/digit and a letter, and around CJK characters.
+const CJK_CHAR = new RegExp(
+	'[\\u1100-\\u11FF\\u2E80-\\u2FFF\\u3040-\\u30FF\\u3100-\\u31FF\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uA960-\\uA97F\\uAC00-\\uD7FF\\uF900-\\uFAFF\\uFF66-\\uFF9F]',
+);
+const NO_BREAK_BEFORE = /[、。，．：；！？）」』】〕〉》｝］ー々・]/;
+const NO_BREAK_AFTER = /[（「『【〔〈《｛［]/;
+const HYPHEN = /[-\u2010\u2013]/;
+const WORD_CHAR = /[\p{L}\p{N}]/u;
+
+function canBreakBetween(before2: string, a: string, b: string): boolean {
+	if (HYPHEN.test(a) && WORD_CHAR.test(before2) && /\p{L}/u.test(b)) return true;
+	if ((CJK_CHAR.test(a) || CJK_CHAR.test(b)) && !NO_BREAK_BEFORE.test(b) && !NO_BREAK_AFTER.test(a)) return true;
+	return false;
 }
 
 function headingFactor(b: TextBlock): number {
@@ -128,24 +146,43 @@ export function layoutText(box: PageText, measure: Measure, defaultStack: string
 		const avail = Math.max(1, contentWidth - indentX);
 		const offset = rtl ? 0 : indentX;
 
-		// Tokenise
+		// Tokenise. `prev`/`prev2` are the characters before, across runs (' ' after a space or break).
 		const toks: (Token | 'break')[] = [];
+		let prev = ' ';
+		let prev2 = ' ';
 		for (const run of runs) {
 			const font = cssFont(run, box, factor, defaultStack);
 			for (const part of run.text.split(/(\n| +)/)) {
 				if (part === '') continue;
-				if (part === '\n') toks.push('break');
-				else if (part[0] === ' ')
-					toks.push({ text: part, run, font, width: measure(part, font), space: true });
-				else toks.push({ text: part, run, font, width: measure(part, font), space: false });
+				if (part === '\n' || part[0] === ' ') {
+					if (part === '\n') toks.push('break');
+					else toks.push({ text: part, run, font, width: measure(part, font), space: true });
+					prev = ' ';
+					prev2 = ' ';
+					continue;
+				}
+				let piece = '';
+				let breakBefore = false;
+				for (const ch of part) {
+					if (prev !== ' ' && canBreakBetween(prev2, prev, ch)) {
+						if (piece) toks.push({ text: piece, run, font, width: measure(piece, font), space: false, breakBefore });
+						piece = '';
+						breakBefore = true;
+					}
+					piece += ch;
+					prev2 = prev;
+					prev = ch;
+				}
+				if (piece) toks.push({ text: piece, run, font, width: measure(piece, font), space: false, breakBefore });
 			}
 		}
 
-		// Adjacent non-space pieces (also across format runs) form one unbreakable word.
+		// Adjacent non-space pieces (also across format runs) form one unbreakable word,
+		// unless a break opportunity lies between them.
 		const items: (Token | Token[] | 'break')[] = [];
 		for (const t of toks) {
 			const last = items[items.length - 1];
-			if (t !== 'break' && !t.space && Array.isArray(last)) last.push(t);
+			if (t !== 'break' && !t.space && !t.breakBefore && Array.isArray(last)) last.push(t);
 			else if (t !== 'break' && !t.space) items.push([t]);
 			else items.push(t);
 		}

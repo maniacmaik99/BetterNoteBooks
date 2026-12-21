@@ -77,6 +77,8 @@ export class TextEditor {
 	private undoStack: Snapshot[] = [];
 	private redoStack: Snapshot[] = [];
 	private lastTypingAt = 0;
+	/** `lastSel` has been set from a real selection in the editor. */
+	private selKnown = false;
 	private cleanups: (() => void)[] = [];
 
 	constructor(
@@ -102,6 +104,7 @@ export class TextEditor {
 		});
 		this.on(this.el, 'keydown', (e) => this.onKeyDown(e as KeyboardEvent));
 		this.on(this.el, 'paste', (e) => this.onPaste(e as ClipboardEvent));
+		this.on(this.el, 'drop', (e) => this.onDropEvent(e as DragEvent));
 		this.on(this.el, 'copy', (e) => this.onCopy(e as ClipboardEvent, false));
 		this.on(this.el, 'cut', (e) => this.onCopy(e as ClipboardEvent, true));
 		this.on(this.el, 'pointerdown', (e) => this.onPointerDown(e as PointerEvent));
@@ -164,9 +167,17 @@ export class TextEditor {
 		this.change(model.outdent(this.blocks, sel), sel);
 	}
 
+	/**
+	 * Focuses the editor and puts back its last selection (a toolbar field may
+	 * have taken it); the first time, the caret goes to the end. Pending marks
+	 * stay: the restored caret is where they were set.
+	 */
 	focus(): void {
+		if (this.el.ownerDocument.activeElement === this.el && this.readSelection()) return;
 		this.el.focus();
-		if (!this.readSelection()) {
+		if (this.selKnown) {
+			this.writeSelection(this.lastSel);
+		} else {
 			const last = this.blocks.length - 1;
 			const end = { block: last, offset: model.blockText(this.blocks[last]!).length };
 			this.writeSelection({ start: end, end });
@@ -234,6 +245,7 @@ export class TextEditor {
 		const f = domFromPos(root, r.end);
 		sel.setBaseAndExtent(a.node as unknown as Node, a.offset, f.node as unknown as Node, f.offset);
 		this.lastSel = r;
+		this.selKnown = true;
 	}
 
 	private pushHistory(typing: boolean): void {
@@ -326,6 +338,11 @@ export class TextEditor {
 
 	private onBeforeInput(e: InputEvent): void {
 		if (e.isComposing || this.composing) return;
+		if (e.inputType === 'insertFromDrop') {
+			e.preventDefault();
+			this.onDrop(e);
+			return;
+		}
 		const sel = this.readSelection();
 		if (!sel) return;
 		this.lastSel = sel;
@@ -407,12 +424,38 @@ export class TextEditor {
 
 	private onPaste(e: ClipboardEvent): void {
 		e.preventDefault();
-		const text = e.clipboardData?.getData('text/plain') ?? '';
+		this.insertPlain(e.clipboardData?.getData('text/plain') ?? '', ordered(this.currentSelection()));
+	}
+
+	/** Pasted or dropped text: `text/plain` only, read as Markdown. */
+	private insertPlain(text: string, at: Range): void {
 		if (!text) return;
-		const sel = ordered(this.currentSelection());
-		const r = spliceBlocks(this.blocks, sel, fromMarkdown(text.replace(/\r\n?/g, '\n')));
+		const r = spliceBlocks(this.blocks, at, fromMarkdown(text.replace(/\r\n?/g, '\n')));
 		this.clearPending();
 		this.change(r.blocks, { start: r.pos, end: r.pos });
+	}
+
+	/** Drop: only its `text/plain`, spliced in at the drop point. */
+	private onDrop(e: InputEvent): void {
+		const text = e.dataTransfer?.getData('text/plain') ?? '';
+		const target = e.getTargetRanges()[0];
+		const root = mini(this.el);
+		let at = this.currentSelection();
+		if (target && this.el.contains(target.startContainer)) {
+			at = {
+				start: posFromDom(root, mini(target.startContainer), target.startOffset),
+				end: posFromDom(root, mini(target.endContainer), target.endOffset),
+			};
+		}
+		// The dragged text was already removed (deleteByDrag) and the DOM read back.
+		this.sync(false);
+		this.insertPlain(text, ordered(at));
+	}
+
+	/** Files, images or HTML without plain text are never dropped in. */
+	private onDropEvent(e: DragEvent): void {
+		const types = Array.from(e.dataTransfer?.types ?? []);
+		if (!types.includes('text/plain')) e.preventDefault();
 	}
 
 	private onCopy(e: ClipboardEvent, cut: boolean): void {
@@ -452,6 +495,7 @@ export class TextEditor {
 		const sel = this.readSelection();
 		if (!sel) return;
 		this.lastSel = sel;
+		this.selKnown = true;
 		if (this.pendingAt && !(collapsed(sel) && samePos(sel.start, this.pendingAt))) this.clearPending();
 		this.emitSelection(sel);
 	}

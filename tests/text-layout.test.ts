@@ -51,6 +51,35 @@ describe('layoutText', () => {
 		assert.deepEqual(texts, ['xx', 'unbelievable']);
 	});
 
+	const lineTexts = (b: TextBlock) =>
+		layoutText(box([b]), measure, D).lines.map((x) => x.runs.map((r) => r.text).join(''));
+
+	it('breaks after a hyphen inside a word, keeping the hyphen on the first line', () => {
+		assert.deepEqual(lineTexts(p('xx E-Mail-Adresse')), ['xx E-Mail-', 'Adresse']);
+	});
+
+	it('does not break after a hyphen before a digit or at the start of a word', () => {
+		assert.deepEqual(lineTexts(p('xxxxxxxxx ab-12')), ['xxxxxxxxx', 'ab-12']);
+		assert.deepEqual(lineTexts(p('xxxxxxxxx -abc')), ['xxxxxxxxx', '-abc']);
+	});
+
+	it('breaks between CJK characters', () => {
+		assert.deepEqual(lineTexts(p('ab 中文中文中文中文中文')), ['ab 中文中文中文中文中', '文']);
+	});
+
+	it('breaks between Latin and CJK', () => {
+		assert.deepEqual(lineTexts(p('xx abcdefghi漢字')), ['xx abcdefghi', '漢字']);
+	});
+
+	it('does not break before CJK closing punctuation', () => {
+		assert.deepEqual(lineTexts(p('ab 中文中文中文中文中。')), ['ab 中文中文中文中文', '中。']);
+	});
+
+	it('finds a hyphen break across format runs', () => {
+		const b: TextBlock = { type: 'p', runs: [{ text: 'xx E-' }, { text: 'Mail-', bold: true }, { text: 'Adresse' }] };
+		assert.deepEqual(lineTexts(b), ['xx E-Mail-', 'Adresse']);
+	});
+
 	it('forced line break inside a run', () => {
 		const l = layoutText(box([p('ab\ncd')]), measure, D);
 		assert.equal(l.lines.length, 2);
