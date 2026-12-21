@@ -630,10 +630,13 @@ export class PageCanvas {
 	/**
 	 * The plugin language changed: callout default titles are drawn in it. An
 	 * open box is committed, so its bar and header are built anew when reopened.
+	 * True when the page has callouts (its thumbnail must be redrawn too).
 	 */
-	public onLanguageChanged(): void {
+	public onLanguageChanged(): boolean {
 		this.textController.commit();
-		if (this.page.texts?.some((t) => t.style.callout)) this.requestRedraw(null);
+		const callouts = !!this.page.texts?.some((t) => t.style.callout);
+		if (callouts) this.requestRedraw(null);
+		return callouts;
 	}
 
 	public refresh(): void {

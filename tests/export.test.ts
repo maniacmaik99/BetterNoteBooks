@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { NotebookEngine } from '../src/engine/notebook-engine';
 import { fitToPage } from '../src/engine/stroke-renderer';
-import { drawPdfPage } from '../src/export/notebook-export';
+import { drawPdfPage, MAX_TEXT_RASTER_PIXELS, MAX_TEXT_RASTER_SIDE, textRasterScale } from '../src/export/notebook-export';
 import { packLossless, PdfDocument, pdfColor, splitRgba } from '../src/export/pdf-writer';
 import { freeName } from '../src/export/export-target';
 import { parsePageRange } from '../src/export/page-range';
@@ -149,6 +149,16 @@ describe('PDF export', () => {
 		} finally {
 			globalThis.CompressionStream = saved;
 		}
+	});
+
+	it('textRasterScale keeps 3x for normal boxes and lowers it for huge ones', () => {
+		assert.equal(textRasterScale(300, 100), 3);
+		const wide = textRasterScale(20000, 50)!;
+		assert.ok(Math.ceil(20000 * wide) <= MAX_TEXT_RASTER_SIDE);
+		const big = textRasterScale(15000, 15000)!;
+		assert.ok(15000 * big * 15000 * big <= MAX_TEXT_RASTER_PIXELS * 1.0001);
+		assert.equal(textRasterScale(0, 10), null);
+		assert.equal(textRasterScale(100, NaN), null);
 	});
 
 	it('draws text boxes in the layer order', () => {

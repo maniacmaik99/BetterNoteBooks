@@ -30,6 +30,25 @@ const PNG_SCALE = 2;
 const PDF_PICTURE_SCALE = 2;
 /** Text boxes in a PDF are pictures at this many pixels per page unit (about 288 dpi). */
 const PDF_TEXT_SCALE = 3;
+/** Largest text-box picture: longest side and pixel count (a crafted box must not abort the export). */
+export const MAX_TEXT_RASTER_SIDE = 16384;
+export const MAX_TEXT_RASTER_PIXELS = 64e6;
+
+/**
+ * Pixels per page unit for a box picture: PDF_TEXT_SCALE, lowered for a box
+ * that would exceed the limits; null for a box without a usable size.
+ */
+export function textRasterScale(width: number, height: number, scale = PDF_TEXT_SCALE): number | null {
+	if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return null;
+	const s = Math.min(
+		scale,
+		MAX_TEXT_RASTER_SIDE / width,
+		MAX_TEXT_RASTER_SIDE / height,
+		Math.sqrt(MAX_TEXT_RASTER_PIXELS / (width * height)),
+	);
+	return s > 0 ? s : null;
+}
+
 /** Longest image side in a PDF: enough for print without huge files. */
 const MAX_EXPORT_SIDE = 2400;
 
@@ -159,20 +178,27 @@ async function rasteriseTexts(texts: PageText[]): Promise<PdfTextBox[]> {
 		const measure = canvasMeasure(ctx);
 		const stack = defaultFontStack();
 		for (const at of texts) {
-			const layout = boxLayout(at, measure, stack);
-			const width = (canvas.width = Math.max(1, Math.ceil(layout.width * PDF_TEXT_SCALE)));
-			const height = (canvas.height = Math.max(1, Math.ceil(layout.height * PDF_TEXT_SCALE)));
-			ctx.setTransform(PDF_TEXT_SCALE, 0, 0, PDF_TEXT_SCALE, 0, 0);
-			drawTextBox(ctx, { ...at, x: 0, y: 0, rotation: 0 }, layout);
-			const { rgb, alpha } = splitRgba(ctx.getImageData(0, 0, width, height).data, width, height);
-			// The canvas pixels are not needed any more while the box is compressed
-			canvas.width = 0;
-			canvas.height = 0;
-			result.push({
-				image: await packLossless(width, height, rgb, alpha),
-				at,
-				box: { x: at.x, y: at.y, width: width / PDF_TEXT_SCALE, height: height / PDF_TEXT_SCALE },
-			});
+			// One broken box (damaged data) is left out; the export goes on
+			try {
+				const layout = boxLayout(at, measure, stack);
+				const scale = textRasterScale(layout.width, layout.height);
+				if (scale === null) continue;
+				const width = (canvas.width = Math.max(1, Math.ceil(layout.width * scale)));
+				const height = (canvas.height = Math.max(1, Math.ceil(layout.height * scale)));
+				ctx.setTransform(scale, 0, 0, scale, 0, 0);
+				drawTextBox(ctx, { ...at, x: 0, y: 0, rotation: 0 }, layout);
+				const { rgb, alpha } = splitRgba(ctx.getImageData(0, 0, width, height).data, width, height);
+				// The canvas pixels are not needed any more while the box is compressed
+				canvas.width = 0;
+				canvas.height = 0;
+				result.push({
+					image: await packLossless(width, height, rgb, alpha),
+					at,
+					box: { x: at.x, y: at.y, width: width / scale, height: height / scale },
+				});
+			} catch (err) {
+				console.error('BetterNoteBooks: a text box could not be exported', err);
+			}
 		}
 	} finally {
 		canvas.width = 0;
