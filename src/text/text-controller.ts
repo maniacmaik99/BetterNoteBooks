@@ -156,6 +156,16 @@ interface Session {
 const active: { controller: TextBoxController | null } = { controller: null };
 
 /**
+ * A key shortcut for the open text box (Mod+B/I/U, undo, redo) while its
+ * editor has the focus; true when handled. The notebook view calls it from
+ * its keymap scope: Obsidian's own hotkeys (Mod+B = toggle bold) would take
+ * the key before the editor sees it.
+ */
+export function textEditorShortcut(e: KeyboardEvent): boolean {
+	return active.controller?.shortcut(e) ?? false;
+}
+
+/**
  * The Text tool on one page: creates, opens and commits boxes and runs the
  * frame (move, width, rotate) and the formatting bar.
  */
@@ -167,6 +177,13 @@ export class TextBoxController {
 	private typingTimer: number | null = null;
 
 	constructor(private deps: TextControllerDeps) {}
+
+	/** See textEditorShortcut. */
+	shortcut(e: KeyboardEvent): boolean {
+		const editor = this.session?.editor;
+		if (!editor || !editor.el.contains(editor.el.ownerDocument.activeElement)) return false;
+		return editor.handleShortcut(e);
+	}
 
 	isEditing(): string | null {
 		return this.session?.id ?? null;

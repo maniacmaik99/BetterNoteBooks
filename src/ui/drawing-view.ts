@@ -41,7 +41,7 @@ import { ImageFiles, downscaleImage, mimeForExtension } from '../storage/image-f
 import { ZoomController } from './zoom-controller';
 import { PromptModal } from './prompt-modal';
 import { LassoPopover } from './lasso-popover';
-import { textDefaultsOf } from '../text/text-controller';
+import { textDefaultsOf, textEditorShortcut } from '../text/text-controller';
 import { mergeOpenTexts } from '../text/text-session';
 import {
 	PenPopover,
@@ -144,12 +144,15 @@ export class DrawingView extends TextFileView {
 			const el = this.containerEl.ownerDocument.activeElement;
 			return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el as HTMLElement | null)?.isContentEditable === true;
 		};
-		const undo = (): boolean => {
+		// In an open text box the keys are the box's own: its undo history and its formats
+		const undo = (evt: KeyboardEvent): boolean => {
+			if (textEditorShortcut(evt)) return false;
 			if (typing()) return true;
 			this.historyStep(false);
 			return false;
 		};
-		const redo = (): boolean => {
+		const redo = (evt: KeyboardEvent): boolean => {
+			if (textEditorShortcut(evt)) return false;
 			if (typing()) return true;
 			this.historyStep(true);
 			return false;
@@ -157,6 +160,8 @@ export class DrawingView extends TextFileView {
 		this.scope.register(['Mod'], 'z', undo);
 		this.scope.register(['Mod', 'Shift'], 'z', redo);
 		this.scope.register(['Mod'], 'y', redo);
+		// Obsidian's hotkeys (Mod+B toggle bold, Mod+I italics) would take these before the text box
+		for (const key of ['b', 'i', 'u']) this.scope.register(['Mod'], key, (evt) => !textEditorShortcut(evt));
 
 		this.stylusOnlyMode = plugin.settings?.stylusOnlyMode ?? false;
 
@@ -288,8 +293,8 @@ export class DrawingView extends TextFileView {
 
 		void this.loadImageFiles();
 
-		// Only into the same notebook reloaded (page ids match), never into another file
-		const kept = this.engine !== oldEngine && mergeOpenTexts(this.engine.getPages(), openEdits) > 0;
+		// Only into the same notebook reloaded (not a file being opened: clear; page ids match)
+		const kept = !clear && this.engine !== oldEngine && mergeOpenTexts(this.engine.getPages(), openEdits) > 0;
 
 		if (this.rootContainerEl) {
 			this.sidebar?.setEngine(this.engine);
@@ -522,9 +527,10 @@ export class DrawingView extends TextFileView {
 		}
 		this.renderToolbar();
 		this.sidebar?.refreshAll();
-		this.pageCanvases.forEach((pc) => {
+		this.pageCanvases.forEach((pc, pageId) => {
 			pc.updateHeader();
-			pc.onLanguageChanged();
+			// Callout default titles are drawn in the language: thumbnails too
+			if (pc.onLanguageChanged()) this.sidebar?.invalidatePage(pageId);
 		});
 		this.updateNotebookTitleUI();
 		this.updatePageIndicator();

@@ -43,6 +43,39 @@ const HISTORY_LIMIT = 100;
 /** Typing within this time is one undo step. */
 const TYPING_MERGE_MS = 1000;
 
+export type ShortcutAction = 'bold' | 'italic' | 'underline' | 'undo' | 'redo';
+
+/** The editor's own key shortcut of a keydown (Mod+B/I/U, Mod+Z, Mod+Shift+Z, Mod+Y), or null. */
+export function shortcutAction(e: { key: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }): ShortcutAction | null {
+	if (!(e.ctrlKey || e.metaKey) || e.altKey) return null;
+	const key = e.key.toLowerCase();
+	if (key === 'b' && !e.shiftKey) return 'bold';
+	if (key === 'i' && !e.shiftKey) return 'italic';
+	if (key === 'u' && !e.shiftKey) return 'underline';
+	if (key === 'z') return e.shiftKey ? 'redo' : 'undo';
+	if (key === 'y' && !e.shiftKey) return 'redo';
+	return null;
+}
+
+/**
+ * The text a composition inserted: between `at` (the caret when it began)
+ * and the unchanged text after it. Found from the text before and after,
+ * not from the caret, which may be in an intermediate place. Null when the
+ * text around `at` changed (the keyboard rewrote a word) or nothing was added.
+ */
+export function composedRange(before: TextBlock[], after: TextBlock[], at: Pos): Range | null {
+	if (before.length !== after.length) return null;
+	const b = before[at.block];
+	const a = after[at.block];
+	if (!b || !a) return null;
+	const was = model.blockText(b);
+	const now = model.blockText(a);
+	const tail = was.length - at.offset;
+	if (at.offset > was.length || now.length <= was.length) return null;
+	if (now.slice(0, at.offset) !== was.slice(0, at.offset) || now.slice(now.length - tail) !== was.slice(at.offset)) return null;
+	return { start: at, end: { block: at.block, offset: now.length - tail } };
+}
+
 function mini(n: Node): MiniNode {
 	return n as unknown as MiniNode;
 }
@@ -82,6 +115,11 @@ export class TextEditor {
 	private renderDeferred = false;
 	/** Model edits asked for during a composition; run on the composed text at its end. */
 	private deferredEdits: ((blocks: TextBlock[], sel: Range) => TextBlock[])[] = [];
+	/** A composition ended; its text is read once the browser has committed it (see finishComposition). */
+	private finishing: { done: boolean; at: Pos | null; pending: Pending | null } | null = null;
+	private finishTimer: number | null = null;
+	/** Keydowns already handled through the view's keymap scope (Obsidian takes Mod+B before the editor). */
+	private handledKeys = new WeakSet<KeyboardEvent>();
 	private lastSel: Range = { start: { block: 0, offset: 0 }, end: { block: 0, offset: 0 } };
 	private undoStack: Snapshot[] = [];
 	private redoStack: Snapshot[] = [];
@@ -190,7 +228,27 @@ export class TextEditor {
 		}
 	}
 
+	/**
+	 * A key shortcut that Obsidian's keymap gets before the editor (Mod+B is
+	 * "toggle bold" in Markdown): the view's scope passes it here. True when
+	 * handled; the same event then reaches onKeyDown and is ignored there.
+	 */
+	handleShortcut(e: KeyboardEvent): boolean {
+		if (e.isComposing || this.composing) return false;
+		const action = shortcutAction(e);
+		if (!action) return false;
+		this.handledKeys.add(e);
+		e.preventDefault();
+		if (action === 'undo') this.restore(this.undoStack, this.redoStack);
+		else if (action === 'redo') this.restore(this.redoStack, this.undoStack);
+		else this.applyMark({ [action]: true });
+		return true;
+	}
+
 	destroy(): void {
+		if (this.finishTimer !== null) window.clearTimeout(this.finishTimer);
+		this.finishTimer = null;
+		this.finishing = null;
 		for (const c of this.cleanups) c();
 		this.cleanups = [];
 		this.el.remove();
@@ -421,7 +479,8 @@ export class TextEditor {
 	}
 
 	private onBeforeInput(e: InputEvent): void {
-		if (e.isComposing || this.composing) return;
+		// The commit of a composition is the browser's; the marks follow in finishComposition
+		if (e.isComposing || this.composing || this.finishing) return;
 		if (e.inputType === 'insertFromDrop') {
 			e.preventDefault();
 			this.onDrop(e);
@@ -504,14 +563,32 @@ export class TextEditor {
 	 */
 	private onCompositionEnd(e: CompositionEvent): void {
 		this.composing = false;
-		const done = !!e.data;
-		const at = this.pendingAt;
-		const pending = this.hasPending() ? { ...this.pending } : null;
-		this.sync(done, (blocks, sel) => {
-			if (!done || !pending || !at || !collapsed(sel)) return null;
-			if (sel.end.block !== at.block || sel.end.offset <= at.offset) return null;
+		this.finishing = { done: !!e.data, at: this.pendingAt, pending: this.hasPending() ? { ...this.pending } : null };
+		// The browser may still commit the text (an input after compositionend): read the DOM after that
+		if (this.finishTimer !== null) window.clearTimeout(this.finishTimer);
+		this.finishTimer = window.setTimeout(() => this.finishComposition(), 0);
+	}
+
+	/**
+	 * After a composition (also Android keyboards composing Latin text), from
+	 * a fresh read of the DOM: the composed text gets the pending marks (bold
+	 * or a colour chosen at the caret, a preset's italic, the reset after a
+	 * shortcut), then the shortcuts and the edits that waited for it run. A
+	 * cancelled composition (no data) applies no shortcut and no marks.
+	 */
+	private finishComposition(): void {
+		if (this.finishTimer !== null) window.clearTimeout(this.finishTimer);
+		this.finishTimer = null;
+		const f = this.finishing;
+		this.finishing = null;
+		if (!f || this.composing) return;
+		const before = this.blocks;
+		this.sync(f.done, (blocks) => {
+			if (!f.done || !f.pending || !f.at) return null;
+			const range = composedRange(before, blocks, f.at);
+			if (!range) return null;
 			this.clearPending();
-			return model.setMarks(blocks, { start: at, end: sel.end }, pending);
+			return model.setMarks(blocks, range, f.pending);
 		});
 		const edits = this.deferredEdits;
 		this.deferredEdits = [];
@@ -528,13 +605,16 @@ export class TextEditor {
 
 	private onInput(e: InputEvent): void {
 		if (e.isComposing || this.composing) return;
+		if (this.finishing) {
+			// The input that commits the composition: now the DOM holds the final text
+			this.finishComposition();
+			return;
+		}
 		this.sync(e.inputType === 'insertText');
 	}
 
 	private onKeyDown(e: KeyboardEvent): void {
-		if (e.isComposing) return;
-		const mod = e.ctrlKey || e.metaKey;
-		const key = e.key.toLowerCase();
+		if (e.isComposing || this.handledKeys.has(e)) return;
 		if (e.key === 'Escape') {
 			e.preventDefault();
 			e.stopPropagation();
@@ -544,13 +624,9 @@ export class TextEditor {
 			e.stopPropagation();
 			if (e.shiftKey) this.outdent();
 			else this.indent();
-		} else if (mod && !e.altKey && (key === 'b' || key === 'i' || key === 'u')) {
-			e.preventDefault();
-			this.applyMark(key === 'b' ? { bold: true } : key === 'i' ? { italic: true } : { underline: true });
-		} else if (mod && !e.altKey && (key === 'z' || key === 'y')) {
-			e.preventDefault();
-			if (key === 'y' || e.shiftKey) this.restore(this.redoStack, this.undoStack);
-			else this.restore(this.undoStack, this.redoStack);
+		} else {
+			// Reached only where no keymap took the key first (outside Obsidian's view scope)
+			this.handleShortcut(e);
 		}
 	}
 
