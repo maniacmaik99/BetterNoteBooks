@@ -1,5 +1,7 @@
 import { frontImageOverlaps, splitImageLayers } from '../utils/image-layers';
 import { PdfBackgroundSlot } from './pdf-background-slot';
+import { canvasMeasure, defaultFontStack, drawTextLayer, textBoxBounds } from '../text/text-render';
+import { layoutCached, Measure } from '../text/text-layout';
 import { LongPress } from './long-press';
 import { dragEllipseHandle, scaleEllipse } from '../utils/ellipse-edit';
 import { pageAreaInView, placeFloatingBar } from '../utils/floating-bar';
@@ -160,6 +162,10 @@ export class PageCanvas {
 	private liveCtx: CanvasRenderingContext2D | null = null;
 	private liveDrawnRect: Rect | null = null;
 	private liveFrame: number | null = null;
+
+	// Text boxes: the one being edited is shown by the editor, not the canvas
+	private editingTextId: string | null = null;
+	private textMeasure: Measure | null = null;
 
 	// Undo edit session (nestable)
 	private editDepth = 0;
@@ -489,6 +495,27 @@ export class PageCanvas {
 		this.pendingRect = null;
 	}
 
+	/** Hides the box being edited (null: none) and redraws. */
+	public setEditingTextId(id: string | null): void {
+		if (this.editingTextId === id) return;
+		this.editingTextId = id;
+		this.requestRedraw(null);
+	}
+
+	private measureText(): Measure {
+		this.textMeasure ??= canvasMeasure(this.ctx);
+		return this.textMeasure;
+	}
+
+	/** Whether a front text box overlaps `rect` (new ink there must be redrawn under it). */
+	private frontTextOverlaps(rect: Rect): boolean {
+		const texts = this.page.texts;
+		if (!texts?.length) return false;
+		const measure = this.measureText();
+		const stack = defaultFontStack();
+		return texts.some((t) => t.layer === 'front' && rectsIntersect(textBoxBounds(t, layoutCached(t, measure, stack)), rect));
+	}
+
 	/** Full redraw (kept for callers outside the canvas, e.g. undo). */
 	public redrawAll(): void {
 		this.requestRedraw(null);
@@ -578,6 +605,10 @@ export class PageCanvas {
 			}
 		};
 		drawImages(layers.behind);
+		const texts = this.page.texts ?? [];
+		const stack = texts.length ? defaultFontStack() : '';
+		const skip = this.editingTextId ?? undefined;
+		if (texts.length) drawTextLayer(ctx, texts, 'behind', this.measureText(), stack, skip, area);
 
 		// Highlighters are layered underneath pen strokes (GoodNotes behaviour)
 		const strokes = this.page.strokes;
@@ -594,6 +625,7 @@ export class PageCanvas {
 			}
 		}
 		drawImages(layers.front);
+		if (texts.length) drawTextLayer(ctx, texts, 'front', this.measureText(), stack, skip, area);
 		ctx.restore();
 	}
 
@@ -1334,11 +1366,11 @@ export class PageCanvas {
 		this.endEdit();
 
 		// Paint the committed stroke before clearing the live layer, so nothing flickers.
-		// New pen strokes are on top of everything but images in front and can be drawn
+		// New pen strokes are on top of everything but images and text in front and can be drawn
 		// directly; highlighters, shapes and strokes under a front image need the region
 		// redrawn to keep the layering right.
 		const bbox = stroke.bbox;
-		const underImage = !!bbox && frontImageOverlaps(bbox, this.page.images);
+		const underImage = !!bbox && (frontImageOverlaps(bbox, this.page.images) || this.frontTextOverlaps(bbox));
 		if (!shape && !underImage && stroke.style.tool !== 'highlighter' && this.isVisible && this.canvas.width > 0) {
 			this.ctx.save();
 			this.ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);

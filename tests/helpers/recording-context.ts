@@ -7,6 +7,7 @@ export interface Call {
 	globalAlpha: unknown;
 	globalCompositeOperation: unknown;
 	lineWidth: unknown;
+	font: unknown;
 }
 
 /** A 2D context that accepts every call and logs it. */
@@ -19,6 +20,9 @@ export function recordingContext(width = 100, height = 100): { ctx: CanvasRender
 		globalAlpha: 1,
 		globalCompositeOperation: 'source-over',
 		lineWidth: 1,
+		font: '10px sans-serif',
+		// Not logged: a fixed 6 px per character is enough for layout in tests
+		measureText: (text: string) => ({ width: text.length * 6 }),
 	};
 	const ctx = new Proxy(values, {
 		get: (target, prop: string) => {
@@ -32,6 +36,7 @@ export function recordingContext(width = 100, height = 100): { ctx: CanvasRender
 					globalAlpha: target.globalAlpha,
 					globalCompositeOperation: target.globalCompositeOperation,
 					lineWidth: target.lineWidth,
+					font: target.font,
 				});
 			};
 		},

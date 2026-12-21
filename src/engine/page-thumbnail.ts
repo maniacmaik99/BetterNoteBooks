@@ -4,6 +4,7 @@ import type { App } from 'obsidian';
 import { NotebookPage, PageImage, Stroke } from '../types';
 import { pageDimensions } from '../utils/geometry';
 import { pdfSourceFor } from '../pdf/pdf-source';
+import { canvasMeasure, defaultFontStack, drawTextLayer } from '../text/text-render';
 import { applyStrokeStyle, drawBackgroundPattern, drawGeometricShape, drawStroke, fitToPage } from './stroke-renderer';
 
 /** Thumbnail width in CSS pixels. */
@@ -185,7 +186,7 @@ export class PageThumbnails {
 }
 
 /**
- * Draws a complete page (paper, pattern, images, strokes) at `scale` device
+ * Draws a complete page (paper, pattern, images, text boxes, strokes) at `scale` device
  * pixels per page unit. `thin` = small preview: strokes become simple lines
  * at least one device pixel wide, because real widths would break up.
  */
@@ -228,6 +229,10 @@ export function drawWholePage(
 		}
 	};
 	drawImages(layers.behind);
+	const texts = page.texts ?? [];
+	const measure = texts.length ? canvasMeasure(ctx) : null;
+	const stack = texts.length ? defaultFontStack() : '';
+	if (measure) drawTextLayer(ctx, texts, 'behind', measure, stack);
 	// Highlighters go underneath pen strokes, like on the page itself
 	const minWidth = 1 / scale;
 	for (const pass of [true, false]) {
@@ -238,6 +243,7 @@ export function drawWholePage(
 		}
 	}
 	drawImages(layers.front);
+	if (measure) drawTextLayer(ctx, texts, 'front', measure, stack);
 	ctx.setTransform(1, 0, 0, 1, 0, 0);
 	ctx.globalAlpha = 1;
 	ctx.globalCompositeOperation = 'source-over';

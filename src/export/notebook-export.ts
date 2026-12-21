@@ -2,7 +2,9 @@ import { App, TFile } from 'obsidian';
 import { drawWholePage } from '../engine/page-thumbnail';
 import { drawBackgroundPattern, drawStroke, fitToPage } from '../engine/stroke-renderer';
 import { mimeForExtension } from '../storage/image-files';
-import { NotebookPage, PageImage } from '../types';
+import { NotebookPage, PageImage, PageText } from '../types';
+import { layoutCached } from '../text/text-layout';
+import { canvasMeasure, defaultFontStack, drawTextBox } from '../text/text-render';
 import { pageDimensions } from '../utils/geometry';
 import type { ExportTarget } from './export-target';
 import { PdfDocument, PdfImage, PdfPage } from './pdf-writer';
@@ -26,6 +28,8 @@ export interface ExportOptions {
 const PNG_SCALE = 2;
 /** Resolution of PDF pages exported as pictures (encrypted originals): about 200 dpi. */
 const PDF_PICTURE_SCALE = 2;
+/** Text boxes in a PDF are pictures at this many pixels per page unit (about 288 dpi). */
+const PDF_TEXT_SCALE = 3;
 /** Longest image side in a PDF: enough for print without huge files. */
 const MAX_EXPORT_SIDE = 2400;
 
@@ -95,31 +99,87 @@ async function buildPdf(
 			const image = await images.forPdf(at, at.width);
 			if (image) placed.push({ image, at });
 		}
-		drawPdfPage(out, page, placed, options.withPattern);
+		drawPdfPage(out, page, placed, options.withPattern, rasteriseTexts(page.texts ?? []));
 		options.onProgress?.(++done, options.pages.length);
 		await nextTask();
 	}
 	return pdf.build();
 }
 
-/** Same layer order as on screen: paper, images, highlighter, ink, images in front. */
+export interface PdfTextBox {
+	image: PdfImage;
+	at: PageText;
+	/** Unrotated place of the picture on the page. */
+	box: { x: number; y: number; width: number; height: number };
+}
+
+/**
+ * Same layer order as on screen: paper, images behind, text behind,
+ * highlighter, ink, images in front, text in front.
+ */
 export function drawPdfPage(
 	out: PdfPage,
 	page: NotebookPage,
 	images: { image: PdfImage; at: PageImage }[],
 	withPattern: boolean,
+	texts: PdfTextBox[] = [],
 ): void {
 	const { width, height } = out;
 	if (withPattern) drawBackgroundPattern(out, page.background, width, height, { minX: 0, minY: 0, maxX: width, maxY: height });
 	const behind = images.filter(({ at }) => at.layer !== 'front');
 	const front = images.filter(({ at }) => at.layer === 'front');
+	const drawTexts = (front: boolean) => {
+		for (const { image, at, box } of texts) {
+			if ((at.layer === 'front') === front) out.drawImage(image, box.x, box.y, box.width, box.height, at.rotation ?? 0);
+		}
+	};
 	for (const { image, at } of behind) out.drawImage(image, at.x, at.y, at.width, at.height, at.rotation ?? 0);
+	drawTexts(false);
 	for (const highlighter of [true, false]) {
 		for (const stroke of page.strokes) {
 			if ((stroke.style.tool === 'highlighter') === highlighter) drawStroke(out, stroke, false, false);
 		}
 	}
 	for (const { image, at } of front) out.drawImage(image, at.x, at.y, at.width, at.height, at.rotation ?? 0);
+	drawTexts(true);
+}
+
+/** Each box as a lossless picture at PDF_TEXT_SCALE, unrotated (the PDF turns it). */
+function rasteriseTexts(texts: PageText[]): PdfTextBox[] {
+	if (texts.length === 0) return [];
+	const canvas = createEl('canvas');
+	const result: PdfTextBox[] = [];
+	try {
+		const ctx = canvas.getContext('2d', { willReadFrequently: true });
+		if (!ctx) throw new Error(t('crop_no_context'));
+		const measure = canvasMeasure(ctx);
+		const stack = defaultFontStack();
+		for (const at of texts) {
+			const layout = layoutCached(at, measure, stack);
+			const width = (canvas.width = Math.max(1, Math.ceil(layout.width * PDF_TEXT_SCALE)));
+			const height = (canvas.height = Math.max(1, Math.ceil(layout.height * PDF_TEXT_SCALE)));
+			ctx.setTransform(PDF_TEXT_SCALE, 0, 0, PDF_TEXT_SCALE, 0, 0);
+			drawTextBox(ctx, { ...at, x: 0, y: 0, rotation: 0 }, layout);
+			const pixels = ctx.getImageData(0, 0, width, height).data;
+			const rgb = new Uint8Array(width * height * 3);
+			const alpha = new Uint8Array(width * height);
+			for (let i = 0; i < alpha.length; i++) {
+				rgb[i * 3] = pixels[i * 4]!;
+				rgb[i * 3 + 1] = pixels[i * 4 + 1]!;
+				rgb[i * 3 + 2] = pixels[i * 4 + 2]!;
+				alpha[i] = pixels[i * 4 + 3]!;
+			}
+			result.push({
+				image: { width, height, jpeg: new Uint8Array(0), rgb, alpha },
+				at,
+				box: { x: at.x, y: at.y, width: width / PDF_TEXT_SCALE, height: height / PDF_TEXT_SCALE },
+			});
+		}
+	} finally {
+		canvas.width = 0;
+		canvas.height = 0;
+	}
+	return result;
 }
 
 async function renderPng(app: App, page: NotebookPage, images: ExportImages, withPattern: boolean): Promise<ArrayBuffer> {

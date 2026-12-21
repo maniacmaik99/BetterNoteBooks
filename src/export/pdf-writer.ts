@@ -11,7 +11,10 @@ const PT_PER_PX = 0.75;
 export interface PdfImage {
 	width: number;
 	height: number;
+	/** Empty when `rgb` is set. */
 	jpeg: Uint8Array;
+	/** Lossless pixels, three bytes per pixel, stored Flate-compressed instead of the JPEG. */
+	rgb?: Uint8Array;
 	/** One opacity byte per pixel; left out for opaque images. */
 	alpha?: Uint8Array;
 }
@@ -251,7 +254,8 @@ export class PdfDocument {
 				mask = ` /SMask ${id} 0 R`;
 			}
 			const id = out.reserve();
-			out.stream(id, `${size} /ColorSpace /DeviceRGB /Filter /DCTDecode${mask}`, image.jpeg);
+			if (image.rgb) await out.deflated(id, `${size} /ColorSpace /DeviceRGB${mask}`, image.rgb);
+			else out.stream(id, `${size} /ColorSpace /DeviceRGB /Filter /DCTDecode${mask}`, image.jpeg);
 			imageIds.set(image, id);
 		}
 
