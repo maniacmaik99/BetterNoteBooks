@@ -40,14 +40,14 @@ function validSize(n: unknown): n is number {
 }
 
 /** The run without values that could not be rendered (a crafted notebook must not inject CSS). */
-function safeRun(run: TextRun): TextRun {
+export function safeRun(run: TextRun): TextRun {
 	if (run.size === undefined || validSize(run.size)) return run;
 	const { size: _size, ...rest } = run;
 	return rest;
 }
 
 /** The block with its type, list, indent, level and align checked. */
-function safeBlock(b: TextBlock): TextBlock {
+export function safeBlock(b: TextBlock): TextBlock {
 	const align = b.align && ALIGNS.includes(b.align) ? { align: b.align } : {};
 	const runs = (b.runs.length ? b.runs : [{ text: '' }]).map(safeRun);
 	if (b.type === 'h') return { type: 'h', level: b.level === 2 || b.level === 3 ? b.level : 1, ...align, runs };

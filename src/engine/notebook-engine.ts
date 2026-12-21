@@ -12,6 +12,7 @@ import {
 } from '../types';
 import { t } from '../i18n';
 import { closestFormat } from '../utils/geometry';
+import { sanitizeTexts } from '../text/text-sanitize';
 
 export function getPageDisplayName(page: NotebookPage): string {
 	if (!page.title) {
@@ -473,6 +474,8 @@ export class NotebookEngine {
 			// Images stored as files get their src at runtime
 			for (const img of p.images) if (typeof img.src !== 'string') img.src = '';
 			if (p.backgroundImage && typeof p.backgroundImage.src !== 'string') p.backgroundImage.src = '';
+			// A crafted or damaged box must not break rendering or the export
+			if (p.texts !== undefined) p.texts = sanitizeTexts(p.texts);
 			if (!p.pageNumber) p.pageNumber = i + 1;
 		}
 		return parsed;

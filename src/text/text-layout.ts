@@ -1,4 +1,4 @@
-import { Align, PageText, TextBlock, TextRun } from '../types';
+import { Align, PageText, TextRun } from '../types';
 import { calloutOf } from './callouts';
 import { cssFont, ptToPx, runSizePx } from './fonts';
 import { blockText, isRtlBlock, listNumbers } from './text-model';

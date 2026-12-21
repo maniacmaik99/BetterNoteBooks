@@ -163,6 +163,20 @@ describe('layout cache (font stack changes, fonts loaded)', () => {
 		clearLayoutCache();
 		assert.notEqual(boxLayout(b, measure, 'B'), b1);
 	});
+
+	it('gives a box that cannot be laid out an empty layout instead of throwing', async () => {
+		const { boxLayout } = await import('../src/text/layout-cache');
+		const broken = { ...box(), blocks: [{ type: 'p', runs: null }] } as unknown as PageText;
+		const error = console.error;
+		console.error = () => {};
+		try {
+			const l = boxLayout(broken, (t: string) => t.length, 'A');
+			assert.equal(l.lines.length, 0);
+			assert.equal(l.width, broken.width);
+		} finally {
+			console.error = error;
+		}
+	});
 });
 
 describe('format bar: panel placement inside the view', () => {
