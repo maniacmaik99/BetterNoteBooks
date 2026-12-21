@@ -53,3 +53,6 @@ export function base64ToArrayBuffer(base64: string): ArrayBuffer {
 	const bytes = Buffer.from(base64, 'base64');
 	return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 }
+
+/** Icons are not drawn in tests. */
+export function setIcon(): void {}
