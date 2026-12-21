@@ -46,7 +46,7 @@ const PARAGRAPH_GAP = 0.4;
 const LIST_INDENT_EM = 1.5;
 const HEADING_FACTORS = [1.6, 1.35, 1.15];
 
-const RTL_CHAR = /[֐-ࣿיִ-﷿ﹰ-﻿]/;
+const RTL_CHAR = new RegExp('[\\u0590-\\u08FF\\uFB1D-\\uFDFF\\uFE70-\\uFEFF]');
 const LTR_CHAR = /\p{L}/u;
 
 function isRtlBlock(text: string): boolean {
