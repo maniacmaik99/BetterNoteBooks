@@ -1,0 +1,182 @@
+import { TextBlock, TextRun } from '../types';
+import { Mark, Pos, blockText, listNumbers, mapRuns, normalize, sliceRuns } from './text-model';
+
+function indentOf(spaces: string): 0 | 1 | 2 {
+	return Math.min(2, Math.floor(spaces.length / 2)) as 0 | 1 | 2;
+}
+
+/** Closing index of a single `*` marker, or -1. */
+function findItalicClose(s: string, from: number): number {
+	for (let i = from; i < s.length; i++) {
+		if (s[i] !== '*') continue;
+		if (s[i + 1] === '*') {
+			i++;
+			continue;
+		}
+		return /\s/.test(s[i - 1] ?? ' ') ? -1 : i;
+	}
+	return -1;
+}
+
+function parseInline(s: string, base: Mark = {}): TextRun[] {
+	const runs: TextRun[] = [];
+	let literal = '';
+	const flush = () => {
+		if (literal) runs.push({ text: literal, ...base });
+		literal = '';
+	};
+	let i = 0;
+	while (i < s.length) {
+		if (s[i] === '*') {
+			const marker = s.startsWith('***', i) ? '***' : s.startsWith('**', i) ? '**' : '*';
+			const next = s[i + marker.length] ?? ' ';
+			let close = -1;
+			if (!/[\s*]/.test(next)) {
+				close = marker === '*' ? findItalicClose(s, i + 1) : s.indexOf(marker, i + marker.length);
+				if (close >= 0 && /\s/.test(s[close - 1] ?? ' ')) close = -1;
+			}
+			if (close > i + marker.length - 1 && close >= 0) {
+				flush();
+				const mark: Mark = { ...base };
+				if (marker !== '*') mark.bold = true;
+				if (marker !== '**') mark.italic = true;
+				runs.push(...parseInline(s.slice(i + marker.length, close), mark));
+				i = close + marker.length;
+				continue;
+			}
+			literal += marker;
+			i += marker.length;
+			continue;
+		}
+		literal += s[i];
+		i++;
+	}
+	flush();
+	return runs.length > 0 ? runs : [{ text: '' }];
+}
+
+function parseLine(line: string): TextBlock {
+	const l = line.replace(/\t/g, '  ').replace(/\r$/, '');
+	let m = /^(#{1,3}) (.*)$/.exec(l);
+	if (m) return { type: 'h', level: m[1]!.length as 1 | 2 | 3, runs: parseInline(m[2]!) };
+	m = /^( *)[-*+] \[( |x|X)\] (.*)$/.exec(l);
+	if (m) {
+		return {
+			type: 'li',
+			list: 'check',
+			indent: indentOf(m[1]!),
+			checked: m[2] !== ' ',
+			runs: parseInline(m[3]!),
+		};
+	}
+	m = /^( *)[-*+] (.*)$/.exec(l);
+	if (m) return { type: 'li', list: 'bullet', indent: indentOf(m[1]!), runs: parseInline(m[2]!) };
+	m = /^( *)\d+[.)] (.*)$/.exec(l);
+	if (m) return { type: 'li', list: 'number', indent: indentOf(m[1]!), runs: parseInline(m[2]!) };
+	return { type: 'p', runs: parseInline(l) };
+}
+
+export function fromMarkdown(md: string): TextBlock[] {
+	return normalize(md.split('\n').map(parseLine));
+}
+
+function runToMarkdown(r: TextRun): string {
+	const marker = (r.bold ? '**' : '') + (r.italic ? '*' : '');
+	if (!marker) return r.text;
+	const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(r.text)!;
+	if (m[2] === '') return r.text;
+	const close = marker.split('').reverse().join('');
+	return `${m[1]}${marker}${m[2]}${close}${m[3]}`;
+}
+
+export function toMarkdown(blocks: TextBlock[]): string {
+	const numbers = listNumbers(blocks);
+	return blocks
+		.map((b, i) => {
+			const text = b.runs.map(runToMarkdown).join('');
+			if (b.type === 'h') return `${'#'.repeat(b.level)} ${text}`;
+			if (b.type === 'p') return text;
+			const pad = '  '.repeat(b.indent);
+			if (b.list === 'bullet') return `${pad}- ${text}`;
+			if (b.list === 'check') return `${pad}- [${b.checked ? 'x' : ' '}] ${text}`;
+			return `${pad}${numbers[i] ?? 1}. ${text}`;
+		})
+		.join('\n');
+}
+
+function replaceBlock(blocks: TextBlock[], at: number, b: TextBlock): TextBlock[] {
+	return blocks.map((x, i) => (i === at ? b : x));
+}
+
+/** Line-start shortcut: removes the marker and changes the block type. */
+function lineStartShortcut(
+	blocks: TextBlock[],
+	pos: Pos,
+	b: TextBlock,
+	before: string,
+): { blocks: TextBlock[]; pos: Pos } | null {
+	let changed: TextBlock | null = null;
+	const align = b.align ? { align: b.align } : {};
+	const runs = normalize([{ ...b, runs: sliceRuns(b.runs, pos.offset, Infinity) }])[0]!.runs;
+	if (b.type === 'p') {
+		const h = /^(#{1,3}) $/.exec(before);
+		if (h) changed = { type: 'h', level: h[1]!.length as 1 | 2 | 3, ...align, runs };
+		else if (before === '- ' || before === '* ') {
+			changed = { type: 'li', list: 'bullet', indent: 0, ...align, runs };
+		} else if (before === '- [ ] ' || before === '* [ ] ') {
+			changed = { type: 'li', list: 'check', indent: 0, checked: false, ...align, runs };
+		} else if (/^\d+\. $/.test(before)) {
+			changed = { type: 'li', list: 'number', indent: 0, ...align, runs };
+		}
+	} else if (b.type === 'li' && b.list === 'bullet' && /^\[( |x)\] $/.test(before)) {
+		// "- " already made a bullet; "[ ] " typed after it makes it a checkbox.
+		changed = { ...b, list: 'check', checked: before[1] === 'x', runs };
+	}
+	if (!changed) return null;
+	return { blocks: replaceBlock(blocks, pos.block, changed), pos: { block: pos.block, offset: 0 } };
+}
+
+const BOLD_END = /\*\*([^*\s](?:[^*]*[^*\s])?)\*\*$/;
+const ITALIC_END = /(^|[^*])\*([^*\s](?:[^*]*[^*\s])?)\*$/;
+
+/**
+ * Called after typing. Detects the Markdown shortcuts at the caret and
+ * returns the changed blocks and caret, or null if nothing applies.
+ */
+export function applyShortcuts(
+	blocks: TextBlock[],
+	pos: Pos,
+): { blocks: TextBlock[]; pos: Pos } | null {
+	const b = blocks[pos.block];
+	if (!b) return null;
+	const before = blockText(b).slice(0, pos.offset);
+	const lineStart = lineStartShortcut(blocks, pos, b, before);
+	if (lineStart) return lineStart;
+
+	let markLen: number;
+	let inner: string;
+	let start: number;
+	let mark: Mark;
+	const bold = BOLD_END.exec(before);
+	if (bold) {
+		markLen = 2;
+		inner = bold[1]!;
+		start = bold.index;
+		mark = { bold: true };
+	} else {
+		const italic = ITALIC_END.exec(before);
+		if (!italic) return null;
+		markLen = 1;
+		inner = italic[2]!;
+		start = italic.index + italic[1]!.length;
+		mark = { italic: true };
+	}
+	const runs = mapRuns(b.runs, start, pos.offset, (mid) =>
+		sliceRuns(mid, markLen, markLen + inner.length).map((r) => ({ ...r, ...mark })),
+	);
+	const out = replaceBlock(blocks, pos.block, { ...b, runs });
+	return {
+		blocks: normalize(out),
+		pos: { block: pos.block, offset: start + inner.length },
+	};
+}
