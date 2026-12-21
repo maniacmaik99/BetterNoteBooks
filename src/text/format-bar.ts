@@ -1,0 +1,419 @@
+import { setIcon } from 'obsidian';
+import { t } from '../i18n';
+import { TranslationDict } from '../i18n/types';
+import { Align, PageText, TextBoxStyle } from '../types';
+import { FONTS } from './fonts';
+import { PRESETS } from './presets';
+import { EditorMarks } from './text-editor';
+import { BlockType, Mark } from './text-model';
+
+/** Common sizes in the size field's dropdown (points). */
+export const FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 72];
+/** Sizes a typed value is kept within (points). */
+export const MIN_FONT_SIZE = 1;
+export const MAX_FONT_SIZE = 400;
+
+const CORNERS: { radius: number; key: keyof TranslationDict }[] = [
+	{ radius: 0, key: 'text_corner_square' },
+	{ radius: 6, key: 'text_corner_slight' },
+	{ radius: 14, key: 'text_corner_round' },
+];
+const BORDER_WIDTHS = [1, 1.5, 2, 3];
+const PADDINGS = [0, 4, 8, 12, 16];
+
+const PRESET_NAMES: Record<string, keyof TranslationDict> = {
+	plain: 'text_preset_plain',
+	note: 'text_preset_note',
+	key: 'text_preset_key',
+	task: 'text_preset_task',
+	warning: 'text_preset_warning',
+	quote: 'text_preset_quote',
+	card: 'text_preset_card',
+};
+
+const BLOCK_TYPES: { key: keyof TranslationDict; type: BlockType }[] = [
+	{ key: 'text_para_normal', type: { type: 'p' } },
+	{ key: 'text_para_h1', type: { type: 'h', level: 1 } },
+	{ key: 'text_para_h2', type: { type: 'h', level: 2 } },
+	{ key: 'text_para_h3', type: { type: 'h', level: 3 } },
+	{ key: 'text_para_bullet', type: { type: 'li', list: 'bullet' } },
+	{ key: 'text_para_number', type: { type: 'li', list: 'number' } },
+	{ key: 'text_para_check', type: { type: 'li', list: 'check' } },
+];
+
+const ALIGNS: { align: Align; icon: string; key: keyof TranslationDict }[] = [
+	{ align: 'left', icon: 'align-left', key: 'text_align_left' },
+	{ align: 'center', icon: 'align-center', key: 'text_align_center' },
+	{ align: 'right', icon: 'align-right', key: 'text_align_right' },
+	{ align: 'justify', icon: 'align-justify', key: 'text_align_justify' },
+];
+
+/** Label of a font in menus; "Default" is Obsidian's text font and translated. */
+export function fontLabel(id: string): string {
+	if (id === 'default') return t('text_font_default');
+	return FONTS.find((f) => f.id === id)?.label ?? id;
+}
+
+export function presetLabel(id: string): string {
+	const key = PRESET_NAMES[id];
+	return key ? t(key) : id;
+}
+
+/** A typed size, kept within limits; null for anything that is not a number. */
+export function parseFontSize(value: string): number | null {
+	const n = Number(value.replace(',', '.'));
+	if (!Number.isFinite(n) || n <= 0) return null;
+	return Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, Math.round(n * 2) / 2));
+}
+
+export interface FormatBarActions {
+	mark(mark: Mark): void;
+	blockType(type: BlockType): void;
+	align(align: Align): void;
+	/** A change to the box design (not a preset). */
+	design(change: Partial<TextBoxStyle>): void;
+	preset(id: string): void;
+	toggleLayer(): void;
+	lock(): void;
+	remove(): void;
+	/** Opens the full colour picker; `done` gets the chosen hex. */
+	pickColor(initial: string, done: (hex: string) => void): void;
+	palette(): string[];
+	/** Gives the keyboard back to the editor after a field or menu took it. */
+	refocus(): void;
+}
+
+let barCount = 0;
+
+/** The bar above an edited text box: selection formats, paragraph, design and box actions. */
+export class TextFormatBar {
+	readonly el: HTMLElement;
+	private box: PageText;
+	private marks: EditorMarks | null = null;
+	private fontSelect: HTMLSelectElement;
+	private sizeInput: HTMLInputElement;
+	private flagButtons = new Map<'bold' | 'italic' | 'underline' | 'strike', HTMLElement>();
+	private colorButton: HTMLElement;
+	private highlightButton: HTMLElement;
+	private layerButton: HTMLElement;
+	private panel: HTMLElement | null = null;
+	private panelOwner: HTMLElement | null = null;
+
+	constructor(
+		parent: HTMLElement,
+		box: PageText,
+		private actions: FormatBarActions,
+	) {
+		this.box = box;
+		const bar = parent.createDiv({ cls: 'betternotebook-shape-floating-bar betternotebook-text-bar' });
+		this.el = bar;
+		bar.addEventListener('pointerdown', (e) => {
+			e.stopPropagation();
+			// Buttons keep the editor's focus and selection; fields need their own
+			const target = e.target as HTMLElement;
+			if (!target.closest('input, select')) e.preventDefault();
+		});
+
+		// Font and size, for the selection
+		this.fontSelect = bar.createEl('select', {
+			cls: 'dropdown betternotebook-text-font',
+			attr: { 'aria-label': t('text_font'), title: t('text_font') },
+		});
+		this.fontSelect.createEl('option', { value: '', text: '' });
+		for (const f of FONTS) this.fontSelect.createEl('option', { value: f.id, text: fontLabel(f.id) });
+		this.fontSelect.addEventListener('change', () => {
+			const id = this.fontSelect.value;
+			if (id) this.actions.mark({ font: id === this.box.fontFamily ? undefined : id });
+			this.actions.refocus();
+		});
+
+		const listId = `betternotebook-text-sizes-${++barCount}`;
+		this.sizeInput = bar.createEl('input', {
+			cls: 'betternotebook-text-size',
+			type: 'text',
+			attr: { list: listId, inputmode: 'decimal', 'aria-label': t('text_size'), title: t('text_size') },
+		});
+		const list = bar.createEl('datalist', { attr: { id: listId } });
+		for (const s of FONT_SIZES) list.createEl('option', { value: String(s) });
+		const applySize = () => {
+			const size = parseFontSize(this.sizeInput.value);
+			if (size === null) {
+				this.showMarks(this.marks);
+				return;
+			}
+			this.actions.mark({ size: size === this.box.fontSize ? undefined : size });
+		};
+		this.sizeInput.addEventListener('change', applySize);
+		this.sizeInput.addEventListener('keydown', (e) => {
+			e.stopPropagation();
+			if (e.key === 'Enter') {
+				e.preventDefault();
+				applySize();
+				this.actions.refocus();
+			} else if (e.key === 'Escape') {
+				e.preventDefault();
+				this.actions.refocus();
+			}
+		});
+		this.sep();
+
+		// Flags
+		const flags: { key: 'bold' | 'italic' | 'underline' | 'strike'; icon: string; label: keyof TranslationDict }[] = [
+			{ key: 'bold', icon: 'bold', label: 'text_bold' },
+			{ key: 'italic', icon: 'italic', label: 'text_italic' },
+			{ key: 'underline', icon: 'underline', label: 'text_underline' },
+			{ key: 'strike', icon: 'strikethrough', label: 'text_strike' },
+		];
+		for (const f of flags) {
+			const btn = this.iconButton(f.icon, t(f.label), () => this.actions.mark({ [f.key]: true }));
+			this.flagButtons.set(f.key, btn);
+		}
+		this.sep();
+
+		// Colours
+		this.colorButton = this.iconButton('baseline', t('text_color'), (btn) =>
+			this.togglePanel(btn, (panel) => this.colorPanel(panel, 'color')),
+		);
+		this.colorButton.addClass('betternotebook-text-color-btn');
+		this.highlightButton = this.iconButton('highlighter', t('text_highlight'), (btn) =>
+			this.togglePanel(btn, (panel) => this.colorPanel(panel, 'highlight')),
+		);
+		this.highlightButton.addClass('betternotebook-text-color-btn');
+		this.sep();
+
+		// Paragraph
+		this.iconButton('pilcrow', t('text_paragraph'), (btn) =>
+			this.togglePanel(btn, (panel) => {
+				panel.addClass('is-list');
+				for (const b of BLOCK_TYPES) {
+					this.panelItem(panel, t(b.key), () => this.actions.blockType(b.type));
+				}
+			}),
+		);
+		this.iconButton('align-left', t('text_align'), (btn) =>
+			this.togglePanel(btn, (panel) => {
+				for (const a of ALIGNS) {
+					const item = this.panelItem(panel, '', () => this.actions.align(a.align));
+					item.setAttr('aria-label', t(a.key));
+					item.setAttr('title', t(a.key));
+					setIcon(item, a.icon);
+				}
+			}),
+		);
+		this.sep();
+
+		this.iconButton('palette', t('text_design'), (btn) => this.togglePanel(btn, (panel) => this.designPanel(panel)));
+		this.sep();
+
+		this.layerButton = this.iconButton('layers', '', () => this.actions.toggleLayer());
+		this.iconButton('lock', t('text_lock'), () => this.actions.lock());
+		const del = this.iconButton('trash-2', t('text_delete'), () => this.actions.remove());
+		del.addClass('is-danger');
+
+		this.showBox(box);
+	}
+
+	/** The selection's formats; a mixed value shows as an empty field. */
+	showMarks(marks: EditorMarks | null): void {
+		this.marks = marks;
+		const font = marks?.font;
+		this.fontSelect.value = font === 'mixed' ? '' : (font ?? this.box.fontFamily);
+		const size = marks?.size;
+		this.sizeInput.value = size === 'mixed' ? '' : String(size ?? this.box.fontSize);
+		for (const [key, btn] of this.flagButtons) btn.toggleClass('is-active', marks?.[key] === true);
+		const swatch = (btn: HTMLElement, value: string | undefined, fallback: string) => {
+			btn.toggleClass('is-mixed', value === 'mixed');
+			btn.setCssProps({ '--bn-swatch': value && value !== 'mixed' ? value : fallback });
+		};
+		swatch(this.colorButton, marks?.color, this.box.color);
+		swatch(this.highlightButton, marks?.highlight, 'transparent');
+	}
+
+	/** The box changed (design, layer, defaults). */
+	showBox(box: PageText): void {
+		this.box = box;
+		const front = box.layer === 'front';
+		const label = front ? t('text_behind') : t('text_front');
+		this.layerButton.setAttr('aria-label', label);
+		this.layerButton.setAttr('title', label);
+		setIcon(this.layerButton, front ? 'send-to-back' : 'bring-to-front');
+		this.showMarks(this.marks);
+		if (this.panel?.hasClass('is-design')) this.designPanel(this.panel);
+	}
+
+	closePanel(): void {
+		this.panel?.remove();
+		this.panel = null;
+		this.panelOwner?.removeClass('is-active');
+		this.panelOwner = null;
+	}
+
+	destroy(): void {
+		this.closePanel();
+		this.el.remove();
+	}
+
+	// ── building blocks ──────────────────────────────────────────────────
+
+	private sep(): void {
+		this.el.createDiv({ cls: 'betternotebook-shape-bar-sep' });
+	}
+
+	private iconButton(icon: string, label: string, onClick: (btn: HTMLElement) => void): HTMLElement {
+		const btn = this.el.createEl('button', {
+			cls: 'betternotebook-shape-bar-btn betternotebook-text-bar-btn',
+			attr: { 'aria-label': label, title: label, type: 'button' },
+		});
+		setIcon(btn, icon);
+		btn.addEventListener('click', (e) => {
+			e.stopPropagation();
+			onClick(btn);
+		});
+		return btn;
+	}
+
+	private togglePanel(owner: HTMLElement, build: (panel: HTMLElement) => void): void {
+		const same = this.panelOwner === owner;
+		this.closePanel();
+		if (same) return;
+		const panel = this.el.createDiv({ cls: 'betternotebook-text-panel' });
+		panel.setCssProps({ '--bn-panel-x': `${owner.offsetLeft}px` });
+		this.panel = panel;
+		this.panelOwner = owner;
+		owner.addClass('is-active');
+		build(panel);
+	}
+
+	private panelItem(parent: HTMLElement, text: string, onClick: () => void, active = false): HTMLElement {
+		const item = parent.createEl('button', {
+			cls: `betternotebook-text-panel-item${active ? ' is-active' : ''}`,
+			text,
+			attr: { type: 'button' },
+		});
+		item.addEventListener('click', (e) => {
+			e.stopPropagation();
+			onClick();
+		});
+		return item;
+	}
+
+	/** Palette swatches plus "none" and "more…". */
+	private swatches(
+		parent: HTMLElement,
+		current: string | undefined,
+		noneLabel: string,
+		pick: (hex: string | undefined) => void,
+	): void {
+		const row = parent.createDiv({ cls: 'betternotebook-text-swatches' });
+		const none = row.createEl('button', {
+			cls: `betternotebook-text-swatch is-none${current ? '' : ' is-active'}`,
+			attr: { type: 'button', 'aria-label': noneLabel, title: noneLabel },
+		});
+		none.addEventListener('click', (e) => {
+			e.stopPropagation();
+			pick(undefined);
+		});
+		for (const hex of this.actions.palette()) {
+			const sw = row.createEl('button', {
+				cls: `betternotebook-text-swatch${current?.toLowerCase() === hex.toLowerCase() ? ' is-active' : ''}`,
+				attr: { type: 'button', 'aria-label': hex, title: hex },
+			});
+			sw.setCssProps({ '--bn-swatch': hex });
+			sw.addEventListener('click', (e) => {
+				e.stopPropagation();
+				pick(hex);
+			});
+		}
+		const more = row.createEl('button', {
+			cls: 'betternotebook-text-swatch is-more',
+			attr: { type: 'button', 'aria-label': t('text_color_more'), title: t('text_color_more') },
+		});
+		setIcon(more, 'plus');
+		more.addEventListener('click', (e) => {
+			e.stopPropagation();
+			this.actions.pickColor(current ?? '#000000', (hex) => pick(hex));
+		});
+	}
+
+	private colorPanel(panel: HTMLElement, key: 'color' | 'highlight'): void {
+		const value = this.marks?.[key];
+		const current = value === 'mixed' ? undefined : value;
+		const none = key === 'color' ? t('text_color_default') : t('text_highlight_none');
+		this.swatches(panel, current, none, (hex) => {
+			this.closePanel();
+			this.actions.mark({ [key]: hex });
+		});
+	}
+
+	private section(parent: HTMLElement, label: string): HTMLElement {
+		parent.createDiv({ cls: 'betternotebook-text-panel-label', text: label });
+		return parent.createDiv({ cls: 'betternotebook-text-panel-row' });
+	}
+
+	private designPanel(panel: HTMLElement): void {
+		panel.empty();
+		panel.addClass('is-design');
+		const style = this.box.style;
+
+		const grid = this.section(panel, t('text_presets'));
+		grid.addClass('betternotebook-text-presets');
+		for (const p of PRESETS) {
+			const btn = grid.createEl('button', {
+				cls: `betternotebook-text-preset${style.preset === p.id ? ' is-active' : ''}`,
+				attr: { type: 'button', title: presetLabel(p.id) },
+			});
+			const sample = btn.createDiv({ cls: 'betternotebook-text-preset-sample', text: 'Aa' });
+			sample.setCssProps({
+				'--bn-swatch-bg': p.style.background ?? 'transparent',
+				'--bn-swatch-border': p.style.borderColor ?? 'transparent',
+				'--bn-swatch-color': p.color,
+				'--bn-swatch-radius': `${Math.min(p.style.radius, 8)}px`,
+			});
+			sample.toggleClass('is-italic', !!p.italic);
+			btn.createDiv({ cls: 'betternotebook-text-preset-name', text: presetLabel(p.id) });
+			btn.addEventListener('click', (e) => {
+				e.stopPropagation();
+				this.actions.preset(p.id);
+			});
+		}
+
+		const corners = this.section(panel, t('text_corner'));
+		for (const c of CORNERS) {
+			this.panelItem(corners, t(c.key), () => this.actions.design({ radius: c.radius }), style.radius === c.radius);
+		}
+
+		this.section(panel, t('text_border'));
+		this.swatches(panel, style.borderWidth > 0 ? style.borderColor : undefined, t('text_none'), (hex) =>
+			this.actions.design(
+				hex ? { borderColor: hex, borderWidth: style.borderWidth > 0 ? style.borderWidth : 1.5 } : { borderColor: undefined, borderWidth: 0 },
+			),
+		);
+		const widths = this.section(panel, t('text_border_width'));
+		for (const w of BORDER_WIDTHS) {
+			this.panelItem(
+				widths,
+				String(w),
+				() => this.actions.design({ borderWidth: w, borderColor: style.borderColor ?? this.box.color }),
+				style.borderWidth === w,
+			);
+		}
+
+		this.section(panel, t('text_background'));
+		this.swatches(panel, style.background, t('text_none'), (hex) => this.actions.design({ background: hex }));
+		const opacity = this.section(panel, t('text_opacity'));
+		const range = opacity.createEl('input', {
+			type: 'range',
+			cls: 'betternotebook-text-opacity',
+			attr: { min: '0', max: '100', step: '5', 'aria-label': t('text_opacity') },
+		});
+		range.value = String(Math.round(style.backgroundOpacity * 100));
+		const value = opacity.createSpan({ cls: 'betternotebook-text-opacity-value', text: `${range.value} %` });
+		range.addEventListener('input', () => value.setText(`${range.value} %`));
+		range.addEventListener('change', () => this.actions.design({ backgroundOpacity: Number(range.value) / 100 }));
+
+		const padding = this.section(panel, t('text_padding'));
+		for (const p of PADDINGS) {
+			this.panelItem(padding, String(p), () => this.actions.design({ padding: p }), style.padding === p);
+		}
+	}
+}

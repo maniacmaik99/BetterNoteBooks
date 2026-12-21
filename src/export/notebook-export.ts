@@ -3,7 +3,7 @@ import { drawWholePage } from '../engine/page-thumbnail';
 import { drawBackgroundPattern, drawStroke, fitToPage } from '../engine/stroke-renderer';
 import { mimeForExtension } from '../storage/image-files';
 import { NotebookPage, PageImage, PageText } from '../types';
-import { layoutCached } from '../text/text-layout';
+import { boxLayout } from '../text/layout-cache';
 import { canvasMeasure, defaultFontStack, drawTextBox } from '../text/text-render';
 import { pageDimensions } from '../utils/geometry';
 import type { ExportTarget } from './export-target';
@@ -155,7 +155,7 @@ function rasteriseTexts(texts: PageText[]): PdfTextBox[] {
 		const measure = canvasMeasure(ctx);
 		const stack = defaultFontStack();
 		for (const at of texts) {
-			const layout = layoutCached(at, measure, stack);
+			const layout = boxLayout(at, measure, stack);
 			const width = (canvas.width = Math.max(1, Math.ceil(layout.width * PDF_TEXT_SCALE)));
 			const height = (canvas.height = Math.max(1, Math.ceil(layout.height * PDF_TEXT_SCALE)));
 			ctx.setTransform(PDF_TEXT_SCALE, 0, 0, PDF_TEXT_SCALE, 0, 0);

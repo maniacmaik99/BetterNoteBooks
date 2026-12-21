@@ -1,7 +1,9 @@
 import { frontImageOverlaps, splitImageLayers } from '../utils/image-layers';
 import { PdfBackgroundSlot } from './pdf-background-slot';
 import { canvasMeasure, defaultFontStack, drawTextLayer, textBoxBounds } from '../text/text-render';
-import { layoutCached, Measure } from '../text/text-layout';
+import { Measure } from '../text/text-layout';
+import { boxLayout, clearLayoutCache } from '../text/layout-cache';
+import { defaultTextColor, TextBoxController } from '../text/text-controller';
 import { LongPress } from './long-press';
 import { dragEllipseHandle, scaleEllipse } from '../utils/ellipse-edit';
 import { pageAreaInView, placeFloatingBar } from '../utils/floating-bar';
@@ -20,7 +22,7 @@ import {
 	withShapeLocalFrame,
 } from '../utils/rotation';
 import { createRotateButton, placeRotateButton, ROTATE_BUTTON_OFFSET } from './rotate-button';
-import { App, Notice, setIcon, Menu } from 'obsidian';
+import { App, EventRef, Notice, setIcon, Menu } from 'obsidian';
 import {
 	NotebookPage,
 	Stroke,
@@ -35,6 +37,8 @@ import {
 	RenderQuality,
 	DrawingTool,
 	PenButtonAction,
+	TextDefaults,
+	DEFAULT_TEXT_DEFAULTS,
 } from '../types';
 import {
 	computeBoundingBox,
@@ -100,6 +104,8 @@ export interface PageCanvasEvents {
 	isTouchIgnored?: (pointerId: number) => boolean;
 	getCustomColors?: () => string[];
 	getInkSettings?: () => InkSettings;
+	/** Font, size and design for new text boxes (Text tool options). */
+	getTextDefaults?: () => TextDefaults;
 }
 
 /**
@@ -166,6 +172,12 @@ export class PageCanvas {
 	// Text boxes: the one being edited is shown by the editor, not the canvas
 	private editingTextId: string | null = null;
 	private textMeasure: Measure | null = null;
+	/** Obsidian's text font, read once and again after a theme or font change. */
+	private textStackCache: string | null = null;
+	private textOverlayEl: HTMLElement;
+	private textController: TextBoxController;
+	private cssChangeRef: EventRef | null = null;
+	private destroyed = false;
 
 	// Undo edit session (nestable)
 	private editDepth = 0;
@@ -270,6 +282,7 @@ export class PageCanvas {
 		this.canvas.height = 0;
 
 		this.imageOverlayEl = this.pageEl.createDiv({ cls: 'betternotebook-image-overlay' });
+		this.textOverlayEl = this.pageEl.createDiv({ cls: 'betternotebook-text-overlay' });
 		this.shapeOverlayEl = this.pageEl.createDiv({ cls: 'betternotebook-shape-overlay' });
 		this.shapeLockOverlayEl = this.pageEl.createDiv({ cls: 'betternotebook-shape-lock-overlay' });
 		this.eraserCursorEl = this.pageEl.createDiv({ cls: 'betternotebook-eraser-cursor' });
@@ -286,6 +299,65 @@ export class PageCanvas {
 			getColors: () => this.events.getCustomColors?.() ?? [],
 			getCanvasPoint: (e) => this.getCanvasPoint(e),
 		});
+
+		this.textController = new TextBoxController({
+			page: () => this.page,
+			engine: {
+				snapshotPage: () => this.events.snapshotPage?.() ?? null,
+				commitPageEdit: (snap) => this.events.commitPageEdit?.(snap),
+			},
+			overlay: this.textOverlayEl,
+			toClient: (p) => {
+				const r = this.canvas.getBoundingClientRect();
+				return {
+					x: r.left + (p.x * r.width) / this.cssWidth,
+					y: r.top + (p.y * r.height) / this.cssHeight,
+				};
+			},
+			toPage: (clientX, clientY) => this.getCanvasPoint({ clientX, clientY }),
+			requestRender: () => this.requestRedraw(null),
+			defaults: () => {
+				const d = this.events.getTextDefaults?.() ?? DEFAULT_TEXT_DEFAULTS;
+				return { ...d, color: defaultTextColor(d.preset, this.currentStyle.color) };
+			},
+			stylusOnly: () => this.stylusOnlyMode,
+			measure: () => this.measureText(),
+			defaultStack: () => this.textStack(),
+			setEditingId: (id) => this.setEditingTextId(id),
+			onChanged: () => this.events.onPageChanged?.(this.page.id),
+			uiScale: () => 1 / Math.max(0.1, this.currentZoom),
+			visibleArea: () => this.visiblePageArea(),
+			palette: () => this.events.getCustomColors?.() ?? [],
+			app: this.app,
+		});
+		this.watchFonts();
+	}
+
+	/** Text layouts depend on font metrics: redraw when fonts load or the theme font changes. */
+	private watchFonts(): void {
+		const fonts = this.canvas.ownerDocument?.fonts;
+		if (fonts) {
+			void fonts.ready.then(() => this.onFontsLoaded());
+			fonts.addEventListener('loadingdone', this.onFontsLoaded);
+		}
+		if (this.app) {
+			this.cssChangeRef = this.app.workspace.on('css-change', () => {
+				const before = this.textStackCache;
+				this.textStackCache = null;
+				if (this.page.texts?.length && this.textStack() !== before) this.requestRedraw(null);
+			});
+		}
+	}
+
+	private onFontsLoaded = (): void => {
+		if (this.destroyed) return;
+		clearLayoutCache();
+		if (this.page.texts?.length) this.requestRedraw(null);
+	};
+
+	private textStack(): string {
+		this.textStackCache ??= defaultFontStack();
+		return this.textStackCache;
 	}
 
 	// ----------------------------------------------------
@@ -306,6 +378,10 @@ export class PageCanvas {
 		if (style.tool && style.tool !== 'lasso') {
 			this.lassoManager.clearSelection();
 		}
+		if (style.tool) {
+			this.pageEl.toggleClass('is-text-tool', style.tool === 'text');
+			if (style.tool !== 'text') this.textController.commit();
+		}
 	}
 
 	public setZoom(zoom: number): void {
@@ -313,6 +389,7 @@ export class PageCanvas {
 		if (this.floatingBarEl) this.updateFloatingBarPosition();
 		this.updateImageBarPosition();
 		this.lassoManager.setZoom(this.currentZoom);
+		this.textController.refreshChrome();
 		if (!this.events.isGestureActive?.()) {
 			this.updateResolution();
 		}
@@ -495,6 +572,18 @@ export class PageCanvas {
 		this.pendingRect = null;
 	}
 
+	/** Toolbar palette colour: the text colour while a box is edited. Returns false when none is. */
+	public applyTextColor(hex: string): boolean {
+		if (!this.textController.isEditing()) return false;
+		this.textController.applyColor(hex);
+		return true;
+	}
+
+	/** Ends text editing on this page (tool change, undo). */
+	public commitText(): void {
+		this.textController.commit();
+	}
+
 	/** Hides the box being edited (null: none) and redraws. */
 	public setEditingTextId(id: string | null): void {
 		if (this.editingTextId === id) return;
@@ -512,8 +601,8 @@ export class PageCanvas {
 		const texts = this.page.texts;
 		if (!texts?.length) return false;
 		const measure = this.measureText();
-		const stack = defaultFontStack();
-		return texts.some((t) => t.layer === 'front' && rectsIntersect(textBoxBounds(t, layoutCached(t, measure, stack)), rect));
+		const stack = this.textStack();
+		return texts.some((t) => t.layer === 'front' && rectsIntersect(textBoxBounds(t, boxLayout(t, measure, stack)), rect));
 	}
 
 	/** Full redraw (kept for callers outside the canvas, e.g. undo). */
@@ -523,6 +612,7 @@ export class PageCanvas {
 
 	/** Redraws images, lock badges and ink after the page content was replaced (undo/redo). */
 	public refresh(): void {
+		this.textController.commit();
 		this.clearActiveShape();
 		this.lassoManager.clearSelection();
 		this.renderImages();
@@ -606,7 +696,7 @@ export class PageCanvas {
 		};
 		drawImages(layers.behind);
 		const texts = this.page.texts ?? [];
-		const stack = texts.length ? defaultFontStack() : '';
+		const stack = texts.length ? this.textStack() : '';
 		const skip = this.editingTextId ?? undefined;
 		if (texts.length) drawTextLayer(ctx, texts, 'behind', this.measureText(), stack, skip, area);
 
@@ -802,7 +892,11 @@ export class PageCanvas {
 		this.clearLiveLayer();
 		this.safeReleasePointerCapture();
 		// Close any open edit so nothing is lost from history
+		this.textController.destroy();
 		while (this.editDepth > 0) this.endEdit();
+		this.destroyed = true;
+		this.canvas.ownerDocument?.fonts?.removeEventListener('loadingdone', this.onFontsLoaded);
+		if (this.cssChangeRef) this.app?.workspace.offref(this.cssChangeRef);
 		this.lassoManager.destroy();
 		this.canvas.removeEventListener('pointerdown', this.onPointerDown);
 		this.canvas.removeEventListener('pointermove', this.onPointerMove);
@@ -901,6 +995,9 @@ export class PageCanvas {
 		const { x, y } = this.getCanvasPoint(e);
 		this.lastMovePoint = { x, y };
 
+		// Any other tool ends text editing
+		if (this.currentStyle.tool !== 'text' && this.textController.isEditing()) this.textController.commit();
+
 		// 0. Active lasso selection: scale/drag or dismiss
 		if (this.lassoManager.hasActiveSelection()) {
 			const cornerRole = this.lassoManager.hitTestCornerHandle(x, y, 16);
@@ -916,6 +1013,16 @@ export class PageCanvas {
 			}
 			this.lassoManager.clearSelection();
 			if (e.pointerType === 'touch' && this.currentStyle.tool !== 'lasso') return;
+		}
+
+		// 0a. Text tool: create, open and commit text boxes. The mouse a pen
+		// emulates at the same spot repeats the pen's press: ignore it.
+		if (this.currentStyle.tool === 'text') {
+			if (e.pointerType === 'mouse' && this.isPenNearby(e)) return;
+			this.deselectAllImages();
+			if (this.activeShapeStroke) this.clearActiveShape();
+			this.textController.pointerDown(e, { x, y });
+			return;
 		}
 
 		// 0b. Lasso tool
@@ -1089,6 +1196,7 @@ export class PageCanvas {
 			if (!this.activeTouchIds.has(pointerId)) return;
 			// A finger that was drawing only produced a dot so far: drop it
 			if (this.isDrawing || this.isErasing) this.cancelCurrentStroke();
+			this.textController.cancelGesture();
 			// On a locked image (unlocked ones catch their own touches) the finger opens its menu
 			const at = this.getCanvasPoint({ clientX, clientY });
 			const image = this.findImageAt(at.x, at.y);
@@ -2267,6 +2375,7 @@ export class PageCanvas {
 	public refreshFloatingBars(): void {
 		this.updateFloatingBarPosition();
 		this.updateImageBarPosition();
+		this.textController.refreshChrome();
 	}
 
 	public deleteShapeStroke(stroke: Stroke): void {

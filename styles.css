@@ -2774,3 +2774,347 @@ input.betternotebook-hidden-input,
 .betternotebook-text-block[data-list='check'][data-checked='1']::before {
 	content: '✓';
 }
+
+/* ----------------------------------------------------
+   Text boxes: overlay, frame, handles, bar and design
+---------------------------------------------------- */
+.betternotebook-page.is-text-tool .betternotebook-canvas {
+	cursor: text;
+}
+
+.betternotebook-text-overlay {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 100%;
+	height: 100%;
+	pointer-events: none;
+	z-index: 7;
+}
+
+.betternotebook-text-overlay .betternotebook-text-editor {
+	pointer-events: auto;
+	z-index: 1;
+}
+
+.betternotebook-text-editor.is-empty::before {
+	content: attr(data-placeholder);
+	position: absolute;
+	inset-inline-start: var(--bn-text-padding);
+	top: var(--bn-text-padding);
+	color: var(--text-faint);
+	opacity: 0.8;
+	pointer-events: none;
+	white-space: nowrap;
+}
+
+.betternotebook-text-frame {
+	position: absolute;
+	left: var(--bn-text-x);
+	top: var(--bn-text-y);
+	width: var(--bn-text-width);
+	height: var(--bn-text-height);
+	box-sizing: border-box;
+	transform: rotate(var(--bn-text-rotation, 0rad));
+	transform-origin: center;
+	outline: calc(1.5px * var(--bnb-ui-scale, 1)) dashed var(--interactive-accent);
+	outline-offset: calc(2px * var(--bnb-ui-scale, 1));
+	pointer-events: none;
+	z-index: 2;
+}
+
+.betternotebook-text-move {
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: calc(-4px * var(--bnb-ui-scale, 1));
+	height: calc(14px * var(--bnb-ui-scale, 1));
+	transform: translateY(-100%);
+	border-radius: calc(5px * var(--bnb-ui-scale, 1)) calc(5px * var(--bnb-ui-scale, 1)) 0 0;
+	background-color: color-mix(in srgb, var(--interactive-accent) 22%, transparent);
+	cursor: move;
+	pointer-events: auto;
+	touch-action: none;
+}
+
+.betternotebook-text-move::after {
+	content: '';
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	width: calc(28px * var(--bnb-ui-scale, 1));
+	height: calc(3px * var(--bnb-ui-scale, 1));
+	transform: translate(-50%, -50%);
+	border-radius: 2px;
+	background-color: var(--interactive-accent);
+}
+
+.betternotebook-text-move.is-dragging,
+.betternotebook-text-move:hover {
+	background-color: color-mix(in srgb, var(--interactive-accent) 38%, transparent);
+}
+
+.betternotebook-text-width-handle {
+	position: absolute;
+	right: 0;
+	top: 50%;
+	width: calc(10px * var(--bnb-ui-scale, 1));
+	height: calc(28px * var(--bnb-ui-scale, 1));
+	transform: translate(calc(50% + 2px * var(--bnb-ui-scale, 1)), -50%);
+	box-sizing: border-box;
+	border-radius: calc(4px * var(--bnb-ui-scale, 1));
+	background-color: #ffffff;
+	border: calc(2px * var(--bnb-ui-scale, 1)) solid var(--interactive-accent);
+	box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+	cursor: ew-resize;
+	pointer-events: auto;
+	touch-action: none;
+}
+
+.betternotebook-text-width-handle.is-dragging,
+.betternotebook-text-width-handle:hover {
+	background-color: var(--interactive-accent);
+}
+
+.betternotebook-text-guide {
+	position: absolute;
+	left: var(--bn-text-x);
+	top: var(--bn-text-y);
+	width: var(--bn-text-width);
+	height: 24px;
+	box-sizing: border-box;
+	border: 1.5px dashed var(--interactive-accent);
+	border-radius: 3px;
+	pointer-events: none;
+}
+
+.betternotebook-text-bar {
+	left: var(--bn-bar-x);
+	top: var(--bn-bar-y);
+}
+
+.betternotebook-text-bar .betternotebook-text-font {
+	height: 26px;
+	max-width: 130px;
+	padding-top: 0;
+	padding-bottom: 0;
+	font-size: 12px;
+}
+
+.betternotebook-text-bar .betternotebook-text-size,
+.betternotebook-text-defaults-row .betternotebook-text-size {
+	width: 48px;
+	height: 26px;
+	padding: 0 6px;
+	font-size: 12px;
+	text-align: center;
+}
+
+:is(.betternotebook-view-root, .modal-container) .betternotebook-text-bar-btn {
+	padding: 4px 6px;
+}
+
+.betternotebook-text-bar-btn svg {
+	width: 15px;
+	height: 15px;
+}
+
+.betternotebook-text-color-btn {
+	box-shadow: inset 0 -3px 0 var(--bn-swatch, transparent);
+}
+
+.betternotebook-text-color-btn.is-mixed {
+	box-shadow: inset 0 -3px 0 var(--background-modifier-border);
+}
+
+.betternotebook-text-panel {
+	position: absolute;
+	left: var(--bn-panel-x, 0);
+	bottom: calc(100% + 6px);
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	max-width: 280px;
+	padding: 6px;
+	border-radius: 10px;
+	background-color: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+	white-space: normal;
+	z-index: 30;
+}
+
+.betternotebook-text-bar.is-flipped-below .betternotebook-text-panel {
+	bottom: auto;
+	top: calc(100% + 6px);
+}
+
+.betternotebook-text-panel.is-list {
+	flex-direction: column;
+	flex-wrap: nowrap;
+	min-width: 150px;
+}
+
+.betternotebook-text-panel.is-design {
+	left: auto;
+	right: 0;
+	flex-direction: column;
+	flex-wrap: nowrap;
+	width: 270px;
+	max-width: none;
+}
+
+.betternotebook-text-panel-label {
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--text-muted);
+	margin-top: 4px;
+}
+
+.betternotebook-text-panel-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+}
+
+:is(.betternotebook-view-root, .modal-container) .betternotebook-text-panel-item {
+	background: transparent;
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: none;
+	border-radius: 6px;
+	padding: 3px 8px;
+	font-size: 12px;
+	height: auto;
+	color: var(--text-normal);
+	cursor: pointer;
+	text-align: start;
+	justify-content: flex-start;
+}
+
+.betternotebook-text-panel.is-list .betternotebook-text-panel-item {
+	border-color: transparent;
+}
+
+:is(.betternotebook-view-root, .modal-container) .betternotebook-text-panel-item:hover {
+	background-color: var(--background-modifier-hover);
+}
+
+:is(.betternotebook-view-root, .modal-container) .betternotebook-text-panel-item.is-active {
+	border-color: var(--interactive-accent);
+	color: var(--interactive-accent);
+}
+
+.betternotebook-text-swatches {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 5px;
+}
+
+:is(.betternotebook-view-root, .modal-container) .betternotebook-text-swatch {
+	width: 22px;
+	height: 22px;
+	min-width: 22px;
+	padding: 0;
+	border-radius: 50%;
+	border: 1px solid var(--background-modifier-border);
+	background-color: var(--bn-swatch, transparent);
+	box-shadow: none;
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+
+:is(.betternotebook-view-root, .modal-container) .betternotebook-text-swatch.is-none {
+	background: linear-gradient(135deg, transparent 45%, #dc2626 45%, #dc2626 55%, transparent 55%);
+}
+
+.betternotebook-text-swatch.is-more svg {
+	width: 13px;
+	height: 13px;
+}
+
+:is(.betternotebook-view-root, .modal-container) .betternotebook-text-swatch.is-active {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 1px;
+}
+
+.betternotebook-text-presets {
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	gap: 6px;
+}
+
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .modal-container) .betternotebook-text-preset {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 3px;
+	height: auto;
+	padding: 4px 2px;
+	background: transparent;
+	border: 1px solid transparent;
+	border-radius: 8px;
+	box-shadow: none;
+	cursor: pointer;
+}
+
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .modal-container) .betternotebook-text-preset:hover {
+	background-color: var(--background-modifier-hover);
+}
+
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .modal-container) .betternotebook-text-preset.is-active {
+	border-color: var(--interactive-accent);
+}
+
+.betternotebook-text-preset-sample {
+	width: 44px;
+	height: 28px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--bn-swatch-color);
+	background-color: var(--bn-swatch-bg);
+	border: 1.5px solid var(--bn-swatch-border);
+	border-radius: var(--bn-swatch-radius);
+	outline: 1px dashed var(--background-modifier-border);
+	outline-offset: -1px;
+}
+
+.betternotebook-text-preset-sample.is-italic {
+	font-style: italic;
+}
+
+.betternotebook-text-preset-name {
+	font-size: 10px;
+	color: var(--text-muted);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	max-width: 60px;
+}
+
+.betternotebook-text-opacity {
+	flex: 1;
+}
+
+.betternotebook-text-opacity-value {
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+	min-width: 38px;
+	text-align: end;
+}
+
+.betternotebook-text-defaults-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.betternotebook-text-defaults-row select {
+	flex: 1;
+}

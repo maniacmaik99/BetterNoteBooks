@@ -231,12 +231,14 @@ export class ZoomController {
 		}
 
 		const onPage = (e.target as HTMLElement | null)?.closest?.('.betternotebook-canvas') != null;
+		// A text box being edited, its handles and its bar keep the finger (select text, drag handles)
+		const onText = (e.target as HTMLElement | null)?.closest?.('.betternotebook-text-overlay') != null;
 		this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, onPage });
 
 		if (this.fingers.size === 2) {
 			this.panPointerId = null;
 			this.startPinch();
-		} else if (this.stylusOnlyMode || !onPage) {
+		} else if (!onText && (this.stylusOnlyMode || !onPage)) {
 			// One finger scrolls where it does not draw
 			this.panPointerId = e.pointerId;
 			this.lastMidX = e.clientX;

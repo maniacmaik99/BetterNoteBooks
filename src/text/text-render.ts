@@ -1,5 +1,6 @@
 import { PageText } from '../types';
-import { Layout, layoutCached, Measure } from './text-layout';
+import { Layout, Measure } from './text-layout';
+import { boxLayout } from './layout-cache';
 
 interface Bounds {
 	minX: number;
@@ -168,7 +169,7 @@ export function drawTextLayer(
 	const front = layer === 'front';
 	for (const box of texts) {
 		if ((box.layer === 'front') !== front || box.id === skipId) continue;
-		const layout = layoutCached(box, measure, defaultStack);
+		const layout = boxLayout(box, measure, defaultStack);
 		if (area) {
 			const b = textBoxBounds(box, layout);
 			if (b.maxX < area.minX || b.minX > area.maxX || b.maxY < area.minY || b.minY > area.maxY) continue;

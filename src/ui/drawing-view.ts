@@ -40,12 +40,14 @@ import { ImageFiles, downscaleImage, mimeForExtension } from '../storage/image-f
 import { ZoomController } from './zoom-controller';
 import { PromptModal } from './prompt-modal';
 import { LassoPopover } from './lasso-popover';
+import { textDefaultsOf } from '../text/text-controller';
 import {
 	PenPopover,
 	HighlighterPopover,
 	EraserPopover,
 	ShapePopover,
 	SizeAdjustmentPopover,
+	TextPopover,
 } from './tool-popovers';
 import { t, isRtl } from '../i18n';
 
@@ -79,6 +81,7 @@ export class DrawingView extends TextFileView {
 	private highlighterPopover: HighlighterPopover | null = null;
 	private eraserPopover: EraserPopover | null = null;
 	private shapePopover: ShapePopover | null = null;
+	private textPopover: TextPopover | null = null;
 	private sizeSlotsGroupEl: HTMLElement | null = null;
 	private sizeAdjustmentPopover: SizeAdjustmentPopover | null = null;
 
@@ -141,12 +144,12 @@ export class DrawingView extends TextFileView {
 		};
 		const undo = (): boolean => {
 			if (typing()) return true;
-			this.applyHistory(this.engine.undo());
+			this.historyStep(false);
 			return false;
 		};
 		const redo = (): boolean => {
 			if (typing()) return true;
-			this.applyHistory(this.engine.redo());
+			this.historyStep(true);
 			return false;
 		};
 		this.scope.register(['Mod'], 'z', undo);
@@ -393,6 +396,8 @@ export class DrawingView extends TextFileView {
 
 		// Clipboard paste (Ctrl+V / Cmd+V) for images and Lasso elements
 		this.registerDomEvent(this.containerEl, 'paste', (e: ClipboardEvent) => {
+			// Pasting into a text box is the editor's own
+			if ((e.target as HTMLElement | null)?.closest?.('.betternotebook-text-editor')) return;
 			const items = e.clipboardData?.items;
 			let handledImage = false;
 			if (items) {
@@ -531,7 +536,7 @@ export class DrawingView extends TextFileView {
 		});
 		setIcon(undoBtn, 'undo-2');
 		undoBtn.addEventListener('click', () => {
-			this.applyHistory(this.engine.undo());
+			this.historyStep(false);
 		});
 
 		const redoBtn = historyGroup.createEl('button', {
@@ -540,7 +545,7 @@ export class DrawingView extends TextFileView {
 		});
 		setIcon(redoBtn, 'redo-2');
 		redoBtn.addEventListener('click', () => {
-			this.applyHistory(this.engine.redo());
+			this.historyStep(true);
 		});
 
 		// Tools Group (Pen, Highlighter, Eraser, Shapes)
@@ -601,13 +606,14 @@ export class DrawingView extends TextFileView {
 			`${t('toolbar_eraser')} (${this.currentStyle.eraserMode === 'stroke' ? t('popover_eraser_stroke') : t('popover_eraser_precision')})`,
 		);
 		const shapeItem = createToolItem('shape', 'shapes', t('toolbar_shapes'));
+		const textItem = createToolItem('text', 'type', t('toolbar_text'));
 		const lassoItem = createToolItem(
 			'lasso',
 			'lasso-select',
 			`${t('toolbar_lasso')} (${(this.currentStyle.lassoMode ?? 'freehand') === 'rectangle' ? t('lasso_rectangle') : t('lasso_freehand')})`,
 		);
 
-		const allToolItems = [penItem, highlighterItem, eraserItem, shapeItem, lassoItem];
+		const allToolItems = [penItem, highlighterItem, eraserItem, shapeItem, textItem, lassoItem];
 
 		const updateToolState = (tool: DrawingTool) => {
 			this.currentStyle.tool = tool;
@@ -666,6 +672,8 @@ export class DrawingView extends TextFileView {
 					t('toolbar_lasso_banner'),
 					2500,
 				);
+			} else if (tool === 'text') {
+				new Notice(t('toolbar_text_banner'), 2500);
 			}
 		};
 
@@ -745,6 +753,25 @@ export class DrawingView extends TextFileView {
 			ev.stopPropagation();
 			if (this.currentStyle.tool !== 'shape') updateToolState('shape');
 			this.toggleShapePopover(shapeItem.caret);
+		});
+
+		// Text events
+		textItem.btn.addEventListener('click', () => {
+			if (this.currentStyle.tool === 'text') {
+				this.toggleTextPopover(textItem.caret);
+			} else {
+				updateToolState('text');
+			}
+		});
+		textItem.btn.addEventListener('contextmenu', (ev) => {
+			ev.preventDefault();
+			if (this.currentStyle.tool !== 'text') updateToolState('text');
+			this.toggleTextPopover(textItem.caret);
+		});
+		textItem.caret.addEventListener('click', (ev) => {
+			ev.stopPropagation();
+			if (this.currentStyle.tool !== 'text') updateToolState('text');
+			this.toggleTextPopover(textItem.caret);
 		});
 
 		// Lasso events
@@ -1090,7 +1117,11 @@ export class DrawingView extends TextFileView {
 
 	public selectColor(hex: string): void {
 		this.currentStyle.color = hex;
-		this.pageCanvases.forEach((pc) => pc.setStyle({ color: hex }));
+		this.pageCanvases.forEach((pc) => {
+			pc.setStyle({ color: hex });
+			// While a text box is edited the colour also goes to its text
+			pc.applyTextColor(hex);
+		});
 		this.renderColorPalette();
 		this.renderSizeSlots();
 	}
@@ -1122,8 +1153,8 @@ export class DrawingView extends TextFileView {
 			canRedo: () => this.engine.canRedo(),
 			onTool: (tool) => this.selectTool(tool),
 			onColor: (hex) => this.selectColor(hex),
-			onUndo: () => this.applyHistory(this.engine.undo()),
-			onRedo: () => this.applyHistory(this.engine.redo()),
+			onUndo: () => this.historyStep(false),
+			onRedo: () => this.historyStep(true),
 			onClose: () => {
 				if (this.radialMenu === menu) this.radialMenu = null;
 			},
@@ -1255,7 +1286,10 @@ export class DrawingView extends TextFileView {
 			(selectedHex: string) => {
 				void (async () => {
 					this.currentStyle.color = selectedHex;
-					this.pageCanvases.forEach((pc) => pc.setStyle({ color: selectedHex }));
+					this.pageCanvases.forEach((pc) => {
+						pc.setStyle({ color: selectedHex });
+						pc.applyTextColor(selectedHex);
+					});
 
 					if (
 						!this.plugin.settings.customColors.some(
@@ -1386,6 +1420,7 @@ export class DrawingView extends TextFileView {
 					return this.plugin.settings?.customColors ?? DEFAULT_PALETTE_COLORS;
 				},
 				getInkSettings: () => this.getInkSettings(),
+				getTextDefaults: () => textDefaultsOf(this.plugin.settings),
 				onOpenRadialMenu: (x, y, pointerId) => this.openRadialMenu(x, y, pointerId),
 			},
 			this.app,
@@ -1751,7 +1786,7 @@ export class DrawingView extends TextFileView {
 		if (!this.sizeSlotsGroupEl) return;
 		this.sizeSlotsGroupEl.empty();
 
-		const isLasso = this.currentStyle.tool === 'lasso';
+		const isLasso = this.currentStyle.tool === 'lasso' || this.currentStyle.tool === 'text';
 		if (isLasso) {
 			this.sizeSlotsGroupEl.addClass('is-hidden');
 			return;
@@ -1910,6 +1945,10 @@ export class DrawingView extends TextFileView {
 			this.shapePopover.close();
 			this.shapePopover = null;
 		}
+		if (this.textPopover) {
+			this.textPopover.close();
+			this.textPopover = null;
+		}
 		if (this.sizeAdjustmentPopover) {
 			this.sizeAdjustmentPopover.close();
 			this.sizeAdjustmentPopover = null;
@@ -2027,6 +2066,28 @@ export class DrawingView extends TextFileView {
 			},
 		});
 		this.shapePopover.open();
+	}
+
+	private toggleTextPopover(buttonEl: HTMLElement): void {
+		if (this.textPopover) {
+			this.textPopover.close();
+			this.textPopover = null;
+			return;
+		}
+		this.closeAllPopovers();
+		this.textPopover = new TextPopover({
+			anchorEl: buttonEl,
+			defaults: textDefaultsOf(this.plugin.settings),
+			onChange: (defaults) => {
+				// A new object: the stored settings never share it with DEFAULT_SETTINGS
+				this.plugin.settings.textDefaults = defaults;
+				void this.plugin.saveSettings();
+			},
+			onClose: () => {
+				this.textPopover = null;
+			},
+		});
+		this.textPopover.open();
 	}
 
 	private toggleLassoPopover(buttonEl: HTMLElement): void {
@@ -2207,6 +2268,12 @@ export class DrawingView extends TextFileView {
 			this.scheduleSave();
 			new Notice(t('command_clear_current_page'));
 		}
+	}
+
+	/** Undo or redo; an open text box is committed first so its edit is a step of its own. */
+	private historyStep(redo: boolean): void {
+		this.pageCanvases.forEach((pc) => pc.commitText());
+		this.applyHistory(redo ? this.engine.redo() : this.engine.undo());
 	}
 
 	/** Updates the UI after undo/redo. */

@@ -79,6 +79,7 @@ describe('regression: settings defaults and loading', () => {
 			toolbarHidden: false,
 			showPageThumbnails: true,
 			storeImagesAsFiles: true,
+			textDefaults: { font: 'default', size: 12, preset: 'plain' },
 		});
 		assert.equal(DEFAULT_PALETTE_COLORS.length, 8);
 	});

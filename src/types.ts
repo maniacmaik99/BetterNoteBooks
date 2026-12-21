@@ -1,4 +1,4 @@
-export type DrawingTool = 'pen' | 'highlighter' | 'eraser' | 'shape' | 'lasso';
+export type DrawingTool = 'pen' | 'highlighter' | 'eraser' | 'shape' | 'lasso' | 'text';
 
 export type LassoSelectionMode = 'freehand' | 'rectangle';
 
@@ -279,7 +279,18 @@ export interface BetterNotebookSettings {
 	toolbarHidden: boolean;
 	showPageThumbnails: boolean;
 	storeImagesAsFiles: boolean;
+	/** Defaults for new text boxes (Text tool options). */
+	textDefaults: TextDefaults;
 }
+
+/** Font id, size in points and design preset id for new text boxes. */
+export interface TextDefaults {
+	font: string;
+	size: number;
+	preset: string;
+}
+
+export const DEFAULT_TEXT_DEFAULTS: TextDefaults = { font: 'default', size: 12, preset: 'plain' };
 
 export const DEFAULT_PALETTE_COLORS = [
 	'#242424', // Klassisches Schwarz
@@ -329,4 +340,5 @@ export const DEFAULT_SETTINGS: BetterNotebookSettings = {
 	toolbarHidden: false,
 	showPageThumbnails: true,
 	storeImagesAsFiles: true,
+	textDefaults: { ...DEFAULT_TEXT_DEFAULTS },
 };
