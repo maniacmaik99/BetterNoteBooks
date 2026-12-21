@@ -1,0 +1,467 @@
+import { sanitizeHTMLToDom } from 'obsidian';
+import { Align, PageText, TextBlock } from '../types';
+import { applyShortcuts, fromMarkdown, toMarkdown } from './markdown';
+import {
+	blocksToHtml,
+	deleteRange,
+	domFromPos,
+	isCanonical,
+	MiniNode,
+	posFromDom,
+	readBlocks,
+	sliceBlocks,
+	spliceBlocks,
+	structureKey,
+} from './text-dom';
+import * as model from './text-model';
+import { BlockType, Mark, Pos, Range } from './text-model';
+
+export type EditorMarks = ReturnType<typeof model.marksAt>;
+
+export interface TextEditorOptions {
+	defaultStack: string;
+	onChange(blocks: TextBlock[]): void;
+	onCommit(): void;
+	onSelection(marks: EditorMarks): void;
+}
+
+/** A pending mark value; `null` clears the property for the next typed text. */
+type Pending = Partial<Record<keyof Mark, unknown>>;
+
+interface Snapshot {
+	blocks: TextBlock[];
+	sel: Range;
+}
+
+const FLAGS = ['bold', 'italic', 'underline', 'strike'] as const;
+const HISTORY_LIMIT = 100;
+/** Typing within this time is one undo step. */
+const TYPING_MERGE_MS = 1000;
+
+function mini(n: Node): MiniNode {
+	return n as unknown as MiniNode;
+}
+
+function collapsed(r: Range): boolean {
+	return r.start.block === r.end.block && r.start.offset === r.end.offset;
+}
+
+function samePos(a: Pos, b: Pos): boolean {
+	return a.block === b.block && a.offset === b.offset;
+}
+
+function ordered(r: Range): Range {
+	const { start, end } = r;
+	const swap = start.block > end.block || (start.block === end.block && start.offset > end.offset);
+	return swap ? { start: end, end: start } : r;
+}
+
+function px(n: number): string {
+	return `${n}px`;
+}
+
+/**
+ * A contenteditable over one text box. It mirrors the model: edits are read
+ * back with `readBlocks`, structural edits (Enter, Backspace at a block
+ * start, marks, block types) go through the model and re-render.
+ */
+export class TextEditor {
+	readonly el: HTMLDivElement;
+	private box: PageText;
+	private blocks: TextBlock[];
+	private renderedKey = '';
+	private pending: Pending = {};
+	private pendingAt: Pos | null = null;
+	private composing = false;
+	private lastSel: Range = { start: { block: 0, offset: 0 }, end: { block: 0, offset: 0 } };
+	private undoStack: Snapshot[] = [];
+	private redoStack: Snapshot[] = [];
+	private lastTypingAt = 0;
+	private cleanups: (() => void)[] = [];
+
+	constructor(
+		host: HTMLElement,
+		box: PageText,
+		private opts: TextEditorOptions,
+	) {
+		this.box = box;
+		this.blocks = model.normalize(box.blocks);
+		this.el = host.createDiv({
+			cls: 'betternotebook-text-editor',
+			attr: { contenteditable: 'true', spellcheck: 'true' },
+		});
+		this.updateFrame();
+		this.render();
+
+		this.on(this.el, 'beforeinput', (e) => this.onBeforeInput(e as InputEvent));
+		this.on(this.el, 'input', (e) => this.onInput(e as InputEvent));
+		this.on(this.el, 'compositionstart', () => (this.composing = true));
+		this.on(this.el, 'compositionend', () => {
+			this.composing = false;
+			this.sync(true);
+		});
+		this.on(this.el, 'keydown', (e) => this.onKeyDown(e as KeyboardEvent));
+		this.on(this.el, 'paste', (e) => this.onPaste(e as ClipboardEvent));
+		this.on(this.el, 'copy', (e) => this.onCopy(e as ClipboardEvent, false));
+		this.on(this.el, 'cut', (e) => this.onCopy(e as ClipboardEvent, true));
+		this.on(this.el, 'pointerdown', (e) => this.onPointerDown(e as PointerEvent));
+		this.on(this.el.ownerDocument, 'selectionchange', () => this.onSelectionChange());
+	}
+
+	getBlocks(): TextBlock[] {
+		if (this.composing) return readBlocks(mini(this.el));
+		this.sync(false);
+		return this.blocks;
+	}
+
+	/** The box's frame (position, width, design, default font) changed; the text stays. */
+	setBox(box: PageText): void {
+		const sel = this.readSelection();
+		this.box = box;
+		this.updateFrame();
+		this.render();
+		if (sel) this.writeSelection(sel);
+	}
+
+	/** On the selection; with a collapsed caret it is kept for the next typed text. */
+	applyMark(mark: Mark): void {
+		const sel = this.currentSelection();
+		if (!collapsed(sel)) {
+			this.change(model.applyMark(this.blocks, sel, mark), sel);
+			return;
+		}
+		const base = model.marksAt(this.blocks, sel);
+		for (const key of Object.keys(mark) as (keyof Mark)[]) {
+			const value = mark[key];
+			if ((FLAGS as readonly string[]).includes(key) && value) {
+				const on = key in this.pending ? !!this.pending[key] : !!base[key];
+				this.pending[key] = on ? null : true;
+			} else {
+				this.pending[key] = value ?? null;
+			}
+		}
+		this.pendingAt = sel.start;
+		this.emitSelection(sel);
+	}
+
+	setBlockType(type: BlockType): void {
+		const sel = this.currentSelection();
+		this.change(model.setBlockType(this.blocks, sel, type), sel);
+	}
+
+	setAlign(align: Align | undefined): void {
+		const sel = this.currentSelection();
+		this.change(model.setAlign(this.blocks, sel, align), sel);
+	}
+
+	indent(): void {
+		const sel = this.currentSelection();
+		this.change(model.indent(this.blocks, sel), sel);
+	}
+
+	outdent(): void {
+		const sel = this.currentSelection();
+		this.change(model.outdent(this.blocks, sel), sel);
+	}
+
+	focus(): void {
+		this.el.focus();
+		if (!this.readSelection()) {
+			const last = this.blocks.length - 1;
+			const end = { block: last, offset: model.blockText(this.blocks[last]!).length };
+			this.writeSelection({ start: end, end });
+		}
+	}
+
+	destroy(): void {
+		for (const c of this.cleanups) c();
+		this.cleanups = [];
+		this.el.remove();
+	}
+
+	// ── internals ────────────────────────────────────────────────────────
+
+	private on(target: EventTarget, type: string, fn: (e: Event) => void): void {
+		target.addEventListener(type, fn);
+		this.cleanups.push(() => target.removeEventListener(type, fn));
+	}
+
+	private updateFrame(): void {
+		const b = this.box;
+		const s = b.style;
+		this.el.setCssProps({
+			'--bn-text-x': px(b.x),
+			'--bn-text-y': px(b.y),
+			'--bn-text-width': px(b.width),
+			'--bn-text-rotation': `${b.rotation ?? 0}rad`,
+			'--bn-text-padding': px(s.padding),
+			'--bn-text-border-width': px(s.borderWidth),
+			'--bn-text-border-color': s.borderColor ?? 'transparent',
+			'--bn-text-radius': px(s.radius),
+			'--bn-text-bg': s.background ?? 'transparent',
+			'--bn-text-bg-opacity': String(s.backgroundOpacity),
+			'--bn-text-color': b.color,
+		});
+	}
+
+	private render(): void {
+		const html = blocksToHtml(this.blocks, this.box, this.opts.defaultStack);
+		this.el.replaceChildren(sanitizeHTMLToDom(html));
+		this.renderedKey = structureKey(this.blocks);
+	}
+
+	private readSelection(): Range | null {
+		const sel = this.el.ownerDocument.getSelection();
+		if (!sel || sel.rangeCount === 0 || !sel.anchorNode || !sel.focusNode) return null;
+		if (!this.el.contains(sel.anchorNode) || !this.el.contains(sel.focusNode)) return null;
+		const root = mini(this.el);
+		return {
+			start: posFromDom(root, mini(sel.anchorNode), sel.anchorOffset),
+			end: posFromDom(root, mini(sel.focusNode), sel.focusOffset),
+		};
+	}
+
+	/** The selection, or the last one inside the editor (a toolbar click may have taken focus). */
+	private currentSelection(): Range {
+		return this.readSelection() ?? this.lastSel;
+	}
+
+	private writeSelection(r: Range): void {
+		const sel = this.el.ownerDocument.getSelection();
+		if (!sel) return;
+		const root = mini(this.el);
+		const a = domFromPos(root, r.start);
+		const f = domFromPos(root, r.end);
+		sel.setBaseAndExtent(a.node as unknown as Node, a.offset, f.node as unknown as Node, f.offset);
+		this.lastSel = r;
+	}
+
+	private pushHistory(typing: boolean): void {
+		const now = Date.now();
+		const merge = typing && now - this.lastTypingAt < TYPING_MERGE_MS && this.undoStack.length > 0;
+		this.lastTypingAt = typing ? now : 0;
+		if (merge) return;
+		this.undoStack.push({ blocks: this.blocks, sel: this.lastSel });
+		if (this.undoStack.length > HISTORY_LIMIT) this.undoStack.shift();
+		this.redoStack = [];
+	}
+
+	/** Sets the model, re-renders and restores the selection. */
+	private change(blocks: TextBlock[], sel: Range, typing = false, render = true): void {
+		this.pushHistory(typing);
+		this.blocks = blocks;
+		if (render) {
+			this.render();
+			this.writeSelection(sel);
+		} else {
+			this.lastSel = sel;
+		}
+		this.opts.onChange(blocks);
+		this.emitSelection(sel);
+	}
+
+	private restore(from: Snapshot[], to: Snapshot[]): void {
+		const snap = from.pop();
+		if (!snap) return;
+		to.push({ blocks: this.blocks, sel: this.currentSelection() });
+		this.blocks = snap.blocks;
+		this.lastTypingAt = 0;
+		this.render();
+		this.writeSelection(snap.sel);
+		this.opts.onChange(this.blocks);
+		this.emitSelection(snap.sel);
+	}
+
+	/**
+	 * Reads the DOM into the model. Shortcuts only after an insertion, so a
+	 * deletion that leaves "# " never turns a line into a heading.
+	 */
+	private sync(shortcuts: boolean): void {
+		let blocks = readBlocks(mini(this.el));
+		let sel = this.readSelection() ?? this.lastSel;
+		let shortcut = false;
+		if (shortcuts && collapsed(sel)) {
+			const r = applyShortcuts(blocks, sel.end);
+			if (r) {
+				blocks = r.blocks;
+				sel = { start: r.pos, end: r.pos };
+				shortcut = true;
+			}
+		}
+		const rerender = shortcut || !isCanonical(mini(this.el)) || structureKey(blocks) !== this.renderedKey;
+		if (!rerender && JSON.stringify(blocks) === JSON.stringify(this.blocks)) return;
+		this.change(blocks, sel, !shortcut, rerender);
+	}
+
+	/** Marks for text typed at the caret: the run before it plus the pending marks. */
+	private typingMarks(sel: Range): Mark {
+		const base = model.marksAt(this.blocks, sel);
+		const out: Mark & Record<string, unknown> = {};
+		for (const [k, v] of Object.entries(base)) if (v !== undefined && v !== 'mixed') out[k] = v;
+		for (const [k, v] of Object.entries(this.pending)) {
+			if (v === null || v === undefined || v === false) delete out[k];
+			else out[k] = v;
+		}
+		return out;
+	}
+
+	private hasPending(): boolean {
+		return Object.keys(this.pending).length > 0;
+	}
+
+	private clearPending(): void {
+		this.pending = {};
+		this.pendingAt = null;
+	}
+
+	/** Replaces the selection by text through the model (pending marks, line breaks). */
+	private insertAt(sel: Range, text: string, shortcuts: boolean): void {
+		const marks = this.typingMarks({ start: ordered(sel).start, end: ordered(sel).start });
+		const del = collapsed(sel) ? { blocks: this.blocks, pos: sel.start } : deleteRange(this.blocks, sel);
+		let r = model.insertText(del.blocks, del.pos, text, marks);
+		if (shortcuts) r = applyShortcuts(r.blocks, r.pos) ?? r;
+		this.clearPending();
+		this.change(r.blocks, { start: r.pos, end: r.pos }, true);
+	}
+
+	private onBeforeInput(e: InputEvent): void {
+		if (e.isComposing || this.composing) return;
+		const sel = this.readSelection();
+		if (!sel) return;
+		this.lastSel = sel;
+		switch (e.inputType) {
+			case 'insertParagraph': {
+				e.preventDefault();
+				const del = collapsed(sel) ? { blocks: this.blocks, pos: sel.start } : deleteRange(this.blocks, sel);
+				const r = model.splitBlock(del.blocks, del.pos);
+				this.clearPending();
+				this.change(r.blocks, { start: r.pos, end: r.pos });
+				return;
+			}
+			case 'insertLineBreak':
+				e.preventDefault();
+				this.insertAt(sel, '\n', false);
+				return;
+			case 'insertText':
+				if (this.hasPending() && e.data) {
+					e.preventDefault();
+					this.insertAt(sel, e.data, true);
+				}
+				return;
+			case 'deleteContentBackward':
+				if (collapsed(sel) && sel.start.offset === 0) {
+					e.preventDefault();
+					const r = model.deleteBackward(this.blocks, sel.start);
+					if (r.blocks !== this.blocks) this.change(r.blocks, { start: r.pos, end: r.pos });
+				}
+				return;
+			case 'formatBold':
+			case 'formatItalic':
+			case 'formatUnderline':
+			case 'formatStrikeThrough': {
+				e.preventDefault();
+				const key = { formatBold: 'bold', formatItalic: 'italic', formatUnderline: 'underline', formatStrikeThrough: 'strike' }[
+					e.inputType
+				] as (typeof FLAGS)[number];
+				this.applyMark({ [key]: true });
+				return;
+			}
+			case 'historyUndo':
+				e.preventDefault();
+				this.restore(this.undoStack, this.redoStack);
+				return;
+			case 'historyRedo':
+				e.preventDefault();
+				this.restore(this.redoStack, this.undoStack);
+				return;
+		}
+	}
+
+	private onInput(e: InputEvent): void {
+		if (e.isComposing || this.composing) return;
+		this.sync(e.inputType === 'insertText');
+	}
+
+	private onKeyDown(e: KeyboardEvent): void {
+		if (e.isComposing) return;
+		const mod = e.ctrlKey || e.metaKey;
+		const key = e.key.toLowerCase();
+		if (e.key === 'Escape') {
+			e.preventDefault();
+			e.stopPropagation();
+			this.opts.onCommit();
+		} else if (e.key === 'Tab') {
+			e.preventDefault();
+			e.stopPropagation();
+			if (e.shiftKey) this.outdent();
+			else this.indent();
+		} else if (mod && !e.altKey && (key === 'b' || key === 'i' || key === 'u')) {
+			e.preventDefault();
+			this.applyMark(key === 'b' ? { bold: true } : key === 'i' ? { italic: true } : { underline: true });
+		} else if (mod && !e.altKey && (key === 'z' || key === 'y')) {
+			e.preventDefault();
+			if (key === 'y' || e.shiftKey) this.restore(this.redoStack, this.undoStack);
+			else this.restore(this.undoStack, this.redoStack);
+		}
+	}
+
+	private onPaste(e: ClipboardEvent): void {
+		e.preventDefault();
+		const text = e.clipboardData?.getData('text/plain') ?? '';
+		if (!text) return;
+		const sel = ordered(this.currentSelection());
+		const r = spliceBlocks(this.blocks, sel, fromMarkdown(text.replace(/\r\n?/g, '\n')));
+		this.clearPending();
+		this.change(r.blocks, { start: r.pos, end: r.pos });
+	}
+
+	private onCopy(e: ClipboardEvent, cut: boolean): void {
+		const sel = this.readSelection();
+		if (!sel || collapsed(sel) || !e.clipboardData) return;
+		e.preventDefault();
+		e.clipboardData.setData('text/plain', toMarkdown(sliceBlocks(this.blocks, sel)));
+		if (cut) {
+			const r = deleteRange(this.blocks, sel);
+			this.change(r.blocks, { start: r.pos, end: r.pos });
+		}
+	}
+
+	/** A tap on a checkbox marker toggles it. */
+	private onPointerDown(e: PointerEvent): void {
+		const target = e.target;
+		if (!(target instanceof HTMLElement) || target.parentElement !== this.el) return;
+		if (target.dataset.list !== 'check') return;
+		const cs = target.ownerDocument.defaultView?.getComputedStyle(target);
+		if (!cs) return;
+		const rtl = cs.direction === 'rtl';
+		const pad = parseFloat(rtl ? cs.paddingRight : cs.paddingLeft) || 0;
+		const inMarker = rtl ? e.offsetX > target.clientWidth - pad : e.offsetX < pad;
+		if (!inMarker) return;
+		e.preventDefault();
+		const index = Array.prototype.indexOf.call(this.el.children, target);
+		const sel = this.currentSelection();
+		const blocks = this.blocks.map((b, i): TextBlock => {
+			if (i !== index || b.type !== 'li') return b;
+			const { checked, ...rest } = b;
+			return checked ? rest : { ...rest, checked: true };
+		});
+		this.change(blocks, sel);
+	}
+
+	private onSelectionChange(): void {
+		const sel = this.readSelection();
+		if (!sel) return;
+		this.lastSel = sel;
+		if (this.pendingAt && !(collapsed(sel) && samePos(sel.start, this.pendingAt))) this.clearPending();
+		this.emitSelection(sel);
+	}
+
+	private emitSelection(sel: Range): void {
+		const marks = model.marksAt(this.blocks, sel);
+		if (collapsed(sel)) {
+			const out = marks as Record<string, unknown>;
+			for (const [k, v] of Object.entries(this.pending)) out[k] = v === null ? undefined : v;
+		}
+		this.opts.onSelection(marks);
+	}
+}

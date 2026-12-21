@@ -2691,3 +2691,74 @@ input.betternotebook-hidden-input,
 	transform-origin: center;
 	transform: rotate(var(--bnb-sel-rot, 0rad));
 }
+
+/* ── Text box editor ─────────────────────────────────────────────────
+   Placed in page units over the box; the metrics (sizes, line height,
+   paragraph gap, list indent) come inline from text-dom.ts and match
+   text-layout.ts, so line breaks do not move on commit. */
+.betternotebook-text-editor {
+	position: absolute;
+	left: var(--bn-text-x);
+	top: var(--bn-text-y);
+	width: var(--bn-text-width);
+	box-sizing: border-box;
+	margin: 0;
+	padding: var(--bn-text-padding);
+	border: var(--bn-text-border-width) solid var(--bn-text-border-color);
+	border-radius: var(--bn-text-radius);
+	background-color: color-mix(in srgb, var(--bn-text-bg) calc(var(--bn-text-bg-opacity) * 100%), transparent);
+	color: var(--bn-text-color);
+	transform: rotate(var(--bn-text-rotation));
+	transform-origin: center;
+	white-space: pre-wrap;
+	overflow-wrap: break-word;
+	outline: none;
+	cursor: text;
+	user-select: text;
+	-webkit-user-select: text;
+}
+
+.betternotebook-text-block {
+	position: relative;
+	margin: 0;
+	padding: 0;
+}
+
+.betternotebook-text-block[data-type='li'] {
+	padding-inline-start: var(--bn-text-indent);
+}
+
+/* List markers sit in the marker column (1.5 em before the text). */
+.betternotebook-text-block[data-type='li']::before {
+	position: absolute;
+	top: 0;
+	inset-inline-start: calc(var(--bn-text-indent) - 1.5 * var(--bn-text-em));
+	font: var(--bn-text-marker-font);
+	line-height: calc(1.35 * var(--bn-text-em));
+	content: '•';
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+.betternotebook-text-block[data-list='number']::before {
+	content: attr(data-num);
+}
+
+.betternotebook-text-block[data-list='check']::before {
+	content: '';
+	top: calc(0.31 * var(--bn-text-em));
+	box-sizing: border-box;
+	width: calc(0.7 * var(--bn-text-em));
+	height: calc(0.7 * var(--bn-text-em));
+	border: max(1px, calc(var(--bn-text-em) / 14)) solid currentColor;
+	border-radius: calc(0.105 * var(--bn-text-em));
+	font-size: calc(0.55 * var(--bn-text-em));
+	font-weight: bold;
+	line-height: calc(0.62 * var(--bn-text-em));
+	text-align: center;
+	cursor: pointer;
+}
+
+.betternotebook-text-block[data-list='check'][data-checked='1']::before {
+	content: '✓';
+}
