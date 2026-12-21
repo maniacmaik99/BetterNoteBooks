@@ -1,5 +1,7 @@
 import { Align, PageText, TextBlock, TextRun } from '../types';
-import { cssFont, runSizePx } from './fonts';
+import { calloutOf, calloutTitle } from './callouts';
+import { cssFont, ptToPx, runSizePx } from './fonts';
+import { CALLOUT_ICON_GAP, isRtlBlock } from './text-layout';
 import { blockText, listNumbers, normalize, Pos, Range, sliceRuns } from './text-model';
 
 /**
@@ -102,15 +104,48 @@ function runHtml(run: TextRun, box: PageText, factor: number, defaultStack: stri
 	return `<span${a}>${text}</span>`;
 }
 
+/** Marks the non-editable callout header in the editor; it is never read back as text. */
+export const CALLOUT_HEADER_ATTR = 'data-bn-callout';
+
+/**
+ * A callout's header line, as text-layout.ts lays it out: icon square and
+ * bold title at the base size, line height 1.35 × size, then the paragraph
+ * gap. The editor puts the icon into the empty icon span.
+ */
+function calloutHeaderHtml(box: PageText, blocks: TextBlock[], defaultStack: string): string {
+	const c = calloutOf(box.style);
+	if (!c) return '';
+	const size = ptToPx(box.fontSize);
+	const first = blocks[0];
+	const rtl = !!first && isRtlBlock(blockText(first));
+	const a = attrs({
+		[CALLOUT_HEADER_ATTR]: c.type,
+		class: 'betternotebook-callout-header',
+		contenteditable: 'false',
+		dir: rtl ? 'rtl' : 'ltr',
+		style: [
+			`height: ${px(LINE_HEIGHT * size)}`,
+			`margin-bottom: ${px(PARAGRAPH_GAP * size)}`,
+			`--bn-callout-size: ${px(size)}`,
+			`--bn-callout-gap: ${px(CALLOUT_ICON_GAP * size)}`,
+			`color: ${c.color}`,
+		].join('; '),
+	});
+	const font = cssFont({ text: '', bold: true }, box, 1, defaultStack);
+	const title = attrs({ class: 'betternotebook-callout-title', style: `font: ${font}; line-height: ${px(LINE_HEIGHT * size)}` });
+	return `<div${a}><span class="betternotebook-callout-icon"></span><span${title}>${escapeHtml(calloutTitle(box.style))}</span></div>`;
+}
+
 /**
  * One `div` per block, one `span` per run, with inline CSS that reproduces
- * the layout metrics (sizes, line height, paragraph gap, list indent).
+ * the layout metrics (sizes, line height, paragraph gap, list indent). A
+ * callout box starts with its non-editable header.
  */
 export function blocksToHtml(input: TextBlock[], frame: PageText, defaultStack: string): string {
 	const box = validSize(frame.fontSize) ? frame : { ...frame, fontSize: 12 };
 	const blocks = input.map(safeBlock);
 	const numbers = listNumbers(blocks);
-	return blocks
+	return calloutHeaderHtml(box, blocks, defaultStack) + blocks
 		.map((b, bi) => {
 			const factor = headingFactor(b);
 			const runs = b.runs;
@@ -154,6 +189,10 @@ function tag(n: MiniNode): string {
 
 function children(n: MiniNode): MiniNode[] {
 	return Array.from(n.childNodes);
+}
+
+function isHeader(n: MiniNode): boolean {
+	return n.nodeType === 1 && attr(n, CALLOUT_HEADER_ATTR) !== null;
 }
 
 function isBlockEl(n: MiniNode): boolean {
@@ -224,6 +263,10 @@ function blockGroups(root: MiniNode): MiniNode[] {
 	const out: MiniNode[] = [];
 	let stray: MiniNode[] | null = null;
 	for (const c of children(root)) {
+		if (isHeader(c)) {
+			stray = null;
+			continue;
+		}
 		if (isBlockEl(c)) {
 			stray = null;
 			out.push(c);
@@ -275,7 +318,8 @@ export function readBlocks(root: MiniNode): TextBlock[] {
  * holding only text and `<br>`s.
  */
 export function isCanonical(root: MiniNode): boolean {
-	const blocks = children(root);
+	const all = children(root);
+	const blocks = all[0] && isHeader(all[0]) ? all.slice(1) : all;
 	if (blocks.length === 0) return false;
 	return blocks.every((b) => {
 		if (b.nodeType !== 1 || attr(b, 'data-type') === null) return false;
@@ -336,7 +380,7 @@ export function posFromDom(root: MiniNode, node: MiniNode, offset: number): Pos 
 	const groups = blockGroups(root);
 	if (groups.length === 0) return { block: 0, offset: 0 };
 	if (node === root) {
-		if (offset >= groups.length) {
+		if (offset >= children(root).length) {
 			const last = groups.length - 1;
 			return { block: last, offset: leavesOf(groups[last]!).reduce((s, l) => s + l.length, 0) };
 		}

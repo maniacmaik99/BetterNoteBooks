@@ -1,8 +1,12 @@
 import { sanitizeHTMLToDom } from 'obsidian';
 import { Align, PageText, TextBlock } from '../types';
+import { calloutOf } from './callouts';
+import { ptToPx } from './fonts';
 import { applyShortcuts, fromMarkdown, toMarkdown } from './markdown';
+import { isRtlBlock } from './text-layout';
 import {
 	blocksToHtml,
+	CALLOUT_HEADER_ATTR,
 	deleteRange,
 	domFromPos,
 	isCanonical,
@@ -213,13 +217,54 @@ export class TextEditor {
 			'--bn-text-bg': s.background ?? 'transparent',
 			'--bn-text-bg-opacity': String(s.backgroundOpacity),
 			'--bn-text-color': b.color,
+			'--bn-callout-color': calloutOf(s)?.color ?? 'transparent',
+			// Header line (1.35 × size) plus the paragraph gap (0.4 × size), as in text-layout.ts
+			'--bn-callout-offset': px(calloutOf(s) ? 1.75 * ptToPx(b.fontSize > 0 ? b.fontSize : 12) : 0),
 		});
+		this.el.toggleClass('is-callout', !!calloutOf(s));
 	}
 
 	private render(): void {
 		const html = blocksToHtml(this.blocks, this.box, this.opts.defaultStack);
 		this.el.replaceChildren(sanitizeHTMLToDom(html));
 		this.renderedKey = structureKey(this.blocks);
+		const header = this.header();
+		const callout = calloutOf(this.box.style);
+		if (header && callout) {
+			header.setAttr('contenteditable', 'false');
+			const icon = header.querySelector('.betternotebook-callout-icon');
+			const svg = icon?.createSvg('svg', {
+				attr: {
+					viewBox: '0 0 24 24',
+					fill: 'none',
+					stroke: 'currentColor',
+					'stroke-width': '2',
+					'stroke-linecap': 'round',
+					'stroke-linejoin': 'round',
+				},
+			});
+			svg?.createSvg('path', { attr: { d: callout.icon } });
+		}
+		this.updateDirection();
+	}
+
+	/** The callout header, if the box has one and it is still in place. */
+	private header(): HTMLElement | null {
+		const first = this.el.firstElementChild;
+		return first instanceof HTMLElement && first.hasAttribute(CALLOUT_HEADER_ATTR) ? first : null;
+	}
+
+	/** Header and accent bar follow the first block's direction (no re-render while typing). */
+	private updateDirection(): void {
+		const first = this.blocks[0];
+		const rtl = !!first && isRtlBlock(model.blockText(first));
+		this.header()?.setAttr('dir', rtl ? 'rtl' : 'ltr');
+		this.el.toggleClass('is-callout-rtl', rtl);
+	}
+
+	/** A callout box whose header was removed by the browser (e.g. select all and delete). */
+	private headerMissing(): boolean {
+		return !!calloutOf(this.box.style) && !this.header();
 	}
 
 	private readSelection(): Range | null {
@@ -268,6 +313,7 @@ export class TextEditor {
 			this.writeSelection(sel);
 		} else {
 			this.lastSel = sel;
+			this.updateDirection();
 		}
 		this.opts.onChange(blocks);
 		this.emitSelection(sel);
@@ -302,7 +348,8 @@ export class TextEditor {
 				if (r.marks) this.continueWith(r.marks, r.pos);
 			}
 		}
-		const rerender = shortcut || !isCanonical(mini(this.el)) || structureKey(blocks) !== this.renderedKey;
+		const rerender =
+			shortcut || !isCanonical(mini(this.el)) || this.headerMissing() || structureKey(blocks) !== this.renderedKey;
 		if (!rerender && JSON.stringify(blocks) === JSON.stringify(this.blocks)) return;
 		this.change(blocks, sel, !shortcut, rerender);
 	}
@@ -492,7 +539,7 @@ export class TextEditor {
 		const inMarker = rtl ? e.offsetX > target.clientWidth - pad : e.offsetX < pad;
 		if (!inMarker) return;
 		e.preventDefault();
-		const index = Array.prototype.indexOf.call(this.el.children, target);
+		const index = Array.prototype.indexOf.call(this.el.children, target) - (this.header() ? 1 : 0);
 		const sel = this.currentSelection();
 		const blocks = this.blocks.map((b, i): TextBlock => {
 			if (i !== index || b.type !== 'li') return b;

@@ -2730,6 +2730,50 @@ input.betternotebook-hidden-input,
 	-webkit-user-select: text;
 }
 
+/* Callout boxes: accent bar inside the border (as text-render.ts draws it,
+   4 page px, following the corners), and the non-editable header line. */
+.betternotebook-text-editor.is-callout {
+	box-shadow: inset 4px 0 0 var(--bn-callout-color);
+}
+
+.betternotebook-text-editor.is-callout.is-callout-rtl {
+	box-shadow: inset -4px 0 0 var(--bn-callout-color);
+}
+
+.betternotebook-callout-header {
+	display: flex;
+	align-items: center;
+	gap: var(--bn-callout-gap);
+	box-sizing: border-box;
+	margin: 0;
+	padding: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	user-select: none;
+	-webkit-user-select: none;
+	cursor: default;
+}
+
+.betternotebook-callout-icon {
+	display: block;
+	flex: none;
+	width: var(--bn-callout-size);
+	height: var(--bn-callout-size);
+}
+
+.betternotebook-callout-icon svg {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+
+.betternotebook-callout-title {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
 .betternotebook-text-block {
 	position: relative;
 	margin: 0;
@@ -2801,7 +2845,8 @@ input.betternotebook-hidden-input,
 	content: attr(data-placeholder);
 	position: absolute;
 	inset-inline-start: var(--bn-text-padding);
-	top: var(--bn-text-padding);
+	/* Below a callout header (its line and the paragraph gap) */
+	top: calc(var(--bn-text-padding) + var(--bn-callout-offset, 0px));
 	color: var(--text-faint);
 	opacity: 0.8;
 	pointer-events: none;
@@ -3102,6 +3147,12 @@ input.betternotebook-hidden-input,
 
 .betternotebook-text-opacity {
 	flex: 1;
+}
+
+.betternotebook-text-callout-type,
+.betternotebook-text-callout-title {
+	flex: 1;
+	min-width: 0;
 }
 
 .betternotebook-text-opacity-value {

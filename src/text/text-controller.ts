@@ -9,6 +9,7 @@ import { DEFAULT_TEXT_DEFAULTS, NotebookPage, PageText, TextBoxStyle, TextDefaul
 import { FONTS } from './fonts';
 import { FormatBarActions, MAX_FONT_SIZE, MIN_FONT_SIZE, TextFormatBar } from './format-bar';
 import { boxLayout } from './layout-cache';
+import { calloutFields, withCallout, withCalloutTitle } from './callouts';
 import { defaultStyle, PRESETS } from './presets';
 import { TextEditor } from './text-editor';
 import { hitTestBox, Measure } from './text-layout';
@@ -245,6 +246,7 @@ export class TextBoxController {
 		this.hideLockedBar();
 		const s = this.session;
 		if (!s) return;
+		s.bar.flushFields();
 		const blocks = s.editor.getBlocks();
 		this.closeSession(s);
 		if (s.log.end(blocks)) this.changed();
@@ -710,10 +712,18 @@ export class TextBoxController {
 			preset: (id) => {
 				const p = PRESETS.find((x) => x.id === id);
 				if (!p) return;
-				this.boxAction((b) => ({ ...b, style: { ...p.style }, color: p.color }));
+				// A callout stays a callout: the preset gives the design, the header and bar remain
+				this.boxAction((b) => ({ ...b, style: { ...p.style, ...calloutFields(b.style) }, color: p.color }));
 				const s = this.session;
 				if (p.italic && s && isEmpty(s.editor.getBlocks())) s.editor.applyMark({ italic: true });
 				editor()?.focus();
+			},
+			callout: (type) => {
+				this.boxAction((b) => ({ ...b, style: withCallout(b.style, type) }));
+				editor()?.focus();
+			},
+			calloutTitle: (title) => {
+				this.boxAction((b) => ({ ...b, style: withCalloutTitle(b.style, title) }));
 			},
 			toggleLayer: () => {
 				this.boxAction((b) => {

@@ -173,6 +173,9 @@ export type TextBlock =
 			runs: TextRun[];
 	  };
 
+/** Callout type of a box (like Obsidian callouts). */
+export type CalloutType = 'note' | 'keypoint' | 'important' | 'tip' | 'question' | 'example' | 'warning' | 'quote';
+
 export interface TextBoxStyle {
 	/** Page px (0 = square). */
 	radius: number;
@@ -188,6 +191,10 @@ export interface TextBoxStyle {
 	padding: number;
 	/** Id of the preset it came from (for the picker's highlight only). */
 	preset?: string;
+	/** Missing = a normal box; an unknown value is treated as missing. */
+	callout?: CalloutType;
+	/** The callout header's own title (plain text, ≤ 200 chars); missing or empty = the type's name. */
+	calloutTitle?: string;
 }
 
 export interface PageText {

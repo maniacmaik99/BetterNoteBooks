@@ -1,7 +1,8 @@
 import { setIcon } from 'obsidian';
 import { t } from '../i18n';
 import { TranslationDict } from '../i18n/types';
-import { Align, PageText, TextBoxStyle } from '../types';
+import { Align, CalloutType, PageText, TextBoxStyle } from '../types';
+import { CALLOUTS, calloutOf, cleanCalloutTitle, MAX_CALLOUT_TITLE } from './callouts';
 import { FONTS } from './fonts';
 import { PRESETS } from './presets';
 import { EditorMarks } from './text-editor';
@@ -95,6 +96,10 @@ export interface FormatBarActions {
 	/** A change to the box design (not a preset). */
 	design(change: Partial<TextBoxStyle>): void;
 	preset(id: string): void;
+	/** Makes the box a callout of this type, or a normal box (`null`). */
+	callout(type: CalloutType | null): void;
+	/** The callout's own title; empty = the type's name. */
+	calloutTitle(title: string): void;
 	toggleLayer(): void;
 	lock(): void;
 	remove(): void;
@@ -123,6 +128,8 @@ export class TextFormatBar {
 	private layerButton: HTMLElement;
 	private panel: HTMLElement | null = null;
 	private panelOwner: HTMLElement | null = null;
+	/** The design panel's title field and the title stored when it was built. */
+	private titleField: { input: HTMLInputElement; stored: string } | null = null;
 
 	constructor(
 		parent: HTMLElement,
@@ -283,7 +290,18 @@ export class TextFormatBar {
 		}
 	}
 
+	/** Commits fields still being typed in (the title), e.g. before the box is committed. */
+	flushFields(): void {
+		const f = this.titleField;
+		if (f && cleanCalloutTitle(f.input.value) !== f.stored) {
+			this.titleField = null;
+			this.actions.calloutTitle(f.input.value);
+		}
+	}
+
 	closePanel(): void {
+		this.flushFields();
+		this.titleField = null;
 		this.panel?.remove();
 		this.panel = null;
 		this.panelOwner?.removeClass('is-active');
@@ -430,10 +448,57 @@ export class TextFormatBar {
 		return parent.createDiv({ cls: 'betternotebook-text-panel-row' });
 	}
 
+	/** Type dropdown (None or a callout type) and, for a callout, its title field. */
+	private calloutSection(panel: HTMLElement, style: TextBoxStyle, draft: string | undefined): void {
+		const current = calloutOf(style);
+		const row = this.section(panel, t('text_callout_type'));
+		const select = row.createEl('select', {
+			cls: 'dropdown betternotebook-text-callout-type',
+			attr: { 'aria-label': t('text_callout_type') },
+		});
+		select.createEl('option', { value: '', text: t('text_none') });
+		for (const c of CALLOUTS) select.createEl('option', { value: c.type, text: t(c.key) });
+		select.value = current?.type ?? '';
+		select.addEventListener('change', () => {
+			const type = CALLOUTS.find((c) => c.type === select.value)?.type ?? null;
+			this.actions.callout(type);
+		});
+		if (!current) return;
+
+		const titleRow = this.section(panel, t('text_callout_title'));
+		const input = titleRow.createEl('input', {
+			type: 'text',
+			cls: 'betternotebook-text-callout-title',
+			attr: { maxlength: String(MAX_CALLOUT_TITLE), placeholder: t(current.key), 'aria-label': t('text_callout_title') },
+		});
+		const stored = cleanCalloutTitle(style.calloutTitle);
+		input.value = draft ?? stored;
+		this.titleField = { input, stored };
+		// One undo step per committed title (change fires on Enter and on blur), never per keystroke
+		input.addEventListener('change', () => this.flushFields());
+		input.addEventListener('keydown', (e) => {
+			e.stopPropagation();
+			if (e.key === 'Enter') {
+				e.preventDefault();
+				input.blur();
+				this.actions.refocus();
+			} else if (e.key === 'Escape') {
+				e.preventDefault();
+				input.value = stored;
+				this.actions.refocus();
+			}
+		});
+	}
+
 	private designPanel(panel: HTMLElement): void {
+		// A title typed but not committed yet survives a rebuild after another design change
+		const f = this.titleField;
+		const draft = f && cleanCalloutTitle(f.input.value) !== f.stored ? f.input.value : undefined;
+		this.titleField = null;
 		panel.empty();
 		panel.addClass('is-design');
 		const style = this.box.style;
+		this.calloutSection(panel, style, draft);
 
 		const grid = this.section(panel, t('text_presets'));
 		grid.addClass('betternotebook-text-presets');

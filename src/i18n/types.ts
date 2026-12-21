@@ -446,4 +446,14 @@ export interface TranslationDict {
 	text_move: string;
 	text_width: string;
 	text_placeholder: string;
+	text_callout_type: string;
+	text_callout_title: string;
+	text_callout_note: string;
+	text_callout_keypoint: string;
+	text_callout_important: string;
+	text_callout_tip: string;
+	text_callout_question: string;
+	text_callout_example: string;
+	text_callout_warning: string;
+	text_callout_quote: string;
 }

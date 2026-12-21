@@ -1,4 +1,5 @@
 import { PageText } from '../types';
+import { CALLOUT_BAR_WIDTH, calloutOf, calloutTitle } from './callouts';
 import { Layout, Measure } from './text-layout';
 import { boxLayout } from './layout-cache';
 
@@ -66,6 +67,54 @@ function line(ctx: CanvasRenderingContext2D, x1: number, x2: number, y: number, 
 	ctx.stroke();
 }
 
+/** The title, cut short with "…" when it is wider than `max` (the font is set). */
+function fitTitle(ctx: CanvasRenderingContext2D, title: string, max: number): string {
+	if (ctx.measureText(title).width <= max) return title;
+	const chars = Array.from(title);
+	let lo = 0;
+	let hi = chars.length;
+	while (lo < hi) {
+		const mid = Math.ceil((lo + hi) / 2);
+		if (ctx.measureText(`${chars.slice(0, mid).join('')}…`).width <= max) lo = mid;
+		else hi = mid - 1;
+	}
+	return `${chars.slice(0, lo).join('')}…`;
+}
+
+/** A callout's accent bar (inside the border, clipped to the corners), icon and title. */
+function drawCallout(ctx: CanvasRenderingContext2D, box: PageText, layout: Layout): void {
+	const c = calloutOf(box.style);
+	const h = layout.header;
+	if (!c || !h) return;
+	const { width, height } = layout;
+	const bw = Math.max(0, box.style.borderWidth);
+	ctx.save();
+	roundedRect(ctx, bw, bw, width - 2 * bw, height - 2 * bw, Math.max(0, box.style.radius - bw));
+	ctx.clip();
+	ctx.fillStyle = c.color;
+	ctx.fillRect(h.rtl ? width - bw - CALLOUT_BAR_WIDTH : bw, bw, CALLOUT_BAR_WIDTH, height - 2 * bw);
+	ctx.restore();
+
+	// Lucide icon: 24×24 viewBox, stroke width 2, round caps and joins
+	ctx.save();
+	ctx.translate(h.iconX, h.top + (h.height - h.size) / 2);
+	ctx.scale(h.size / 24, h.size / 24);
+	ctx.strokeStyle = c.color;
+	ctx.lineWidth = 2;
+	ctx.lineCap = 'round';
+	ctx.lineJoin = 'round';
+	ctx.stroke(new Path2D(c.icon));
+	ctx.restore();
+
+	ctx.font = h.font;
+	ctx.fillStyle = c.color;
+	ctx.direction = h.rtl ? 'rtl' : 'ltr';
+	ctx.textAlign = h.rtl ? 'right' : 'left';
+	ctx.fillText(fitTitle(ctx, calloutTitle(box.style), h.titleWidth), h.titleX, h.baseline);
+	ctx.textAlign = 'left';
+	ctx.direction = 'ltr';
+}
+
 /** Draws one box: background, border, runs and list markers, turned about its centre. */
 export function drawTextBox(ctx: CanvasRenderingContext2D, box: PageText, layout: Layout): void {
 	const { width, height } = layout;
@@ -96,6 +145,8 @@ export function drawTextBox(ctx: CanvasRenderingContext2D, box: PageText, layout
 		roundedRect(ctx, bw / 2, bw / 2, width - bw, height - bw, Math.max(0, style.radius - bw / 2));
 		ctx.stroke();
 	}
+
+	drawCallout(ctx, box, layout);
 
 	const ox = layout.contentX;
 	const oy = layout.contentY;

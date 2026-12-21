@@ -1,5 +1,6 @@
 import { Align, PageText, TextBlock, TextRun } from '../types';
-import { cssFont, runSizePx } from './fonts';
+import { calloutOf } from './callouts';
+import { cssFont, ptToPx, runSizePx } from './fonts';
 import { blockText, listNumbers } from './text-model';
 
 export type Measure = (text: string, font: string) => number;
@@ -31,25 +32,49 @@ export interface LaidMarker {
 	size: number;
 }
 
+/** The header line of a callout box. Unlike lines, relative to the box's top-left. */
+export interface CalloutHeader {
+	/** Top of the header line. */
+	top: number;
+	/** Line height: 1.35 × size. */
+	height: number;
+	baseline: number;
+	/** Title size and icon side, page px (the box's base size). */
+	size: number;
+	/** Mirrored: icon on the right, title to its left, accent bar on the right edge. */
+	rtl: boolean;
+	/** Left edge of the icon square. */
+	iconX: number;
+	/** Where the title starts: its left edge, or its right edge when rtl. */
+	titleX: number;
+	/** Room for the title; a longer one is cut short. */
+	titleWidth: number;
+	/** CSS font of the title (bold, base size, the box's font). */
+	font: string;
+}
+
 export interface Layout {
 	width: number;
-	/** Outer box height: content + padding + border. */
+	/** Outer box height: content + padding + border (+ the callout header). */
 	height: number;
 	contentX: number;
 	contentY: number;
 	lines: LaidLine[];
 	markers: LaidMarker[];
+	header?: CalloutHeader;
 }
 
 const LINE_HEIGHT = 1.35;
 const PARAGRAPH_GAP = 0.4;
 const LIST_INDENT_EM = 1.5;
 const HEADING_FACTORS = [1.6, 1.35, 1.15];
+/** Space between a callout's icon and its title, in title sizes. */
+export const CALLOUT_ICON_GAP = 0.4;
 
 const RTL_CHAR = new RegExp('[\\u0590-\\u08FF\\uFB1D-\\uFDFF\\uFE70-\\uFEFF]');
 const LTR_CHAR = /\p{L}/u;
 
-function isRtlBlock(text: string): boolean {
+export function isRtlBlock(text: string): boolean {
 	for (const ch of text) {
 		if (RTL_CHAR.test(ch)) return true;
 		if (LTR_CHAR.test(ch)) return false;
@@ -272,13 +297,35 @@ export function layoutText(box: PageText, measure: Measure, defaultStack: string
 		if (bi < box.blocks.length - 1) y += PARAGRAPH_GAP * blockSize;
 	});
 
+	const layout: Layout = { width: box.width, height: y + 2 * inset, contentX: inset, contentY: inset, lines, markers };
+	if (calloutOf(box.style)) {
+		const first = box.blocks[0];
+		const rtl = !!first && isRtlBlock(blockText(first));
+		const header = calloutHeader(box, inset, contentWidth, rtl, defaultStack);
+		const extra = header.height + PARAGRAPH_GAP * header.size;
+		layout.header = header;
+		layout.height += extra;
+		layout.contentY += extra;
+	}
+	return layout;
+}
+
+/** Header line of a callout: icon and title at the box's base size, mirrored for right-to-left text. */
+function calloutHeader(box: PageText, inset: number, contentWidth: number, rtl: boolean, defaultStack: string): CalloutHeader {
+	const pt = Number.isFinite(box.fontSize) && box.fontSize > 0 ? box.fontSize : 12;
+	const size = ptToPx(pt);
+	const height = LINE_HEIGHT * size;
+	const lead = size * (1 + CALLOUT_ICON_GAP);
 	return {
-		width: box.width,
-		height: y + 2 * inset,
-		contentX: inset,
-		contentY: inset,
-		lines,
-		markers,
+		top: inset,
+		height,
+		baseline: inset + (height - size) / 2 + size * 0.8,
+		size,
+		rtl,
+		iconX: rtl ? box.width - inset - size : inset,
+		titleX: rtl ? box.width - inset - lead : inset + lead,
+		titleWidth: Math.max(0, contentWidth - lead),
+		font: cssFont({ text: '', bold: true, size: pt }, box, 1, defaultStack),
 	};
 }
 

@@ -39,6 +39,8 @@ Tap the page with the Text tool to add a text box and type. Formatting works lik
 
 Give a box a design: pick a preset (plain, note, key point, task, warning, quote, card) or set corners, border, background and padding yourself, and place the box in front of or behind the ink. Text boxes work with the lasso (move, resize, copy, delete) and appear in PDF and PNG export; in a PDF the text is rendered sharply, but it is not selectable.
 
+Turn a box into a callout like in Obsidian: pick a type in the Design menu (note, key point, important, tip, question, example, warning, quote) for a header with an icon and title, a coloured bar and a light background; the title can be your own.
+
 ### Shapes that snap
 
 Draw a circle, line, rectangle or triangle and keep the pen still for a moment: it becomes a clean shape. Then you can reshape it with its handles: stretch a circle into an ellipse, bend a line into a curve, or rotate a shape with the ↻ button above it.
