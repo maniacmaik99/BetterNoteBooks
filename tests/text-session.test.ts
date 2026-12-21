@@ -124,3 +124,52 @@ describe('text session: undo steps', () => {
 		assert.equal(BoxSession.open(history, store, locked.id), null);
 	});
 });
+
+describe('text session: a save while editing (sync) is never left stale', () => {
+	// The controller schedules a save when end() or remove() returns true
+	function saver() {
+		let saves = 0;
+		return { save: (changed: boolean) => (changed ? saves++ : 0), count: () => saves };
+	}
+
+	it('A: new box, "abc" saved meanwhile, then emptied: removed, a save, no undo step', () => {
+		const { engine, page, history, store } = setup();
+		const saves = saver();
+		const s = BoxSession.create(history, store, newBox());
+		s.sync(typed('abc'));
+		saves.save(s.end(empty));
+		assert.equal(page.texts!.length, 0);
+		assert.equal(saves.count(), 1);
+		assert.equal(engine.canUndo(), false);
+	});
+
+	it('B: existing "old", "new" saved meanwhile, typed back to "old": a save, no undo step', () => {
+		const box = { ...newBox(), blocks: typed('old') };
+		const { engine, page, history, store } = setup([box]);
+		const saves = saver();
+		const s = BoxSession.open(history, store, box.id)!;
+		s.sync(typed('new'));
+		saves.save(s.end(typed('old')));
+		assert.deepEqual(page.texts![0]!.blocks, typed('old'));
+		assert.equal(saves.count(), 1);
+		assert.equal(engine.canUndo(), false);
+	});
+
+	it('remove after a sync of a new box: a save, no undo step', () => {
+		const { engine, history, store } = setup();
+		const saves = saver();
+		const s = BoxSession.create(history, store, newBox());
+		s.sync(typed('abc'));
+		saves.save(s.remove());
+		assert.equal(saves.count(), 1);
+		assert.equal(engine.canUndo(), false);
+	});
+
+	it('without a sync an unchanged box still needs no save', () => {
+		const box = { ...newBox(), blocks: typed('old') };
+		const { history, store } = setup([box]);
+		const saves = saver();
+		saves.save(BoxSession.open(history, store, box.id)!.end(typed('old')));
+		assert.equal(saves.count(), 0);
+	});
+});

@@ -25,6 +25,9 @@ function same(a: unknown, b: unknown): boolean {
  * the session is added after the snapshot, so an empty one leaves no step.
  */
 export class BoxSession {
+	/** sync() changed the page since the last recorded step: the file may hold that text. */
+	private synced = false;
+
 	private constructor(
 		private history: TextHistory,
 		private store: TextStore,
@@ -68,7 +71,16 @@ export class BoxSession {
 	/** Puts the text typed so far into the page (for saving); no undo step, never an empty text. */
 	sync(blocks: TextBlock[]): void {
 		const text = normalize(blocks);
-		if (!isEmpty(text)) this.writeText(text);
+		if (isEmpty(text)) return;
+		const before = this.current();
+		if (this.writeText(text) !== before) this.synced = true;
+	}
+
+	/** An undo step was recorded, or a sync wrote text a save may have stored: the page needs saving. */
+	private settle(step: boolean): boolean {
+		const dirty = step || this.synced;
+		this.synced = false;
+		return dirty;
 	}
 
 	/** A frame or design change as its own undo step; returns the changed box. */
@@ -90,20 +102,34 @@ export class BoxSession {
 		if (snap) this.history.commitPageEdit(snap);
 		this.snap = this.history.snapshotPage();
 		this.isNew = false;
+		// The caller saves after an action
+		this.synced = false;
 		return next;
 	}
 
-	/** Ends editing; an empty box is removed. True when an undo step was recorded. */
+	/**
+	 * Ends editing; an empty box is removed. True when the page needs saving:
+	 * an undo step was recorded, or text written by sync() was changed back.
+	 */
 	end(blocks: TextBlock[]): boolean {
 		const text = normalize(blocks);
 		if (isEmpty(text)) this.store.setTexts(this.store.texts().filter((b) => b.id !== this.id));
-		else this.writeText(text);
-		return this.snap ? this.history.commitPageEdit(this.snap) : false;
+		else this.restoreIfUnchanged(this.writeText(text));
+		return this.settle(this.snap ? this.history.commitPageEdit(this.snap) : false);
 	}
 
-	/** Deletes the box. True when an undo step was recorded (none for a box new in this session). */
+	/**
+	 * A text synced and then typed back is the box it was at the start: put
+	 * that object back, so no empty undo step is recorded.
+	 */
+	private restoreIfUnchanged(box: PageText | undefined): void {
+		const original = box && this.snap?.texts.find((b) => b.id === box.id);
+		if (original && original !== box && same(original, box)) this.replace(original);
+	}
+
+	/** Deletes the box (no undo step for a box new in this session). True when the page needs saving. */
 	remove(): boolean {
 		this.store.setTexts(this.store.texts().filter((b) => b.id !== this.id));
-		return this.snap ? this.history.commitPageEdit(this.snap) : false;
+		return this.settle(this.snap ? this.history.commitPageEdit(this.snap) : false);
 	}
 }
