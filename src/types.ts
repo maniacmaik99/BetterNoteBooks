@@ -142,6 +142,76 @@ export const PAGE_FORMAT_DIMENSIONS: Record<PageFormat, PageDimensions> = {
 	letter: { width: 816, height: 1056 },
 };
 
+export interface TextRun {
+	text: string;
+	bold?: true;
+	italic?: true;
+	underline?: true;
+	strike?: true;
+	/** Missing = box default colour. */
+	color?: string;
+	/** Background colour behind the run. */
+	highlight?: string;
+	/** Font id; missing = box default font. */
+	font?: string;
+	/** Points; missing = box default size (headings scale it). */
+	size?: number;
+}
+
+/** On every block; missing = start of the text direction. */
+export type Align = 'left' | 'center' | 'right' | 'justify';
+
+export type TextBlock =
+	| { type: 'p'; align?: Align; runs: TextRun[] }
+	| { type: 'h'; level: 1 | 2 | 3; align?: Align; runs: TextRun[] }
+	| {
+			type: 'li';
+			list: 'bullet' | 'number' | 'check';
+			indent: 0 | 1 | 2;
+			checked?: boolean;
+			align?: Align;
+			runs: TextRun[];
+	  };
+
+export interface TextBoxStyle {
+	/** Page px (0 = square). */
+	radius: number;
+	/** Missing = no border. */
+	borderColor?: string;
+	/** Page px. */
+	borderWidth: number;
+	/** Missing = transparent. */
+	background?: string;
+	/** 0..1 */
+	backgroundOpacity: number;
+	/** Page px. */
+	padding: number;
+	/** Id of the preset it came from (for the picker's highlight only). */
+	preset?: string;
+}
+
+export interface PageText {
+	id: string;
+	/** Top-left of the box, page units (CSS px). */
+	x: number;
+	y: number;
+	/** Outer width, page units. The height is computed by the layout. */
+	width: number;
+	blocks: TextBlock[];
+	/** Default font id ('default' = Obsidian text font). */
+	fontFamily: string;
+	/** Default size in points (12). */
+	fontSize: number;
+	/** Default text colour (hex). */
+	color: string;
+	style: TextBoxStyle;
+	/** Radians, clockwise, about the box centre (like PageImage). */
+	rotation?: number;
+	/** Missing = behind the ink. */
+	layer?: 'front';
+	isLocked?: boolean;
+}
+
 export interface NotebookPage {
 	id: string;
 	pageNumber: number;
@@ -158,6 +228,8 @@ export interface NotebookPage {
 	size?: PageDimensions;
 	strokes: Stroke[];
 	images: PageImage[];
+	/** Missing = no text boxes. */
+	texts?: PageText[];
 }
 
 export interface NotebookDocument {

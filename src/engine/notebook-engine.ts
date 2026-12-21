@@ -3,6 +3,7 @@ import {
 	NotebookPage,
 	Stroke,
 	PageImage,
+	PageText,
 	PageFormat,
 	PageOrientation,
 	PageBackground,
@@ -36,6 +37,7 @@ export interface PageSnapshot {
 	pageId: string;
 	strokes: Stroke[];
 	images: PageImage[];
+	texts: PageText[];
 }
 
 export type NotebookAction =
@@ -199,6 +201,10 @@ export class NotebookEngine {
 				bbox: s.bbox ? { ...s.bbox } : undefined,
 			})),
 			images: page.images.map((img) => ({ ...img })),
+			texts: (page.texts ?? []).map((t) => ({
+				...structuredClone(t),
+				id: `text_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
+			})),
 			...(page.pdf ? { pdf: { ...page.pdf } } : {}),
 			...(page.size ? { size: { ...page.size } } : {}),
 			id: `page_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -268,14 +274,23 @@ export class NotebookEngine {
 	public snapshotPage(pageId: string): PageSnapshot | null {
 		const page = this.getPage(pageId);
 		if (!page) return null;
-		return { pageId, strokes: page.strokes.slice(), images: page.images.slice() };
+		return {
+			pageId,
+			strokes: page.strokes.slice(),
+			images: page.images.slice(),
+			texts: (page.texts ?? []).slice(),
+		};
 	}
 
 	/** Records the change since `before` as one undo step. Returns false if nothing changed. */
 	public commitPageEdit(before: PageSnapshot): boolean {
 		const after = this.snapshotPage(before.pageId);
 		if (!after) return false;
-		if (sameItems(before.strokes, after.strokes) && sameItems(before.images, after.images)) {
+		if (
+			sameItems(before.strokes, after.strokes) &&
+			sameItems(before.images, after.images) &&
+			sameItems(before.texts, after.texts)
+		) {
 			return false;
 		}
 		this.pushAction({ type: 'page_edit', pageId: before.pageId, before, after });
@@ -299,11 +314,20 @@ export class NotebookEngine {
 		this.commitPageEdit(snap);
 	}
 
+	/** Convenience for a text box that was already appended to the page. */
+	public recordTextAdded(pageId: string, text: PageText): void {
+		const snap = this.snapshotPage(pageId);
+		if (!snap) return;
+		snap.texts = snap.texts.filter((t) => t !== text);
+		this.commitPageEdit(snap);
+	}
+
 	private applySnapshot(snap: PageSnapshot): void {
 		const page = this.getPage(snap.pageId);
 		if (!page) return;
 		page.strokes = snap.strokes.slice();
 		page.images = snap.images.slice();
+		page.texts = snap.texts.slice();
 	}
 
 	// ----------------------------------------------------
