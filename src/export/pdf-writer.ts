@@ -11,9 +11,42 @@ const PT_PER_PX = 0.75;
 export interface PdfImage {
 	width: number;
 	height: number;
+	/** Empty when `rgb` is set. */
 	jpeg: Uint8Array;
+	/** Lossless pixels, three bytes per pixel, stored Flate-compressed instead of the JPEG. */
+	rgb?: Uint8Array;
 	/** One opacity byte per pixel; left out for opaque images. */
 	alpha?: Uint8Array;
+	/** `rgb` and `alpha` are zlib-compressed already (see packLossless): written as they are. */
+	flate?: boolean;
+}
+
+/** Canvas RGBA pixels as three colour bytes and one opacity byte per pixel (not premultiplied). */
+export function splitRgba(data: ArrayLike<number>, width: number, height: number): { rgb: Uint8Array; alpha: Uint8Array } {
+	const n = width * height;
+	const rgb = new Uint8Array(n * 3);
+	const alpha = new Uint8Array(n);
+	for (let i = 0; i < n; i++) {
+		rgb[i * 3] = data[i * 4]!;
+		rgb[i * 3 + 1] = data[i * 4 + 1]!;
+		rgb[i * 3 + 2] = data[i * 4 + 2]!;
+		alpha[i] = data[i * 4 + 3]!;
+	}
+	return { rgb, alpha };
+}
+
+/**
+ * A lossless picture, compressed at once so a long export never holds the
+ * raw pixels of every page. Without CompressionStream the bytes stay raw
+ * (the PDF is just larger) and build() writes them uncompressed.
+ */
+export async function packLossless(width: number, height: number, rgb: Uint8Array, alpha?: Uint8Array): Promise<PdfImage> {
+	const packedRgb = await deflate(rgb);
+	const packedAlpha = alpha ? await deflate(alpha) : null;
+	if (packedRgb && (!alpha || packedAlpha)) {
+		return { width, height, jpeg: new Uint8Array(0), rgb: packedRgb, alpha: packedAlpha ?? undefined, flate: true };
+	}
+	return { width, height, jpeg: new Uint8Array(0), rgb, alpha };
 }
 
 interface DrawState {
@@ -245,13 +278,17 @@ export class PdfDocument {
 		for (const image of this.imageNames.keys()) {
 			const size = `/Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} /BitsPerComponent 8`;
 			let mask = '';
+			// Pixels packed when they were made go in as they are
+			const lossless = (id: number, dict: string, data: Uint8Array) =>
+				image.flate ? out.stream(id, `${dict} /Filter /FlateDecode`, data) : out.deflated(id, dict, data);
 			if (image.alpha) {
 				const id = out.reserve();
-				await out.deflated(id, `${size} /ColorSpace /DeviceGray`, image.alpha);
+				await lossless(id, `${size} /ColorSpace /DeviceGray`, image.alpha);
 				mask = ` /SMask ${id} 0 R`;
 			}
 			const id = out.reserve();
-			out.stream(id, `${size} /ColorSpace /DeviceRGB /Filter /DCTDecode${mask}`, image.jpeg);
+			if (image.rgb) await lossless(id, `${size} /ColorSpace /DeviceRGB${mask}`, image.rgb);
+			else out.stream(id, `${size} /ColorSpace /DeviceRGB /Filter /DCTDecode${mask}`, image.jpeg);
 			imageIds.set(image, id);
 		}
 

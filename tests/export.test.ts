@@ -4,11 +4,13 @@ import { writeFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { NotebookEngine } from '../src/engine/notebook-engine';
 import { fitToPage } from '../src/engine/stroke-renderer';
-import { drawPdfPage } from '../src/export/notebook-export';
-import { PdfDocument, pdfColor } from '../src/export/pdf-writer';
+import { drawPdfPage, MAX_TEXT_RASTER_PIXELS, MAX_TEXT_RASTER_SIDE, textRasterScale } from '../src/export/notebook-export';
+import { packLossless, PdfDocument, pdfColor, splitRgba } from '../src/export/pdf-writer';
 import { freeName } from '../src/export/export-target';
 import { parsePageRange } from '../src/export/page-range';
-import { PAGE_PATTERNS, Stroke, StrokeStyle } from '../src/types';
+import { NotebookPage, PAGE_PATTERNS, PageImage, PageText, Stroke, StrokeStyle } from '../src/types';
+import { PdfImage, PdfPage } from '../src/export/pdf-writer';
+import { defaultStyle } from '../src/text/presets';
 import { getPageDimensions } from '../src/utils/geometry';
 
 const style = (over: Partial<StrokeStyle> = {}): StrokeStyle => ({ color: '#1a56db', width: 3, tool: 'pen', smoothing: 0, ...over });
@@ -88,6 +90,137 @@ describe('PDF export', () => {
 		const text = Buffer.from(await pdf.build()).toString('latin1');
 		assert.equal(text.match(/\/Filter \/DCTDecode/g)?.length, 1);
 		assert.equal(text.match(/\/SMask /g)?.length, 1);
+	});
+
+	it('stores an rgb image losslessly with Flate', async () => {
+		const pdf = new PdfDocument('x');
+		const image: PdfImage = { width: 1, height: 1, jpeg: new Uint8Array(), rgb: new Uint8Array([255, 0, 0]), alpha: new Uint8Array([128]) };
+		pdf.addPage(100, 100).drawImage(image, 0, 0, 10, 10);
+		const bytes = await pdf.build();
+		const text = Buffer.from(bytes).toString('latin1');
+		const dict = /<< \/Type \/XObject \/Subtype \/Image [^>]*\/ColorSpace \/DeviceRGB[^>]*>>/.exec(text)?.[0] ?? '';
+		assert.match(dict, /\/FlateDecode/);
+		assert.match(dict, /\/SMask /);
+		assert.doesNotMatch(text, /\/DCTDecode/);
+		// The pixels survive unchanged
+		const pixels = readable(bytes);
+		assert.ok(pixels.includes('\xff\x00\x00'));
+	});
+
+	it('splitRgba keeps colour and opacity apart, also for a semi-transparent pixel', () => {
+		const { rgb, alpha } = splitRgba(new Uint8ClampedArray([255, 0, 0, 255, 10, 20, 30, 128, 0, 0, 0, 0]), 3, 1);
+		assert.deepEqual([...rgb], [255, 0, 0, 10, 20, 30, 0, 0, 0]);
+		assert.deepEqual([...alpha], [255, 128, 0]);
+	});
+
+	it('packLossless compresses at once and build() writes the bytes without deflating again', async () => {
+		const rgb = new Uint8Array(300).fill(7);
+		const alpha = new Uint8Array(100).fill(128);
+		const image = await packLossless(10, 10, rgb, alpha);
+		assert.equal(image.flate, true);
+		assert.deepEqual([...inflateSync(image.rgb!)], [...rgb]);
+		assert.deepEqual([...inflateSync(image.alpha!)], [...alpha]);
+		const pdf = new PdfDocument('x');
+		pdf.addPage(100, 100).drawImage(image, 0, 0, 10, 10);
+		const bytes = Buffer.from(await pdf.build());
+		const text = bytes.toString('latin1');
+		const streams = [...text.matchAll(/\/Subtype \/Image [^>]*\/FlateDecode \/Length (\d+) >>\nstream\n/g)];
+		assert.equal(streams.length, 2);
+		for (const m of streams) {
+			const start = m.index! + m[0].length;
+			// One inflate gives the pixels back: compressed once
+			const data = inflateSync(bytes.subarray(start, start + Number(m[1])));
+			assert.ok(data.length === 300 || data.length === 100);
+		}
+	});
+
+	it('packLossless keeps the raw pixels without CompressionStream, and build() still writes them', async () => {
+		const saved = globalThis.CompressionStream;
+		(globalThis as { CompressionStream?: unknown }).CompressionStream = undefined;
+		try {
+			const rgb = new Uint8Array([255, 0, 0]);
+			const image = await packLossless(1, 1, rgb, new Uint8Array([128]));
+			assert.equal(image.flate, undefined);
+			assert.equal(image.rgb, rgb);
+			const pdf = new PdfDocument('x');
+			pdf.addPage(100, 100).drawImage(image, 0, 0, 10, 10);
+			const text = Buffer.from(await pdf.build()).toString('latin1');
+			assert.ok(text.includes('\xff\x00\x00'));
+		} finally {
+			globalThis.CompressionStream = saved;
+		}
+	});
+
+	it('textRasterScale keeps 3x for normal boxes and lowers it for huge ones', () => {
+		assert.equal(textRasterScale(300, 100), 3);
+		const wide = textRasterScale(20000, 50)!;
+		assert.ok(Math.ceil(20000 * wide) <= MAX_TEXT_RASTER_SIDE);
+		const big = textRasterScale(15000, 15000)!;
+		assert.ok(15000 * big * 15000 * big <= MAX_TEXT_RASTER_PIXELS * 1.0001);
+		assert.equal(textRasterScale(0, 10), null);
+		assert.equal(textRasterScale(100, NaN), null);
+	});
+
+	it('draws text boxes in the layer order', () => {
+		const calls: string[] = [];
+		const ink = '#112233';
+		const marker = '#ffee00';
+		const fake = {
+			width: 794,
+			height: 1123,
+			strokeStyle: '#000000',
+			fillStyle: '#000000',
+			drawImage: (image: { tag: string }) => calls.push(image.tag),
+			stroke() {
+				calls.push(this.strokeStyle === ink ? 'ink' : this.strokeStyle === marker ? 'highlighter' : 'other');
+			},
+			fill() {
+				calls.push(this.fillStyle === ink ? 'ink' : this.fillStyle === marker ? 'highlighter' : 'other');
+			},
+		};
+		const out = new Proxy(fake, {
+			get: (t, k: string) => (k in t ? (t as Record<string, unknown>)[k] : () => undefined),
+		}) as unknown as PdfPage;
+		const pic = (tag: string) => ({ width: 1, height: 1, jpeg: new Uint8Array(), tag }) as unknown as PdfImage;
+		const at = (id: string, over: Partial<PageImage> = {}): PageImage => ({ id, src: '', x: 0, y: 0, width: 10, height: 10, ...over });
+		const text = (id: string, over: Partial<PageText> = {}): PageText => ({
+			id,
+			x: 5,
+			y: 5,
+			width: 100,
+			blocks: [],
+			fontFamily: 'default',
+			fontSize: 12,
+			color: '#000',
+			style: defaultStyle(),
+			...over,
+		});
+		const p: NotebookPage = {
+			id: 'p',
+			pageNumber: 1,
+			title: '',
+			format: 'a4',
+			orientation: 'portrait',
+			background: 'blank',
+			strokes: [wave(100, { color: ink }), wave(200, { tool: 'highlighter', color: marker })],
+			images: [],
+		};
+		const box = { x: 5, y: 5, width: 100, height: 20 };
+		drawPdfPage(
+			out,
+			p,
+			[
+				{ image: pic('image:front'), at: at('f', { layer: 'front' }) },
+				{ image: pic('image:behind'), at: at('b') },
+			],
+			false,
+			[
+				{ image: pic('text:front'), at: text('tf', { layer: 'front' }), box },
+				{ image: pic('text:behind'), at: text('tb'), box },
+			],
+		);
+		const order = calls.filter((c, i) => c !== 'other' && calls[i - 1] !== c);
+		assert.deepEqual(order, ['image:behind', 'text:behind', 'highlighter', 'ink', 'image:front', 'text:front']);
 	});
 
 	it('understands the colour notations in use', () => {

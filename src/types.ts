@@ -1,4 +1,4 @@
-export type DrawingTool = 'pen' | 'highlighter' | 'eraser' | 'shape' | 'lasso';
+export type DrawingTool = 'pen' | 'highlighter' | 'eraser' | 'shape' | 'lasso' | 'text';
 
 export type LassoSelectionMode = 'freehand' | 'rectangle';
 
@@ -142,6 +142,83 @@ export const PAGE_FORMAT_DIMENSIONS: Record<PageFormat, PageDimensions> = {
 	letter: { width: 816, height: 1056 },
 };
 
+export interface TextRun {
+	text: string;
+	bold?: true;
+	italic?: true;
+	underline?: true;
+	strike?: true;
+	/** Missing = box default colour. */
+	color?: string;
+	/** Background colour behind the run. */
+	highlight?: string;
+	/** Font id; missing = box default font. */
+	font?: string;
+	/** Points; missing = box default size (headings scale it). */
+	size?: number;
+}
+
+/** On every block; missing = start of the text direction. */
+export type Align = 'left' | 'center' | 'right' | 'justify';
+
+export type TextBlock =
+	| { type: 'p'; align?: Align; runs: TextRun[] }
+	| { type: 'h'; level: 1 | 2 | 3; align?: Align; runs: TextRun[] }
+	| {
+			type: 'li';
+			list: 'bullet' | 'number' | 'check';
+			indent: 0 | 1 | 2;
+			checked?: boolean;
+			align?: Align;
+			runs: TextRun[];
+	  };
+
+/** Callout type of a box (like Obsidian callouts). */
+export type CalloutType = 'note' | 'keypoint' | 'important' | 'tip' | 'question' | 'example' | 'warning' | 'quote';
+
+export interface TextBoxStyle {
+	/** Page px (0 = square). */
+	radius: number;
+	/** Missing = no border. */
+	borderColor?: string;
+	/** Page px. */
+	borderWidth: number;
+	/** Missing = transparent. */
+	background?: string;
+	/** 0..1 */
+	backgroundOpacity: number;
+	/** Page px. */
+	padding: number;
+	/** Id of the preset it came from (for the picker's highlight only). */
+	preset?: string;
+	/** Missing = a normal box; an unknown value is treated as missing. */
+	callout?: CalloutType;
+	/** The callout header's own title (plain text, ≤ 200 chars); missing or empty = the type's name. */
+	calloutTitle?: string;
+}
+
+export interface PageText {
+	id: string;
+	/** Top-left of the box, page units (CSS px). */
+	x: number;
+	y: number;
+	/** Outer width, page units. The height is computed by the layout. */
+	width: number;
+	blocks: TextBlock[];
+	/** Default font id ('default' = Obsidian text font). */
+	fontFamily: string;
+	/** Default size in points (12). */
+	fontSize: number;
+	/** Default text colour (hex). */
+	color: string;
+	style: TextBoxStyle;
+	/** Radians, clockwise, about the box centre (like PageImage). */
+	rotation?: number;
+	/** Missing = behind the ink. */
+	layer?: 'front';
+	isLocked?: boolean;
+}
+
 export interface NotebookPage {
 	id: string;
 	pageNumber: number;
@@ -158,6 +235,8 @@ export interface NotebookPage {
 	size?: PageDimensions;
 	strokes: Stroke[];
 	images: PageImage[];
+	/** Missing = no text boxes. */
+	texts?: PageText[];
 }
 
 export interface NotebookDocument {
@@ -207,7 +286,18 @@ export interface BetterNotebookSettings {
 	toolbarHidden: boolean;
 	showPageThumbnails: boolean;
 	storeImagesAsFiles: boolean;
+	/** Defaults for new text boxes (Text tool options). */
+	textDefaults: TextDefaults;
 }
+
+/** Font id, size in points and design preset id for new text boxes. */
+export interface TextDefaults {
+	font: string;
+	size: number;
+	preset: string;
+}
+
+export const DEFAULT_TEXT_DEFAULTS: TextDefaults = { font: 'default', size: 12, preset: 'plain' };
 
 export const DEFAULT_PALETTE_COLORS = [
 	'#242424', // Klassisches Schwarz
@@ -257,4 +347,5 @@ export const DEFAULT_SETTINGS: BetterNotebookSettings = {
 	toolbarHidden: false,
 	showPageThumbnails: true,
 	storeImagesAsFiles: true,
+	textDefaults: { ...DEFAULT_TEXT_DEFAULTS },
 };

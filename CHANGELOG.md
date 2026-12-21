@@ -2,6 +2,14 @@
 
 All notable changes to BetterNoteBooks. Releases: https://github.com/maniacmaik99/BetterNoteBooks/releases
 
+## 1.9.0
+
+- **Text boxes** – a new Text tool adds formatted text anywhere on a page. Format the selected text like in a word processor (font, size in pt, colour, highlight, bold, italic, underline, strikethrough), use headings, bulleted and numbered lists and checklists, and type Markdown shortcuts such as `# `, `- `, `- [ ] ` and `**bold**`.
+- **Box designs** – seven presets (plain, note, key point, task, warning, quote, card) plus your own corners, border, background and padding; boxes can sit in front of or behind the ink and can be locked.
+- **Callouts** – the Design menu's Type dropdown turns a box into a callout like in Obsidian (note, key point, important, tip, question, example, warning, quote): a header with icon and title (your own or the type's name), a coloured accent bar and a light background.
+- **Lasso and export** – the lasso moves, resizes, copies and deletes text boxes, and they appear in PDF and PNG export (rendered sharply in the PDF, not selectable).
+- **iPad toolbar** – the toolbar icons show again on iPad (they still worked when tapped, but Obsidian's tablet button padding had squeezed them to nothing).
+
 ## 1.8.1
 
 - **License** – the repository's license file now says MIT, like the README (it still held the sample plugin's 0BSD text, which the plugin directory showed).

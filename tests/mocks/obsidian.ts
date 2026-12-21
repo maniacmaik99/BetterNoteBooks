@@ -53,3 +53,18 @@ export function base64ToArrayBuffer(base64: string): ArrayBuffer {
 	const bytes = Buffer.from(base64, 'base64');
 	return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 }
+
+/** Icons are not drawn in tests. */
+export function setIcon(): void {}
+
+/** Modals are never opened in tests. */
+export class Modal {
+	constructor(public app: App) {}
+	open(): void {}
+	close(): void {}
+}
+
+/** The editor's DOM is not built in tests. */
+export function sanitizeHTMLToDom(): DocumentFragment {
+	throw new Error('sanitizeHTMLToDom is not available in tests');
+}

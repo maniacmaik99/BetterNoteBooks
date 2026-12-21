@@ -2691,3 +2691,635 @@ input.betternotebook-hidden-input,
 	transform-origin: center;
 	transform: rotate(var(--bnb-sel-rot, 0rad));
 }
+
+/* ── Text box editor ─────────────────────────────────────────────────
+   Placed in page units over the box; the metrics (sizes, line height,
+   paragraph gap, list indent) come inline from text-dom.ts and match
+   text-layout.ts, so line breaks do not move on commit. */
+.betternotebook-text-editor {
+	position: absolute;
+	left: var(--bn-text-x);
+	top: var(--bn-text-y);
+	width: var(--bn-text-width);
+	box-sizing: border-box;
+	margin: 0;
+	padding: var(--bn-text-padding);
+	border: var(--bn-text-border-width) solid var(--bn-text-border-color);
+	border-radius: var(--bn-text-radius);
+	background-color: color-mix(in srgb, var(--bn-text-bg) calc(var(--bn-text-bg-opacity) * 100%), transparent);
+	color: var(--bn-text-color);
+	transform: rotate(var(--bn-text-rotation));
+	transform-origin: center;
+	white-space: pre-wrap;
+	/* Line breaking as text-layout.ts does it: at spaces, after a hyphen
+	   in a word and around CJK; an over-long word breaks by character only
+	   when it does not fit on a line of its own. */
+	overflow-wrap: break-word;
+	word-break: normal;
+	line-break: auto;
+	hyphens: manual;
+	/* Justify widens only the spaces, as text-layout.ts does */
+	text-justify: inter-word;
+	/* Inherited text settings the canvas does not have */
+	letter-spacing: normal;
+	word-spacing: normal;
+	text-indent: 0;
+	text-transform: none;
+	font-variant-ligatures: normal;
+	outline: none;
+	cursor: text;
+	user-select: text;
+	-webkit-user-select: text;
+}
+
+/* Callout boxes: accent bar inside the border (as text-render.ts draws it,
+   4 page px, following the corners), and the non-editable header line. */
+.betternotebook-text-editor.is-callout {
+	box-shadow: inset 4px 0 0 var(--bn-callout-color);
+}
+
+.betternotebook-text-editor.is-callout.is-callout-rtl {
+	box-shadow: inset -4px 0 0 var(--bn-callout-color);
+}
+
+.betternotebook-callout-header {
+	display: flex;
+	align-items: center;
+	gap: var(--bn-callout-gap);
+	box-sizing: border-box;
+	margin: 0;
+	padding: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	user-select: none;
+	-webkit-user-select: none;
+	cursor: default;
+}
+
+.betternotebook-callout-icon {
+	display: block;
+	flex: none;
+	width: var(--bn-callout-size);
+	height: var(--bn-callout-size);
+}
+
+.betternotebook-callout-icon svg {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+
+.betternotebook-callout-title {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.betternotebook-text-block {
+	position: relative;
+	margin: 0;
+	padding: 0;
+}
+
+.betternotebook-text-block[data-type='li'] {
+	padding-inline-start: var(--bn-text-indent);
+}
+
+/* List markers sit in the marker column (1.5 em before the text). */
+.betternotebook-text-block[data-type='li']::before {
+	position: absolute;
+	top: 0;
+	inset-inline-start: calc(var(--bn-text-indent) - 1.5 * var(--bn-text-em));
+	font: var(--bn-text-marker-font);
+	line-height: calc(1.35 * var(--bn-text-em));
+	content: '•';
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+.betternotebook-text-block[data-list='number']::before {
+	content: attr(data-num);
+}
+
+.betternotebook-text-block[data-list='check']::before {
+	content: '';
+	top: calc(0.31 * var(--bn-text-em));
+	box-sizing: border-box;
+	width: calc(0.7 * var(--bn-text-em));
+	height: calc(0.7 * var(--bn-text-em));
+	border: max(1px, calc(var(--bn-text-em) / 14)) solid currentColor;
+	border-radius: calc(0.105 * var(--bn-text-em));
+	font-size: calc(0.55 * var(--bn-text-em));
+	font-weight: bold;
+	line-height: calc(0.62 * var(--bn-text-em));
+	text-align: center;
+	cursor: pointer;
+}
+
+.betternotebook-text-block[data-list='check'][data-checked='1']::before {
+	content: '✓';
+}
+
+/* ----------------------------------------------------
+   Text boxes: overlay, frame, handles, bar and design
+---------------------------------------------------- */
+.betternotebook-page.is-text-tool .betternotebook-canvas {
+	cursor: text;
+}
+
+/* With the Text tool, boxes are made and opened over images too (e.g. a worksheet) */
+.betternotebook-page.is-text-tool .betternotebook-image-overlay * {
+	pointer-events: none;
+}
+
+.betternotebook-text-overlay {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 100%;
+	height: 100%;
+	pointer-events: none;
+	z-index: 7;
+}
+
+.betternotebook-text-overlay .betternotebook-text-editor {
+	pointer-events: auto;
+	z-index: 1;
+}
+
+.betternotebook-text-editor.is-empty::before {
+	content: attr(data-placeholder);
+	position: absolute;
+	inset-inline-start: var(--bn-text-padding);
+	/* Below a callout header (its line and the paragraph gap) */
+	top: calc(var(--bn-text-padding) + var(--bn-callout-offset, 0px));
+	color: var(--text-faint);
+	opacity: 0.8;
+	pointer-events: none;
+	white-space: nowrap;
+}
+
+.betternotebook-text-frame {
+	position: absolute;
+	left: var(--bn-text-x);
+	top: var(--bn-text-y);
+	width: var(--bn-text-width);
+	height: var(--bn-text-height);
+	box-sizing: border-box;
+	transform: rotate(var(--bn-text-rotation, 0rad));
+	transform-origin: center;
+	outline: calc(1.5px * var(--bnb-ui-scale, 1)) dashed var(--interactive-accent);
+	outline-offset: calc(2px * var(--bnb-ui-scale, 1));
+	pointer-events: none;
+	z-index: 2;
+}
+
+.betternotebook-text-move {
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: calc(-4px * var(--bnb-ui-scale, 1));
+	height: calc(14px * var(--bnb-ui-scale, 1));
+	transform: translateY(-100%);
+	border-radius: calc(5px * var(--bnb-ui-scale, 1)) calc(5px * var(--bnb-ui-scale, 1)) 0 0;
+	background-color: color-mix(in srgb, var(--interactive-accent) 22%, transparent);
+	cursor: move;
+	pointer-events: auto;
+	touch-action: none;
+}
+
+.betternotebook-text-move::after {
+	content: '';
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	width: calc(28px * var(--bnb-ui-scale, 1));
+	height: calc(3px * var(--bnb-ui-scale, 1));
+	transform: translate(-50%, -50%);
+	border-radius: 2px;
+	background-color: var(--interactive-accent);
+}
+
+.betternotebook-text-move.is-dragging,
+.betternotebook-text-move:hover {
+	background-color: color-mix(in srgb, var(--interactive-accent) 38%, transparent);
+}
+
+.betternotebook-text-width-handle {
+	position: absolute;
+	right: 0;
+	top: 50%;
+	width: calc(10px * var(--bnb-ui-scale, 1));
+	height: calc(28px * var(--bnb-ui-scale, 1));
+	transform: translate(calc(50% + 2px * var(--bnb-ui-scale, 1)), -50%);
+	box-sizing: border-box;
+	border-radius: calc(4px * var(--bnb-ui-scale, 1));
+	background-color: #ffffff;
+	border: calc(2px * var(--bnb-ui-scale, 1)) solid var(--interactive-accent);
+	box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+	cursor: ew-resize;
+	pointer-events: auto;
+	touch-action: none;
+}
+
+.betternotebook-text-width-handle.is-dragging,
+.betternotebook-text-width-handle:hover {
+	background-color: var(--interactive-accent);
+}
+
+.betternotebook-text-guide {
+	position: absolute;
+	left: var(--bn-text-x);
+	top: var(--bn-text-y);
+	width: var(--bn-text-width);
+	height: 24px;
+	box-sizing: border-box;
+	border: 1.5px dashed var(--interactive-accent);
+	border-radius: 3px;
+	pointer-events: none;
+}
+
+.betternotebook-text-bar {
+	left: var(--bn-bar-x);
+	top: var(--bn-bar-y);
+}
+
+.betternotebook-text-bar .betternotebook-text-font {
+	height: 26px;
+	max-width: 130px;
+	padding-top: 0;
+	padding-bottom: 0;
+	font-size: 12px;
+}
+
+/* Font size box like Word's: a field for any size plus a list of common sizes */
+.betternotebook-size-combo {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	flex: none;
+	height: 26px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--input-radius, 5px);
+	background-color: var(--background-modifier-form-field);
+}
+
+.betternotebook-size-combo:focus-within {
+	border-color: var(--interactive-accent);
+}
+
+.betternotebook-size-combo .betternotebook-text-size {
+	width: 40px;
+	height: 100%;
+	padding: 0 2px 0 6px;
+	border: none;
+	background: transparent;
+	box-shadow: none;
+	font-size: 12px;
+	text-align: center;
+}
+
+.betternotebook-size-combo .betternotebook-size-combo-toggle {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 18px;
+	height: 100%;
+	padding: 0;
+	border: none;
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-muted);
+	cursor: pointer;
+}
+
+.betternotebook-size-combo .betternotebook-size-combo-toggle svg {
+	width: 14px;
+	height: 14px;
+}
+
+.betternotebook-size-combo.is-open .betternotebook-size-combo-toggle {
+	color: var(--interactive-accent);
+}
+
+.betternotebook-size-list {
+	position: absolute;
+	left: 0;
+	bottom: calc(100% + 4px);
+	transform: translateX(var(--bn-size-list-shift, 0px));
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	min-width: 100%;
+	max-height: var(--bn-size-list-max-h, 260px);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	padding: 4px;
+	border-radius: 8px;
+	background-color: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+	z-index: 40;
+}
+
+.betternotebook-size-list.is-below {
+	bottom: auto;
+	top: calc(100% + 4px);
+}
+
+.betternotebook-size-combo .betternotebook-size-list-item {
+	flex: none;
+	justify-content: center;
+	height: auto;
+	padding: 3px 10px;
+	border: 1px solid transparent;
+	border-radius: 5px;
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-normal);
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+	cursor: pointer;
+}
+
+.betternotebook-size-combo .betternotebook-size-list-item:hover {
+	background-color: var(--background-modifier-hover);
+}
+
+.betternotebook-size-combo .betternotebook-size-list-item.is-active {
+	border-color: var(--interactive-accent);
+	color: var(--interactive-accent);
+}
+
+:is(.betternotebook-view-root, .modal-container) .betternotebook-text-bar-btn {
+	padding: 4px 6px;
+}
+
+.betternotebook-text-bar-btn svg {
+	width: 15px;
+	height: 15px;
+}
+
+.betternotebook-text-color-btn {
+	box-shadow: inset 0 -3px 0 var(--bn-swatch, transparent);
+}
+
+.betternotebook-text-color-btn.is-mixed {
+	box-shadow: inset 0 -3px 0 var(--background-modifier-border);
+}
+
+.betternotebook-text-panel {
+	position: absolute;
+	left: var(--bn-panel-x, 0);
+	bottom: calc(100% + 6px);
+	transform: translateX(var(--bn-panel-shift, 0px));
+	max-height: var(--bn-panel-max-h, none);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	max-width: 280px;
+	padding: 6px;
+	border-radius: 10px;
+	background-color: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+	white-space: normal;
+	z-index: 30;
+}
+
+.betternotebook-text-panel.is-below {
+	bottom: auto;
+	top: calc(100% + 6px);
+}
+
+.betternotebook-text-panel.is-list {
+	flex-direction: column;
+	flex-wrap: nowrap;
+	min-width: 150px;
+}
+
+.betternotebook-text-panel.is-design {
+	flex-direction: column;
+	flex-wrap: nowrap;
+	width: 270px;
+	max-width: none;
+}
+
+.betternotebook-text-panel-label {
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--text-muted);
+	margin-top: 4px;
+}
+
+.betternotebook-text-panel-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+}
+
+:is(.betternotebook-view-root, .modal-container) .betternotebook-text-panel-item {
+	background: transparent;
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: none;
+	border-radius: 6px;
+	padding: 3px 8px;
+	font-size: 12px;
+	height: auto;
+	color: var(--text-normal);
+	cursor: pointer;
+	text-align: start;
+	justify-content: flex-start;
+}
+
+.betternotebook-text-panel.is-list .betternotebook-text-panel-item {
+	border-color: transparent;
+}
+
+:is(.betternotebook-view-root, .modal-container) .betternotebook-text-panel-item:hover {
+	background-color: var(--background-modifier-hover);
+}
+
+:is(.betternotebook-view-root, .modal-container) .betternotebook-text-panel-item.is-active {
+	border-color: var(--interactive-accent);
+	color: var(--interactive-accent);
+}
+
+.betternotebook-text-swatches {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 5px;
+}
+
+:is(.betternotebook-view-root, .modal-container) .betternotebook-text-swatch {
+	width: 22px;
+	height: 22px;
+	min-width: 22px;
+	padding: 0;
+	border-radius: 50%;
+	border: 1px solid var(--background-modifier-border);
+	background-color: var(--bn-swatch, transparent);
+	box-shadow: none;
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+
+:is(.betternotebook-view-root, .modal-container) .betternotebook-text-swatch.is-none {
+	background: linear-gradient(135deg, transparent 45%, #dc2626 45%, #dc2626 55%, transparent 55%);
+}
+
+.betternotebook-text-swatch.is-more svg {
+	width: 13px;
+	height: 13px;
+}
+
+:is(.betternotebook-view-root, .modal-container) .betternotebook-text-swatch.is-active {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 1px;
+}
+
+.betternotebook-text-presets {
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	gap: 6px;
+}
+
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .modal-container) .betternotebook-text-preset {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 3px;
+	height: auto;
+	padding: 4px 2px;
+	background: transparent;
+	border: 1px solid transparent;
+	border-radius: 8px;
+	box-shadow: none;
+	cursor: pointer;
+}
+
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .modal-container) .betternotebook-text-preset:hover {
+	background-color: var(--background-modifier-hover);
+}
+
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .modal-container) .betternotebook-text-preset.is-active {
+	border-color: var(--interactive-accent);
+}
+
+.betternotebook-text-preset-sample {
+	width: 44px;
+	height: 28px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--bn-swatch-color);
+	background-color: var(--bn-swatch-bg);
+	border: 1.5px solid var(--bn-swatch-border);
+	border-radius: var(--bn-swatch-radius);
+	outline: 1px dashed var(--background-modifier-border);
+	outline-offset: -1px;
+}
+
+.betternotebook-text-preset-sample.is-italic {
+	font-style: italic;
+}
+
+.betternotebook-text-preset-name {
+	font-size: 10px;
+	color: var(--text-muted);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	max-width: 60px;
+}
+
+.betternotebook-text-opacity {
+	flex: 1;
+}
+
+.betternotebook-text-callout-type,
+.betternotebook-text-callout-title {
+	flex: 1;
+	min-width: 0;
+}
+
+.betternotebook-text-opacity-value {
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+	min-width: 38px;
+	text-align: end;
+}
+
+.betternotebook-text-defaults-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.betternotebook-text-defaults-row select {
+	flex: 1;
+}
+
+/* Paragraph type or alignment differs across the selection */
+.betternotebook-text-bar-btn.is-mixed:not(.betternotebook-text-color-btn) {
+	opacity: 0.55;
+}
+
+/* iPad: Obsidian gives every button `padding: 4px 20px` through `.is-tablet button:not(.clickable-icon)`.
+   That selector outranks the plugin's button rules, so icon buttons were left with no room and
+   their icons shrank to nothing. Restore the plugin's own padding (these selectors rank higher). */
+.is-tablet :is(
+	.betternotebook-tool-btn,
+	.betternotebook-action-btn,
+	.betternotebook-tool-caret-btn,
+	.betternotebook-width-btn,
+	.betternotebook-sidebar-icon-btn,
+	.betternotebook-card-btn,
+	.betternotebook-lasso-popover-close,
+	.betternotebook-size-combo-toggle,
+	.betternotebook-text-swatch
+):not(.clickable-icon) {
+	padding: 0;
+}
+
+.is-tablet :is(.betternotebook-notebook-selector-btn, .betternotebook-lasso-all-btn):not(.clickable-icon) {
+	padding: 0 8px;
+}
+
+.is-tablet .betternotebook-bottom-add-btn:not(.clickable-icon) {
+	padding: 10px 28px;
+}
+
+.is-tablet .betternotebook-lasso-seg-btn:not(.clickable-icon) {
+	padding: 0 6px;
+}
+
+.is-tablet .betternotebook-tool-action-btn:not(.clickable-icon) {
+	padding: 0 10px;
+}
+
+.is-tablet .betternotebook-text-preset:not(.clickable-icon) {
+	padding: 4px 2px;
+}
+
+.is-tablet .betternotebook-text-bar-btn:not(.clickable-icon) {
+	padding: 4px 6px;
+}
+
+.is-tablet .betternotebook-text-panel-item:not(.clickable-icon) {
+	padding: 3px 8px;
+}
+
+/* Safety net: an icon never shrinks away, even if a button gets less room than planned */
+.is-mobile button[class*='betternotebook-'] > svg {
+	flex-shrink: 0;
+}

@@ -79,6 +79,25 @@ async function drawAndHold(s, frame, pts, { holdMs = 1100 } = {}) {
 	await frame(4);
 }
 
+/** Types into the focused text box, a few characters per frame. */
+async function type(s, frame, text, { perFrame = 2 } = {}) {
+	const chars = [...text];
+	for (let k = 0; k < chars.length; k += perFrame) {
+		for (const ch of chars.slice(k, k + perFrame)) await s.send('Input.insertText', { text: ch });
+		await frame();
+	}
+}
+
+/** Presses a key in the focused text box (modifiers: 2 = Ctrl). Enter needs its char event to split blocks. */
+async function key(s, frame, name, modifiers = 0) {
+	const codes = { Enter: ['Enter', 13], Escape: ['Escape', 27], b: ['KeyB', 66] };
+	const [code, vk] = codes[name];
+	await s.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: name, code, windowsVirtualKeyCode: vk, modifiers });
+	if (name === 'Enter') await s.send('Input.dispatchKeyEvent', { type: 'char', key: 'Enter', text: '\r', windowsVirtualKeyCode: 13 });
+	await s.send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code, windowsVirtualKeyCode: vk, modifiers });
+	await frame(2);
+}
+
 const pageOf = (s, sel) => s.evaluate(`__demo.pageOf(${JSON.stringify(sel)})`);
 
 export const scenes = {
@@ -218,6 +237,76 @@ export const scenes = {
 		await frame(22);
 		await s.evaluate(`__demo.cursor(-50, -50, 'hide'); true`);
 		await closeModals(s);
+	},
+
+	/** Text boxes: a heading by Markdown shortcut, formatting, a key-point callout, then handwriting next to them. */
+	async textboxes(s, frame) {
+		await notebook(s, 'Mathematics/Geometry');
+		await frame(6);
+		await tapButton(s, frame, 'Text');
+		await tapAt(s, frame, { x: 60, y: 70 });
+		await type(s, frame, '# Exercise 1');
+		await key(s, frame, 'Enter');
+		await type(s, frame, 'Find the angle ');
+		await key(s, frame, 'b', 2);
+		await type(s, frame, 'x');
+		await key(s, frame, 'b', 2);
+		await type(s, frame, ' in the triangle.');
+		await frame(6);
+		// Make "x" red: select it, pick red in the palette
+		await s.evaluate(`(() => {
+			const ed = document.querySelector('.betternotebook-text-editor');
+			const w = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
+			for (let n; (n = w.nextNode()); ) if (n.data === 'x') { const r = document.createRange(); r.selectNodeContents(n); getSelection().removeAllRanges(); getSelection().addRange(r); return true; }
+			return false;
+		})()`);
+		await frame(4);
+		await tapButton(s, frame, '#d92525');
+		// The angle in a bigger size from the size list
+		await s.evaluate(`(() => {
+			const ed = document.querySelector('.betternotebook-text-editor');
+			const w = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
+			for (let n; (n = w.nextNode()); ) { const i = n.data.indexOf('angle'); if (i >= 0) { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 5); getSelection().removeAllRanges(); getSelection().addRange(r); return true; } }
+			return false;
+		})()`);
+		await frame(4);
+		const toggle = `document.querySelector('.betternotebook-text-bar .betternotebook-size-combo-toggle')`;
+		await s.evaluate(`__demo.hover(${toggle})`);
+		await frame(3);
+		await s.evaluate(`__demo.tap(${toggle})`);
+		await frame(8);
+		const item = `[...document.querySelectorAll('.betternotebook-size-list-item')].find((i) => i.textContent.trim() === '20')`;
+		await s.evaluate(`__demo.hover(${item})`);
+		await frame(4);
+		await s.evaluate(`__demo.tap(${item})`);
+		await frame(10);
+		await key(s, frame, 'Escape');
+		await frame(6);
+		// A second box becomes a "Key point" callout (red from the palette also became the pen colour: back to ink)
+		await tapButton(s, frame, INK, { linger: 3 });
+		await tapAt(s, frame, { x: 60, y: 250 });
+		const design = `[...document.querySelectorAll('.betternotebook-text-bar button')].find((b) => (b.getAttribute('aria-label') || '').startsWith('Design'))`;
+		await s.evaluate(`__demo.hover(${design})`);
+		await frame(3);
+		await s.evaluate(`__demo.tap(${design})`);
+		await frame(8);
+		const sel = `document.querySelector('.betternotebook-text-callout-type')`;
+		await s.evaluate(`__demo.hover(${sel})`);
+		await frame(6);
+		await s.evaluate(`(() => { const el = ${sel}; el.value = 'keypoint'; el.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+		await frame(12);
+		await s.evaluate(`__demo.tap(${design})`);
+		await s.evaluate(`document.querySelector('.betternotebook-text-editor')?.focus(); true`);
+		await frame(3);
+		await type(s, frame, 'The angles of a triangle add up to 180°.');
+		await frame(6);
+		await key(s, frame, 'Escape');
+		await s.evaluate(`__demo.view().selectTool('pen'); __demo.view().selectColor('#1a56db'); true`);
+		await frame(4);
+		// Handwriting right next to the text
+		await write(s, frame, 'x = 180 - 60 - 70 = 50', 60, 400, { seed: 5, perFrame: 16 });
+		await s.evaluate(`__demo.cursor(-50, -50, 'hide'); true`);
+		await frame(25);
 	},
 
 	/** Notebooks live in folders: one per subject, switched from the toolbar. */

@@ -3,6 +3,7 @@ import {
 	NotebookPage,
 	Stroke,
 	PageImage,
+	PageText,
 	PageFormat,
 	PageOrientation,
 	PageBackground,
@@ -11,6 +12,7 @@ import {
 } from '../types';
 import { t } from '../i18n';
 import { closestFormat } from '../utils/geometry';
+import { sanitizeTexts } from '../text/text-sanitize';
 
 export function getPageDisplayName(page: NotebookPage): string {
 	if (!page.title) {
@@ -36,6 +38,7 @@ export interface PageSnapshot {
 	pageId: string;
 	strokes: Stroke[];
 	images: PageImage[];
+	texts: PageText[];
 }
 
 export type NotebookAction =
@@ -199,6 +202,10 @@ export class NotebookEngine {
 				bbox: s.bbox ? { ...s.bbox } : undefined,
 			})),
 			images: page.images.map((img) => ({ ...img })),
+			texts: (page.texts ?? []).map((t) => ({
+				...structuredClone(t),
+				id: `text_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
+			})),
 			...(page.pdf ? { pdf: { ...page.pdf } } : {}),
 			...(page.size ? { size: { ...page.size } } : {}),
 			id: `page_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -268,14 +275,23 @@ export class NotebookEngine {
 	public snapshotPage(pageId: string): PageSnapshot | null {
 		const page = this.getPage(pageId);
 		if (!page) return null;
-		return { pageId, strokes: page.strokes.slice(), images: page.images.slice() };
+		return {
+			pageId,
+			strokes: page.strokes.slice(),
+			images: page.images.slice(),
+			texts: (page.texts ?? []).slice(),
+		};
 	}
 
 	/** Records the change since `before` as one undo step. Returns false if nothing changed. */
 	public commitPageEdit(before: PageSnapshot): boolean {
 		const after = this.snapshotPage(before.pageId);
 		if (!after) return false;
-		if (sameItems(before.strokes, after.strokes) && sameItems(before.images, after.images)) {
+		if (
+			sameItems(before.strokes, after.strokes) &&
+			sameItems(before.images, after.images) &&
+			sameItems(before.texts, after.texts)
+		) {
 			return false;
 		}
 		this.pushAction({ type: 'page_edit', pageId: before.pageId, before, after });
@@ -304,6 +320,7 @@ export class NotebookEngine {
 		if (!page) return;
 		page.strokes = snap.strokes.slice();
 		page.images = snap.images.slice();
+		page.texts = snap.texts.slice();
 	}
 
 	// ----------------------------------------------------
@@ -457,6 +474,8 @@ export class NotebookEngine {
 			// Images stored as files get their src at runtime
 			for (const img of p.images) if (typeof img.src !== 'string') img.src = '';
 			if (p.backgroundImage && typeof p.backgroundImage.src !== 'string') p.backgroundImage.src = '';
+			// A crafted or damaged box must not break rendering or the export
+			if (p.texts !== undefined) p.texts = sanitizeTexts(p.texts);
 			if (!p.pageNumber) p.pageNumber = i + 1;
 		}
 		return parsed;

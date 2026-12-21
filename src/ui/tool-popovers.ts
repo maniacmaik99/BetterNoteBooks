@@ -3,8 +3,13 @@ import {
 	StrokeStyle,
 	EraserMode,
 	DashStyle,
+	TextDefaults,
 } from '../types';
 import { t, isRtl } from '../i18n';
+import { FONTS } from '../text/fonts';
+import { PRESETS } from '../text/presets';
+import { fontLabel, presetLabel } from '../text/format-bar';
+import { SizeCombo } from '../text/size-combo';
 
 export class BaseToolPopover {
 	protected popoverEl: HTMLElement | null = null;
@@ -57,6 +62,9 @@ export class BaseToolPopover {
 	};
 
 	private onWindowKeyDown = (e: KeyboardEvent): void => {
+		// Escape in an open size list closes only the list
+		const target = e.target instanceof Element ? e.target : null;
+		if (e.key === 'Escape' && target?.closest('.betternotebook-size-combo.is-open')) return;
 		if (e.key === 'Escape') {
 			e.stopPropagation();
 			this.close();
@@ -774,3 +782,92 @@ export class SizeAdjustmentPopover extends BaseToolPopover {
 	}
 }
 
+
+// ----------------------------------------------------
+// 5. Text Popover (defaults for new text boxes)
+// ----------------------------------------------------
+export interface TextPopoverOptions {
+	anchorEl: HTMLElement;
+	defaults: TextDefaults;
+	onChange: (defaults: TextDefaults) => void;
+	onClose: () => void;
+}
+
+export class TextPopover extends BaseToolPopover {
+	private options: TextPopoverOptions;
+	private defaults: TextDefaults;
+
+	constructor(options: TextPopoverOptions) {
+		super(options.anchorEl, options.onClose);
+		this.options = options;
+		this.defaults = { ...options.defaults };
+	}
+
+	public open(): void {
+		if (this.popoverEl) return;
+		this.createContainer('is-text-popover');
+		this.render();
+	}
+
+	private set(change: Partial<TextDefaults>): void {
+		this.defaults = { ...this.defaults, ...change };
+		this.options.onChange({ ...this.defaults });
+	}
+
+	private label(text: string): void {
+		this.popoverEl?.createDiv({ cls: 'betternotebook-lasso-filter-header' }).createSpan({
+			cls: 'betternotebook-lasso-section-label',
+			text,
+		});
+	}
+
+	private render(): void {
+		const el = this.popoverEl;
+		if (!el) return;
+		el.empty();
+		this.renderHeader(t('popover_text_title'), 'type');
+
+		this.label(t('text_font'));
+		const row = el.createDiv({ cls: 'betternotebook-text-defaults-row' });
+		const font = row.createEl('select', { cls: 'dropdown', attr: { 'aria-label': t('text_font') } });
+		for (const f of FONTS) font.createEl('option', { value: f.id, text: fontLabel(f.id) });
+		font.value = this.defaults.font;
+		font.addEventListener('change', () => this.set({ font: font.value }));
+
+		const size = new SizeCombo(row, {
+			label: t('text_size'),
+			listLabel: t('text_size_list'),
+			apply: (n) => {
+				size.setValue(String(n));
+				this.set({ size: n });
+			},
+			revert: () => size.setValue(String(this.defaults.size)),
+			done: () => size.input.blur(),
+		});
+		size.setValue(String(this.defaults.size));
+
+		el.createDiv({ cls: 'betternotebook-lasso-popover-divider' });
+		this.label(t('text_design'));
+		const grid = el.createDiv({ cls: 'betternotebook-text-presets' });
+		for (const p of PRESETS) {
+			const btn = grid.createEl('button', {
+				cls: `betternotebook-text-preset${this.defaults.preset === p.id ? ' is-active' : ''}`,
+				attr: { type: 'button', title: presetLabel(p.id) },
+			});
+			const sample = btn.createDiv({ cls: 'betternotebook-text-preset-sample', text: 'Aa' });
+			sample.setCssProps({
+				'--bn-swatch-bg': p.style.background ?? 'transparent',
+				'--bn-swatch-border': p.style.borderColor ?? 'transparent',
+				'--bn-swatch-color': p.color,
+				'--bn-swatch-radius': `${Math.min(p.style.radius, 8)}px`,
+			});
+			sample.toggleClass('is-italic', !!p.italic);
+			btn.createDiv({ cls: 'betternotebook-text-preset-name', text: presetLabel(p.id) });
+			btn.addEventListener('click', (e) => {
+				e.stopPropagation();
+				this.set({ preset: p.id });
+				this.render();
+			});
+		}
+	}
+}

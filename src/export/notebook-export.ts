@@ -2,10 +2,12 @@ import { App, TFile } from 'obsidian';
 import { drawWholePage } from '../engine/page-thumbnail';
 import { drawBackgroundPattern, drawStroke, fitToPage } from '../engine/stroke-renderer';
 import { mimeForExtension } from '../storage/image-files';
-import { NotebookPage, PageImage } from '../types';
+import { NotebookPage, PageImage, PageText } from '../types';
+import { boxLayout } from '../text/layout-cache';
+import { canvasMeasure, defaultFontStack, drawTextBox } from '../text/text-render';
 import { pageDimensions } from '../utils/geometry';
 import type { ExportTarget } from './export-target';
-import { PdfDocument, PdfImage, PdfPage } from './pdf-writer';
+import { packLossless, PdfDocument, PdfImage, PdfPage, splitRgba } from './pdf-writer';
 import { t } from '../i18n';
 import { pdfSourceFor } from '../pdf/pdf-source';
 import { mergeWithOriginals, unreadablePdfs } from './pdf-merge';
@@ -26,6 +28,27 @@ export interface ExportOptions {
 const PNG_SCALE = 2;
 /** Resolution of PDF pages exported as pictures (encrypted originals): about 200 dpi. */
 const PDF_PICTURE_SCALE = 2;
+/** Text boxes in a PDF are pictures at this many pixels per page unit (about 288 dpi). */
+const PDF_TEXT_SCALE = 3;
+/** Largest text-box picture: longest side and pixel count (a crafted box must not abort the export). */
+export const MAX_TEXT_RASTER_SIDE = 16384;
+export const MAX_TEXT_RASTER_PIXELS = 64e6;
+
+/**
+ * Pixels per page unit for a box picture: PDF_TEXT_SCALE, lowered for a box
+ * that would exceed the limits; null for a box without a usable size.
+ */
+export function textRasterScale(width: number, height: number, scale = PDF_TEXT_SCALE): number | null {
+	if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return null;
+	const s = Math.min(
+		scale,
+		MAX_TEXT_RASTER_SIDE / width,
+		MAX_TEXT_RASTER_SIDE / height,
+		Math.sqrt(MAX_TEXT_RASTER_PIXELS / (width * height)),
+	);
+	return s > 0 ? s : null;
+}
+
 /** Longest image side in a PDF: enough for print without huge files. */
 const MAX_EXPORT_SIDE = 2400;
 
@@ -95,31 +118,93 @@ async function buildPdf(
 			const image = await images.forPdf(at, at.width);
 			if (image) placed.push({ image, at });
 		}
-		drawPdfPage(out, page, placed, options.withPattern);
+		drawPdfPage(out, page, placed, options.withPattern, await rasteriseTexts(page.texts ?? []));
 		options.onProgress?.(++done, options.pages.length);
 		await nextTask();
 	}
 	return pdf.build();
 }
 
-/** Same layer order as on screen: paper, images, highlighter, ink, images in front. */
+export interface PdfTextBox {
+	image: PdfImage;
+	at: PageText;
+	/** Unrotated place of the picture on the page. */
+	box: { x: number; y: number; width: number; height: number };
+}
+
+/**
+ * Same layer order as on screen: paper, images behind, text behind,
+ * highlighter, ink, images in front, text in front.
+ */
 export function drawPdfPage(
 	out: PdfPage,
 	page: NotebookPage,
 	images: { image: PdfImage; at: PageImage }[],
 	withPattern: boolean,
+	texts: PdfTextBox[] = [],
 ): void {
 	const { width, height } = out;
 	if (withPattern) drawBackgroundPattern(out, page.background, width, height, { minX: 0, minY: 0, maxX: width, maxY: height });
 	const behind = images.filter(({ at }) => at.layer !== 'front');
 	const front = images.filter(({ at }) => at.layer === 'front');
+	const drawTexts = (front: boolean) => {
+		for (const { image, at, box } of texts) {
+			if ((at.layer === 'front') === front) out.drawImage(image, box.x, box.y, box.width, box.height, at.rotation ?? 0);
+		}
+	};
 	for (const { image, at } of behind) out.drawImage(image, at.x, at.y, at.width, at.height, at.rotation ?? 0);
+	drawTexts(false);
 	for (const highlighter of [true, false]) {
 		for (const stroke of page.strokes) {
 			if ((stroke.style.tool === 'highlighter') === highlighter) drawStroke(out, stroke, false, false);
 		}
 	}
 	for (const { image, at } of front) out.drawImage(image, at.x, at.y, at.width, at.height, at.rotation ?? 0);
+	drawTexts(true);
+}
+
+/**
+ * Each box as a lossless picture at PDF_TEXT_SCALE, unrotated (the PDF turns
+ * it). The pixels are compressed box by box and the raw ones let go at once:
+ * a long notebook must not hold them all until the file is written.
+ */
+async function rasteriseTexts(texts: PageText[]): Promise<PdfTextBox[]> {
+	if (texts.length === 0) return [];
+	const canvas = createEl('canvas');
+	const result: PdfTextBox[] = [];
+	try {
+		const ctx = canvas.getContext('2d', { willReadFrequently: true });
+		if (!ctx) throw new Error(t('crop_no_context'));
+		const measure = canvasMeasure(ctx);
+		const stack = defaultFontStack();
+		for (const at of texts) {
+			// One broken box (damaged data) is left out; the export goes on
+			try {
+				const layout = boxLayout(at, measure, stack);
+				const scale = textRasterScale(layout.width, layout.height);
+				if (scale === null) continue;
+				const width = (canvas.width = Math.max(1, Math.ceil(layout.width * scale)));
+				const height = (canvas.height = Math.max(1, Math.ceil(layout.height * scale)));
+				ctx.setTransform(scale, 0, 0, scale, 0, 0);
+				drawTextBox(ctx, { ...at, x: 0, y: 0, rotation: 0 }, layout);
+				const { rgb, alpha } = splitRgba(ctx.getImageData(0, 0, width, height).data, width, height);
+				// The canvas pixels are not needed any more while the box is compressed
+				canvas.width = 0;
+				canvas.height = 0;
+				result.push({
+					image: await packLossless(width, height, rgb, alpha),
+					at,
+					box: { x: at.x, y: at.y, width: width / scale, height: height / scale },
+				});
+			} catch (err) {
+				console.error('BetterNoteBooks: a text box could not be exported', err);
+			}
+		}
+	} finally {
+		canvas.width = 0;
+		canvas.height = 0;
+	}
+	return result;
 }
 
 async function renderPng(app: App, page: NotebookPage, images: ExportImages, withPattern: boolean): Promise<ArrayBuffer> {
