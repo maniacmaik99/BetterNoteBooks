@@ -5,9 +5,27 @@ function indentOf(spaces: string): 0 | 1 | 2 {
 	return Math.min(2, Math.floor(spaces.length / 2)) as 0 | 1 | 2;
 }
 
+/** `\*` and `\\` stand for a literal `*` and `\` (written by toMarkdown). */
+function isEscape(s: string, i: number): boolean {
+	return s[i] === '\\' && (s[i + 1] === '*' || s[i + 1] === '\\');
+}
+
+/** Index of `marker` from `from`, skipping escaped characters; -1 if none. */
+function findClose(s: string, from: number, marker: string): number {
+	for (let i = from; i < s.length; i++) {
+		if (isEscape(s, i)) i++;
+		else if (s.startsWith(marker, i)) return i;
+	}
+	return -1;
+}
+
 /** Closing index of a single `*` marker, or -1. */
 function findItalicClose(s: string, from: number): number {
 	for (let i = from; i < s.length; i++) {
+		if (isEscape(s, i)) {
+			i++;
+			continue;
+		}
 		if (s[i] !== '*') continue;
 		if (s[i + 1] === '*') {
 			i++;
@@ -27,12 +45,17 @@ function parseInline(s: string, base: Mark = {}): TextRun[] {
 	};
 	let i = 0;
 	while (i < s.length) {
+		if (isEscape(s, i)) {
+			literal += s[i + 1];
+			i += 2;
+			continue;
+		}
 		if (s[i] === '*') {
 			const marker = s.startsWith('***', i) ? '***' : s.startsWith('**', i) ? '**' : '*';
 			const next = s[i + marker.length] ?? ' ';
 			let close = -1;
 			if (!/[\s*]/.test(next)) {
-				close = marker === '*' ? findItalicClose(s, i + 1) : s.indexOf(marker, i + marker.length);
+				close = marker === '*' ? findItalicClose(s, i + 1) : findClose(s, i + marker.length, marker);
 				if (close >= 0 && /\s/.test(s[close - 1] ?? ' ')) close = -1;
 			}
 			if (close > i + marker.length - 1 && close >= 0) {
@@ -81,10 +104,12 @@ export function fromMarkdown(md: string): TextBlock[] {
 }
 
 function runToMarkdown(r: TextRun): string {
+	// A literal `*` or `\` must not read back as a marker
+	const text = r.text.replace(/[\\*]/g, '\\$&');
 	const marker = (r.bold ? '**' : '') + (r.italic ? '*' : '');
-	if (!marker) return r.text;
-	const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(r.text)!;
-	if (m[2] === '') return r.text;
+	if (!marker) return text;
+	const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(text)!;
+	if (m[2] === '') return text;
 	const close = marker.split('').reverse().join('');
 	return `${m[1]}${marker}${m[2]}${close}${m[3]}`;
 }
@@ -137,7 +162,8 @@ function lineStartShortcut(
 }
 
 const BOLD_END = /\*\*([^*\s](?:[^*]*[^*\s])?)\*\*$/;
-const ITALIC_END = /(^|[^*])\*([^*\s](?:[^*]*[^*\s])?)\*$/;
+// The opening `*` follows a non-word character or the line start: "2*3*4" stays as typed
+const ITALIC_END = /(^|[^\p{L}\p{N}_*])\*([^*\s](?:[^*]*[^*\s])?)\*$/u;
 
 export interface ShortcutResult {
 	blocks: TextBlock[];

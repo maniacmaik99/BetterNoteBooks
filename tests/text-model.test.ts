@@ -5,6 +5,8 @@ import {
 	blockInfo,
 	blockText,
 	deleteBackward,
+	deleteForward,
+	effectiveAlign,
 	indent,
 	insertText,
 	isEmpty,
@@ -14,6 +16,7 @@ import {
 	outdent,
 	setAlign,
 	setBlockType,
+	setMarks,
 	splitBlock,
 } from '../src/text/text-model';
 import { TextBlock } from '../src/types';
@@ -225,13 +228,73 @@ describe('blockInfo (formatting bar: paragraph type and alignment)', () => {
 	const at = (block: number, offset = 0) => ({ block, offset });
 
 	it('names the caret block', () => {
-		assert.deepEqual(blockInfo(blocks, { start: at(0, 2), end: at(0, 2) }), { kind: 'h2', align: 'center' });
-		assert.deepEqual(blockInfo(blocks, { start: at(3), end: at(3) }), { kind: 'p', align: undefined });
+		assert.deepEqual(blockInfo(blocks, { start: at(0, 2), end: at(0, 2) }), { kind: 'h2', align: 'center', rtl: false });
+		assert.deepEqual(blockInfo(blocks, { start: at(3), end: at(3) }), { kind: 'p', align: undefined, rtl: false });
 	});
 
 	it('is mixed across different blocks, in either direction', () => {
-		assert.deepEqual(blockInfo(blocks, { start: at(1), end: at(2, 1) }), { kind: 'check', align: 'mixed' });
-		assert.deepEqual(blockInfo(blocks, { start: at(3, 1), end: at(2) }), { kind: 'mixed', align: 'mixed' });
-		assert.deepEqual(blockInfo(blocks, { start: at(0), end: at(2) }), { kind: 'mixed', align: 'mixed' });
+		assert.deepEqual(blockInfo(blocks, { start: at(1), end: at(2, 1) }), { kind: 'check', align: 'mixed', rtl: false });
+		assert.deepEqual(blockInfo(blocks, { start: at(3, 1), end: at(2) }), { kind: 'mixed', align: 'mixed', rtl: false });
+		assert.deepEqual(blockInfo(blocks, { start: at(0), end: at(2) }), { kind: 'mixed', align: 'mixed', rtl: false });
+	});
+});
+
+describe('text model: setMarks (composed text gets the pending marks)', () => {
+	it('sets flags and values exactly and clears keys given as null', () => {
+		const blocks: TextBlock[] = [{ type: 'p', runs: [{ text: 'ab', italic: true }, { text: 'cd', bold: true, italic: true }] }];
+		const out = setMarks(blocks, { start: { block: 0, offset: 1 }, end: { block: 0, offset: 3 } }, { bold: true, italic: null, color: '#f00' });
+		assert.deepEqual(out[0]!.runs, [
+			{ text: 'a', italic: true },
+			{ text: 'bc', bold: true, color: '#f00' },
+			{ text: 'd', bold: true, italic: true },
+		]);
+	});
+
+	it('a collapsed range changes nothing', () => {
+		const blocks: TextBlock[] = [{ type: 'p', runs: [{ text: 'ab' }] }];
+		assert.equal(setMarks(blocks, { start: { block: 0, offset: 1 }, end: { block: 0, offset: 1 } }, { bold: true }), blocks);
+	});
+});
+
+describe('text model: deleteForward', () => {
+	it('removes the character after the caret (a surrogate pair whole)', () => {
+		const r = deleteForward([{ type: 'p', runs: [{ text: 'a😀b' }] }], { block: 0, offset: 1 });
+		assert.deepEqual(r.blocks[0]!.runs, [{ text: 'ab' }]);
+		assert.deepEqual(r.pos, { block: 0, offset: 1 });
+	});
+
+	it('at the end of a block joins the next one; this block keeps its type and the marks stay', () => {
+		const blocks: TextBlock[] = [
+			{ type: 'h', level: 2, runs: [{ text: 'Title' }] },
+			{ type: 'li', list: 'bullet', indent: 0, runs: [{ text: 'item', bold: true }] },
+			{ type: 'p', runs: [{ text: 'z' }] },
+		];
+		const r = deleteForward(blocks, { block: 0, offset: 5 });
+		assert.deepEqual(r.blocks, [
+			{ type: 'h', level: 2, runs: [{ text: 'Title' }, { text: 'item', bold: true }] },
+			{ type: 'p', runs: [{ text: 'z' }] },
+		]);
+		assert.deepEqual(r.pos, { block: 0, offset: 5 });
+	});
+
+	it('at the end of the last block does nothing', () => {
+		const blocks: TextBlock[] = [{ type: 'p', runs: [{ text: 'a' }] }];
+		assert.equal(deleteForward(blocks, { block: 0, offset: 1 }).blocks, blocks);
+	});
+});
+
+describe('text model: effective alignment', () => {
+	it('is the block align, or the start of the text direction', () => {
+		assert.equal(effectiveAlign(undefined, false), 'left');
+		assert.equal(effectiveAlign(undefined, true), 'right');
+		assert.equal(effectiveAlign('center', true), 'center');
+	});
+});
+
+describe('text model: blockInfo direction', () => {
+	it('reports a right-to-left first block, so the bar can show its effective alignment', () => {
+		const sel = { start: { block: 0, offset: 0 }, end: { block: 0, offset: 0 } };
+		assert.equal(blockInfo([{ type: 'p', runs: [{ text: 'مرحبا' }] }], sel).rtl, true);
+		assert.equal(blockInfo([{ type: 'p', runs: [{ text: 'hello' }] }], sel).rtl, false);
 	});
 });

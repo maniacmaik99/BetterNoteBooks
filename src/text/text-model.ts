@@ -178,6 +178,29 @@ export function marksAt(
 	return result as { [K in keyof Mark]-?: Mark[K] | 'mixed' };
 }
 
+/**
+ * Sets marks on a range exactly (no toggling): a key with `null` or
+ * `undefined` is cleared, any other value is set. For text that came in
+ * without the pending marks, e.g. through IME composition.
+ */
+export function setMarks(blocks: TextBlock[], range: Range, marks: Partial<Record<keyof Mark, unknown>>): TextBlock[] {
+	const { start, end } = orderRange(range);
+	if (start.block === end.block && start.offset === end.offset) return blocks;
+	const out = eachBlockInRange(blocks, range, (b, from, to) =>
+		withRuns(
+			b,
+			mapRuns(b.runs, from, to, (mid) =>
+				mid.map((r) => {
+					const next = { ...r };
+					for (const [k, v] of Object.entries(marks)) setProp(next, k as MarkKey, v ?? undefined);
+					return next;
+				}),
+			),
+		),
+	);
+	return normalize(out);
+}
+
 export function setBlockType(blocks: TextBlock[], range: Range, type: BlockType): TextBlock[] {
 	return eachBlockInRange(blocks, range, (b) => {
 		const base = { runs: b.runs, ...(b.align ? { align: b.align } : {}) };
@@ -300,6 +323,25 @@ export function effectiveAlign(align: Align | undefined, rtl: boolean): Align {
 	return align ?? (rtl ? 'right' : 'left');
 }
 
+/** Delete (forward). At the end of a block the next block's text joins it; this block keeps its type. */
+export function deleteForward(blocks: TextBlock[], pos: Pos): { blocks: TextBlock[]; pos: Pos } {
+	const b = blocks[pos.block];
+	if (!b) return { blocks, pos };
+	const text = blockText(b);
+	if (pos.offset < text.length) {
+		const code = text.charCodeAt(pos.offset);
+		const pair = code >= 0xd800 && code <= 0xdbff && pos.offset + 1 < text.length;
+		const to = pos.offset + (pair ? 2 : 1);
+		const out = blocks.map((x, i) => (i === pos.block ? withRuns(x, mapRuns(x.runs, pos.offset, to, () => [])) : x));
+		return { blocks: normalize(out), pos };
+	}
+	const next = blocks[pos.block + 1];
+	if (!next) return { blocks, pos };
+	const merged = withRuns(b, [...b.runs, ...next.runs]);
+	const out = [...blocks.slice(0, pos.block), merged, ...blocks.slice(pos.block + 2)];
+	return { blocks: normalize(out), pos };
+}
+
 export function isEmpty(blocks: TextBlock[]): boolean {
 	return blocks.every((b) => blockText(b) === '');
 }
@@ -334,6 +376,8 @@ export interface BlockInfo {
 	kind: BlockKind | 'mixed';
 	/** undefined = start of the text direction; 'mixed' as above. */
 	align: Align | undefined | 'mixed';
+	/** The first block is right-to-left (its default alignment is right). */
+	rtl?: boolean;
 }
 
 export function blockKind(b: TextBlock): BlockKind {
@@ -352,5 +396,6 @@ export function blockInfo(blocks: TextBlock[], range: Range): BlockInfo {
 	return {
 		kind: touched.every((b) => blockKind(b) === kind) ? kind : 'mixed',
 		align: touched.every((b) => b.align === first.align) ? first.align : 'mixed',
+		rtl: isRtlBlock(blockText(first)),
 	};
 }

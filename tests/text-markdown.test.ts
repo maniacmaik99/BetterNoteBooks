@@ -119,3 +119,31 @@ describe('applyShortcuts: marks for what is typed next', () => {
 		assert.equal(applyShortcuts([{ type: 'p', runs: [{ text: '# ' }] }], at(2))!.marks, undefined);
 	});
 });
+
+describe('Markdown: literal asterisks and intraword italics', () => {
+	const typed = (text: string) => applyShortcuts([{ type: 'p', runs: [{ text }] }], { block: 0, offset: text.length });
+
+	it('typing 2*3*4 does not italicise the 3', () => {
+		assert.equal(typed('2*3*'), null);
+		assert.equal(typed('a*b*'), null);
+	});
+
+	it('an opening * after a space, punctuation or the line start still makes italics', () => {
+		assert.deepEqual(typed('x *it*')!.blocks[0]!.runs, [{ text: 'x ' }, { text: 'it', italic: true }]);
+		assert.deepEqual(typed('(*it*')!.blocks[0]!.runs, [{ text: '(' }, { text: 'it', italic: true }]);
+		assert.deepEqual(typed('*it*')!.blocks[0]!.runs, [{ text: 'it', italic: true }]);
+	});
+
+	it('toMarkdown escapes * and \\, fromMarkdown reads them back', () => {
+		const blocks: TextBlock[] = [
+			{ type: 'p', runs: [{ text: '2*3*4 C:\\dir ' }, { text: 'a**b\\', bold: true }, { text: ' ' }, { text: '*x*', italic: true }] },
+		];
+		const md = toMarkdown(blocks);
+		assert.equal(md, '2\\*3\\*4 C:\\\\dir **a\\*\\*b\\\\** *\\*x\\**');
+		assert.deepEqual(fromMarkdown(md), blocks);
+	});
+
+	it('pasted Markdown keeps a backslash that escapes nothing', () => {
+		assert.deepEqual(fromMarkdown('C:\\dir'), [{ type: 'p', runs: [{ text: 'C:\\dir' }] }]);
+	});
+});

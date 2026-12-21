@@ -78,6 +78,10 @@ export class TextEditor {
 	private pending: Pending = {};
 	private pendingAt: Pos | null = null;
 	private composing = false;
+	/** A model-driven re-render waits for the end of an IME composition. */
+	private renderDeferred = false;
+	/** Model edits asked for during a composition; run on the composed text at its end. */
+	private deferredEdits: ((blocks: TextBlock[], sel: Range) => TextBlock[])[] = [];
 	private lastSel: Range = { start: { block: 0, offset: 0 }, end: { block: 0, offset: 0 } };
 	private undoStack: Snapshot[] = [];
 	private redoStack: Snapshot[] = [];
@@ -103,10 +107,7 @@ export class TextEditor {
 		this.on(this.el, 'beforeinput', (e) => this.onBeforeInput(e as InputEvent));
 		this.on(this.el, 'input', (e) => this.onInput(e as InputEvent));
 		this.on(this.el, 'compositionstart', () => (this.composing = true));
-		this.on(this.el, 'compositionend', () => {
-			this.composing = false;
-			this.sync(true);
-		});
+		this.on(this.el, 'compositionend', (e) => this.onCompositionEnd(e as CompositionEvent));
 		this.on(this.el, 'keydown', (e) => this.onKeyDown(e as KeyboardEvent));
 		this.on(this.el, 'paste', (e) => this.onPaste(e as ClipboardEvent));
 		this.on(this.el, 'drop', (e) => this.onDropEvent(e as DragEvent));
@@ -127,6 +128,10 @@ export class TextEditor {
 		const sel = this.readSelection();
 		this.box = box;
 		this.updateFrame();
+		if (this.composing) {
+			this.renderDeferred = true;
+			return;
+		}
 		this.render();
 		if (sel) this.writeSelection(sel);
 	}
@@ -135,7 +140,7 @@ export class TextEditor {
 	applyMark(mark: Mark): void {
 		const sel = this.currentSelection();
 		if (!collapsed(sel)) {
-			this.change(model.applyMark(this.blocks, sel, mark), sel);
+			this.edit((blocks, at) => model.applyMark(blocks, at, mark));
 			return;
 		}
 		const base = model.marksAt(this.blocks, sel);
@@ -153,23 +158,19 @@ export class TextEditor {
 	}
 
 	setBlockType(type: BlockType): void {
-		const sel = this.currentSelection();
-		this.change(model.setBlockType(this.blocks, sel, type), sel);
+		this.edit((blocks, sel) => model.setBlockType(blocks, sel, type));
 	}
 
 	setAlign(align: Align | undefined): void {
-		const sel = this.currentSelection();
-		this.change(model.setAlign(this.blocks, sel, align), sel);
+		this.edit((blocks, sel) => model.setAlign(blocks, sel, align));
 	}
 
 	indent(): void {
-		const sel = this.currentSelection();
-		this.change(model.indent(this.blocks, sel), sel);
+		this.edit((blocks, sel) => model.indent(blocks, sel));
 	}
 
 	outdent(): void {
-		const sel = this.currentSelection();
-		this.change(model.outdent(this.blocks, sel), sel);
+		this.edit((blocks, sel) => model.outdent(blocks, sel));
 	}
 
 	/**
@@ -226,7 +227,21 @@ export class TextEditor {
 		this.el.toggleClass('is-callout', !!calloutOf(s));
 	}
 
+	/**
+	 * A model edit of the selection. During an IME composition the DOM must not
+	 * be replaced: the edit runs on the composed text when the composition ends.
+	 */
+	private edit(op: (blocks: TextBlock[], sel: Range) => TextBlock[]): void {
+		if (this.composing) {
+			this.deferredEdits.push(op);
+			return;
+		}
+		const sel = this.currentSelection();
+		this.change(op(this.blocks, sel), sel);
+	}
+
 	private render(): void {
+		this.renderDeferred = false;
 		const html = blocksToHtml(this.blocks, this.box, this.opts.defaultStack);
 		this.el.replaceChildren(sanitizeHTMLToDom(html));
 		this.renderedKey = structureKey(this.blocks);
@@ -310,7 +325,11 @@ export class TextEditor {
 	private change(blocks: TextBlock[], sel: Range, typing = false, render = true): void {
 		this.pushHistory(typing);
 		this.blocks = blocks;
-		if (render) {
+		if (render && this.composing) {
+			// Replacing the DOM would break the composition: re-render at its end
+			this.renderDeferred = true;
+			this.lastSel = sel;
+		} else if (render) {
 			this.render();
 			this.writeSelection(sel);
 		} else {
@@ -337,10 +356,15 @@ export class TextEditor {
 	 * Reads the DOM into the model. Shortcuts only after an insertion, so a
 	 * deletion that leaves "# " never turns a line into a heading.
 	 */
-	private sync(shortcuts: boolean): void {
+	private sync(shortcuts: boolean, marked?: (blocks: TextBlock[], sel: Range) => TextBlock[] | null): void {
 		let blocks = readBlocks(mini(this.el));
 		let sel = this.readSelection() ?? this.lastSel;
 		let shortcut = false;
+		const withMarks = marked?.(blocks, sel);
+		if (withMarks) {
+			blocks = withMarks;
+			shortcut = true;
+		}
 		if (shortcuts && collapsed(sel)) {
 			const r = applyShortcuts(blocks, sel.end);
 			if (r) {
@@ -426,12 +450,29 @@ export class TextEditor {
 				}
 				return;
 			case 'deleteContentBackward':
+			case 'deleteWordBackward':
+			case 'deleteSoftLineBackward':
+			case 'deleteHardLineBackward':
+				// At a block start the model joins blocks or ends a list or heading
 				if (collapsed(sel) && sel.start.offset === 0) {
 					e.preventDefault();
 					const r = model.deleteBackward(this.blocks, sel.start);
 					if (r.blocks !== this.blocks) this.change(r.blocks, { start: r.pos, end: r.pos });
 				}
 				return;
+			case 'deleteContentForward':
+			case 'deleteWordForward':
+			case 'deleteSoftLineForward':
+			case 'deleteHardLineForward': {
+				// At a block end the next block joins this one, which keeps its type
+				const b = this.blocks[sel.start.block];
+				if (collapsed(sel) && b && sel.start.offset >= model.blockText(b).length) {
+					e.preventDefault();
+					const r = model.deleteForward(this.blocks, sel.start);
+					if (r.blocks !== this.blocks) this.change(r.blocks, { start: r.pos, end: r.pos });
+				}
+				return;
+			}
 			case 'formatBold':
 			case 'formatItalic':
 			case 'formatUnderline':
@@ -451,6 +492,37 @@ export class TextEditor {
 				e.preventDefault();
 				this.restore(this.redoStack, this.undoStack);
 				return;
+		}
+	}
+
+	/**
+	 * The end of an IME composition (also Android keyboards composing Latin
+	 * text): the composed text gets the pending marks (bold or a colour chosen
+	 * at the caret, a preset's italic, the reset after a shortcut), then the
+	 * shortcuts and the edits that waited for it run. A cancelled composition
+	 * (no data) applies no shortcut and no marks.
+	 */
+	private onCompositionEnd(e: CompositionEvent): void {
+		this.composing = false;
+		const done = !!e.data;
+		const at = this.pendingAt;
+		const pending = this.hasPending() ? { ...this.pending } : null;
+		this.sync(done, (blocks, sel) => {
+			if (!done || !pending || !at || !collapsed(sel)) return null;
+			if (sel.end.block !== at.block || sel.end.offset <= at.offset) return null;
+			this.clearPending();
+			return model.setMarks(blocks, { start: at, end: sel.end }, pending);
+		});
+		const edits = this.deferredEdits;
+		this.deferredEdits = [];
+		for (const op of edits) {
+			const sel = this.currentSelection();
+			this.change(op(this.blocks, sel), sel);
+		}
+		if (this.renderDeferred) {
+			const sel = this.currentSelection();
+			this.render();
+			this.writeSelection(sel);
 		}
 	}
 
@@ -542,13 +614,13 @@ export class TextEditor {
 		if (!inMarker) return;
 		e.preventDefault();
 		const index = Array.prototype.indexOf.call(this.el.children, target) - (this.header() ? 1 : 0);
-		const sel = this.currentSelection();
-		const blocks = this.blocks.map((b, i): TextBlock => {
-			if (i !== index || b.type !== 'li') return b;
-			const { checked, ...rest } = b;
-			return checked ? rest : { ...rest, checked: true };
-		});
-		this.change(blocks, sel);
+		this.edit((blocks) =>
+			blocks.map((b, i): TextBlock => {
+				if (i !== index || b.type !== 'li') return b;
+				const { checked, ...rest } = b;
+				return checked ? rest : { ...rest, checked: true };
+			}),
+		);
 	}
 
 	private onSelectionChange(): void {
@@ -556,7 +628,8 @@ export class TextEditor {
 		if (!sel) return;
 		this.lastSel = sel;
 		this.selKnown = true;
-		if (this.pendingAt && !(collapsed(sel) && samePos(sel.start, this.pendingAt))) this.clearPending();
+		// The caret moves while text is composed: the pending marks wait for compositionend
+		if (this.pendingAt && !this.composing && !(collapsed(sel) && samePos(sel.start, this.pendingAt))) this.clearPending();
 		this.emitSelection(sel);
 	}
 

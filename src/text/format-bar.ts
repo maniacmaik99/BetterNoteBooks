@@ -7,7 +7,7 @@ import { FONTS } from './fonts';
 import { PRESETS } from './presets';
 import { panelPlacement, SizeCombo } from './size-combo';
 import { EditorMarks } from './text-editor';
-import { BlockInfo, BlockKind, BlockType, Mark } from './text-model';
+import { BlockInfo, BlockKind, BlockType, effectiveAlign, Mark } from './text-model';
 
 export { FONT_SIZES, MAX_FONT_SIZE, MIN_FONT_SIZE, panelPlacement, parseFontSize } from './size-combo';
 
@@ -173,7 +173,9 @@ export class TextFormatBar {
 		this.alignButton = this.iconButton('align-left', t('text_align'), (btn) =>
 			this.togglePanel(btn, (panel) => {
 				for (const a of ALIGNS) {
-					const item = this.panelItem(panel, '', () => this.actions.align(a.align), this.block.align === a.align);
+					const own = this.block.align;
+					const shown = own !== 'mixed' && effectiveAlign(own, !!this.block.rtl) === a.align;
+					const item = this.panelItem(panel, '', () => this.actions.align(a.align), shown);
 					item.setAttr('aria-label', t(a.key));
 					item.setAttr('title', t(a.key));
 					setIcon(item, a.icon);
@@ -203,8 +205,9 @@ export class TextFormatBar {
 		const paraLabel = kind ? `${t('text_paragraph')}: ${t(kind.key)}` : t('text_paragraph');
 		this.paragraphButton.setAttr('aria-label', paraLabel);
 		this.paragraphButton.setAttr('title', paraLabel);
-		// No alignment of its own: the start of the text direction (left for most text)
-		const align = block.align === 'mixed' ? undefined : ALIGNS.find((a) => a.align === (block.align ?? 'left'));
+		// No alignment of its own: the start of the text direction (right for right-to-left text)
+		const own = block.align;
+		const align = own === 'mixed' ? undefined : ALIGNS.find((a) => a.align === effectiveAlign(own, !!block.rtl));
 		setIcon(this.alignButton, align?.icon ?? 'align-left');
 		this.alignButton.toggleClass('is-mixed', block.align === 'mixed');
 		const alignLabel = align && block.align ? `${t('text_align')}: ${t(align.key)}` : t('text_align');
