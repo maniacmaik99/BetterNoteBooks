@@ -67,9 +67,22 @@ Editing should feel like Word: select text, down to a single letter, and give it
   - in PNG export;
   - in PDF export, as a high-resolution lossless image, so it is sharp when printed.
 
+## Callouts (added 2026-12-21 at the user's request)
+
+- **Type dropdown:** the Design menu gets a **Type** dropdown at the top, like Obsidian callouts. The choices are:
+  - None (a normal box, the default);
+  - Note, Key point, Important, Tip, Question, Example, Warning, Quote.
+- **Look of a callout box:**
+  - a header line with a vector icon and a bold title in the callout colour;
+  - a coloured accent bar on the left;
+  - a light background in the callout colour.
+- **Title:** it defaults to the translated type name, for example "Merksatz". The user can type their own title in a field in the Design menu; an empty field means the default title.
+- **Customising:** choosing a type sets the design fields (background, opacity, border, corners, padding). The user can change them afterwards, like any box.
+- **Everywhere:** the header is part of the layout. It appears identically in the editor, on the canvas, in thumbnails, embeds and in PNG/PDF export.
+
 ## Non-goals
 
-- Formulas, tables, links, callouts, images inside boxes and inline code. Formulas may come later on request.
+- Formulas, tables, links, images inside boxes and inline code. Formulas may come later on request.
 - Selectable or searchable text inside exported PDFs. That would need embedded fonts for 14 languages, a separate large project.
 - Fonts the user installs themselves (only the fixed font list), superscript and subscript.
 - Toggling checkboxes by tapping on the rendered box outside of editing (v1: toggle while editing).
