@@ -3273,3 +3273,53 @@ input.betternotebook-hidden-input,
 .betternotebook-text-bar-btn.is-mixed:not(.betternotebook-text-color-btn) {
 	opacity: 0.55;
 }
+
+/* iPad: Obsidian gives every button `padding: 4px 20px` through `.is-tablet button:not(.clickable-icon)`.
+   That selector outranks the plugin's button rules, so icon buttons were left with no room and
+   their icons shrank to nothing. Restore the plugin's own padding (these selectors rank higher). */
+.is-tablet :is(
+	.betternotebook-tool-btn,
+	.betternotebook-action-btn,
+	.betternotebook-tool-caret-btn,
+	.betternotebook-width-btn,
+	.betternotebook-sidebar-icon-btn,
+	.betternotebook-card-btn,
+	.betternotebook-lasso-popover-close,
+	.betternotebook-size-combo-toggle,
+	.betternotebook-text-swatch
+):not(.clickable-icon) {
+	padding: 0;
+}
+
+.is-tablet :is(.betternotebook-notebook-selector-btn, .betternotebook-lasso-all-btn):not(.clickable-icon) {
+	padding: 0 8px;
+}
+
+.is-tablet .betternotebook-bottom-add-btn:not(.clickable-icon) {
+	padding: 10px 28px;
+}
+
+.is-tablet .betternotebook-lasso-seg-btn:not(.clickable-icon) {
+	padding: 0 6px;
+}
+
+.is-tablet .betternotebook-tool-action-btn:not(.clickable-icon) {
+	padding: 0 10px;
+}
+
+.is-tablet .betternotebook-text-preset:not(.clickable-icon) {
+	padding: 4px 2px;
+}
+
+.is-tablet .betternotebook-text-bar-btn:not(.clickable-icon) {
+	padding: 4px 6px;
+}
+
+.is-tablet .betternotebook-text-panel-item:not(.clickable-icon) {
+	padding: 3px 8px;
+}
+
+/* Safety net: an icon never shrinks away, even if a button gets less room than planned */
+.is-mobile button[class*='betternotebook-'] > svg {
+	flex-shrink: 0;
+}
