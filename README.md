@@ -33,6 +33,12 @@ Import a lecture script or worksheet from the vault or your computer, as a new n
   <img src="docs/media/pdf.gif" alt="Importing a worksheet PDF, writing the answers on it and opening the export dialog" width="800">
 </p>
 
+### Text boxes
+
+Tap the page with the Text tool to add a text box and type. Formatting works like in a word processor and applies to the selected text: font, size in pt, colour, highlight, bold, italic, underline and strikethrough. Headings, bulleted and numbered lists and checklists are available too. Markdown shortcuts work while you type: `# ` for a heading, `- ` for a bullet, `- [ ] ` for a checklist item and `**bold**` for bold text.
+
+Give a box a design: pick a preset (plain, note, key point, task, warning, quote, card) or set corners, border, background and padding yourself, and place the box in front of or behind the ink. Text boxes work with the lasso (move, resize, copy, delete) and appear in PDF and PNG export; in a PDF the text is rendered sharply, but it is not selectable.
+
 ### Shapes that snap
 
 Draw a circle, line, rectangle or triangle and keep the pen still for a moment: it becomes a clean shape. Then you can reshape it with its handles: stretch a circle into an ellipse, bend a line into a curve, or rotate a shape with the ↻ button above it.
@@ -130,7 +136,6 @@ BetterNoteBooks works entirely offline. Notebooks (`.bnp`) and the images you ad
 ## Roadmap
 
 - **Links from notebook pages to notes**: link handwriting on a page to a Markdown note and jump between them.
-- **Text boxes** on notebook pages.
 
 Ideas and bug reports are welcome in the [issues](https://github.com/maniacmaik99/BetterNoteBooks/issues).
 

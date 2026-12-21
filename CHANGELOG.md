@@ -2,6 +2,12 @@
 
 All notable changes to BetterNoteBooks. Releases: https://github.com/maniacmaik99/BetterNoteBooks/releases
 
+## Unreleased
+
+- **Text boxes** – a new Text tool adds formatted text anywhere on a page. Format the selected text like in a word processor (font, size in pt, colour, highlight, bold, italic, underline, strikethrough), use headings, bulleted and numbered lists and checklists, and type Markdown shortcuts such as `# `, `- `, `- [ ] ` and `**bold**`.
+- **Box designs** – seven presets (plain, note, key point, task, warning, quote, card) plus your own corners, border, background and padding; boxes can sit in front of or behind the ink and can be locked.
+- **Lasso and export** – the lasso moves, resizes, copies and deletes text boxes, and they appear in PDF and PNG export (rendered sharply in the PDF, not selectable).
+
 ## 1.8.1
 
 - **License** – the repository's license file now says MIT, like the README (it still held the sample plugin's 0BSD text, which the plugin directory showed).
