@@ -5,7 +5,7 @@ import { inflateSync } from 'node:zlib';
 import { NotebookEngine } from '../src/engine/notebook-engine';
 import { fitToPage } from '../src/engine/stroke-renderer';
 import { drawPdfPage } from '../src/export/notebook-export';
-import { PdfDocument, pdfColor } from '../src/export/pdf-writer';
+import { packLossless, PdfDocument, pdfColor, splitRgba } from '../src/export/pdf-writer';
 import { freeName } from '../src/export/export-target';
 import { parsePageRange } from '../src/export/page-range';
 import { NotebookPage, PAGE_PATTERNS, PageImage, PageText, Stroke, StrokeStyle } from '../src/types';
@@ -105,6 +105,50 @@ describe('PDF export', () => {
 		// The pixels survive unchanged
 		const pixels = readable(bytes);
 		assert.ok(pixels.includes('\xff\x00\x00'));
+	});
+
+	it('splitRgba keeps colour and opacity apart, also for a semi-transparent pixel', () => {
+		const { rgb, alpha } = splitRgba(new Uint8ClampedArray([255, 0, 0, 255, 10, 20, 30, 128, 0, 0, 0, 0]), 3, 1);
+		assert.deepEqual([...rgb], [255, 0, 0, 10, 20, 30, 0, 0, 0]);
+		assert.deepEqual([...alpha], [255, 128, 0]);
+	});
+
+	it('packLossless compresses at once and build() writes the bytes without deflating again', async () => {
+		const rgb = new Uint8Array(300).fill(7);
+		const alpha = new Uint8Array(100).fill(128);
+		const image = await packLossless(10, 10, rgb, alpha);
+		assert.equal(image.flate, true);
+		assert.deepEqual([...inflateSync(image.rgb!)], [...rgb]);
+		assert.deepEqual([...inflateSync(image.alpha!)], [...alpha]);
+		const pdf = new PdfDocument('x');
+		pdf.addPage(100, 100).drawImage(image, 0, 0, 10, 10);
+		const bytes = Buffer.from(await pdf.build());
+		const text = bytes.toString('latin1');
+		const streams = [...text.matchAll(/\/Subtype \/Image [^>]*\/FlateDecode \/Length (\d+) >>\nstream\n/g)];
+		assert.equal(streams.length, 2);
+		for (const m of streams) {
+			const start = m.index! + m[0].length;
+			// One inflate gives the pixels back: compressed once
+			const data = inflateSync(bytes.subarray(start, start + Number(m[1])));
+			assert.ok(data.length === 300 || data.length === 100);
+		}
+	});
+
+	it('packLossless keeps the raw pixels without CompressionStream, and build() still writes them', async () => {
+		const saved = globalThis.CompressionStream;
+		(globalThis as { CompressionStream?: unknown }).CompressionStream = undefined;
+		try {
+			const rgb = new Uint8Array([255, 0, 0]);
+			const image = await packLossless(1, 1, rgb, new Uint8Array([128]));
+			assert.equal(image.flate, undefined);
+			assert.equal(image.rgb, rgb);
+			const pdf = new PdfDocument('x');
+			pdf.addPage(100, 100).drawImage(image, 0, 0, 10, 10);
+			const text = Buffer.from(await pdf.build()).toString('latin1');
+			assert.ok(text.includes('\xff\x00\x00'));
+		} finally {
+			globalThis.CompressionStream = saved;
+		}
 	});
 
 	it('draws text boxes in the layer order', () => {

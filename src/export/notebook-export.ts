@@ -7,7 +7,7 @@ import { boxLayout } from '../text/layout-cache';
 import { canvasMeasure, defaultFontStack, drawTextBox } from '../text/text-render';
 import { pageDimensions } from '../utils/geometry';
 import type { ExportTarget } from './export-target';
-import { PdfDocument, PdfImage, PdfPage } from './pdf-writer';
+import { packLossless, PdfDocument, PdfImage, PdfPage, splitRgba } from './pdf-writer';
 import { t } from '../i18n';
 import { pdfSourceFor } from '../pdf/pdf-source';
 import { mergeWithOriginals, unreadablePdfs } from './pdf-merge';
@@ -99,7 +99,7 @@ async function buildPdf(
 			const image = await images.forPdf(at, at.width);
 			if (image) placed.push({ image, at });
 		}
-		drawPdfPage(out, page, placed, options.withPattern, rasteriseTexts(page.texts ?? []));
+		drawPdfPage(out, page, placed, options.withPattern, await rasteriseTexts(page.texts ?? []));
 		options.onProgress?.(++done, options.pages.length);
 		await nextTask();
 	}
@@ -144,8 +144,12 @@ export function drawPdfPage(
 	drawTexts(true);
 }
 
-/** Each box as a lossless picture at PDF_TEXT_SCALE, unrotated (the PDF turns it). */
-function rasteriseTexts(texts: PageText[]): PdfTextBox[] {
+/**
+ * Each box as a lossless picture at PDF_TEXT_SCALE, unrotated (the PDF turns
+ * it). The pixels are compressed box by box and the raw ones let go at once:
+ * a long notebook must not hold them all until the file is written.
+ */
+async function rasteriseTexts(texts: PageText[]): Promise<PdfTextBox[]> {
 	if (texts.length === 0) return [];
 	const canvas = createEl('canvas');
 	const result: PdfTextBox[] = [];
@@ -160,17 +164,12 @@ function rasteriseTexts(texts: PageText[]): PdfTextBox[] {
 			const height = (canvas.height = Math.max(1, Math.ceil(layout.height * PDF_TEXT_SCALE)));
 			ctx.setTransform(PDF_TEXT_SCALE, 0, 0, PDF_TEXT_SCALE, 0, 0);
 			drawTextBox(ctx, { ...at, x: 0, y: 0, rotation: 0 }, layout);
-			const pixels = ctx.getImageData(0, 0, width, height).data;
-			const rgb = new Uint8Array(width * height * 3);
-			const alpha = new Uint8Array(width * height);
-			for (let i = 0; i < alpha.length; i++) {
-				rgb[i * 3] = pixels[i * 4]!;
-				rgb[i * 3 + 1] = pixels[i * 4 + 1]!;
-				rgb[i * 3 + 2] = pixels[i * 4 + 2]!;
-				alpha[i] = pixels[i * 4 + 3]!;
-			}
+			const { rgb, alpha } = splitRgba(ctx.getImageData(0, 0, width, height).data, width, height);
+			// The canvas pixels are not needed any more while the box is compressed
+			canvas.width = 0;
+			canvas.height = 0;
 			result.push({
-				image: { width, height, jpeg: new Uint8Array(0), rgb, alpha },
+				image: await packLossless(width, height, rgb, alpha),
 				at,
 				box: { x: at.x, y: at.y, width: width / PDF_TEXT_SCALE, height: height / PDF_TEXT_SCALE },
 			});
