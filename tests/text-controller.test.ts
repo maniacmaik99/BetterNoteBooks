@@ -164,3 +164,29 @@ describe('layout cache (font stack changes, fonts loaded)', () => {
 		assert.notEqual(boxLayout(b, measure, 'B'), b1);
 	});
 });
+
+describe('format bar: panel placement inside the view', () => {
+	it('opens above the bar when it fits there', async () => {
+		const { panelPlacement } = await import('../src/text/format-bar');
+		assert.deepEqual(panelPlacement({ barTop: 600, barBottom: 640, viewTop: 0, viewBottom: 900, height: 540, gap: 6, margin: 8 }), {
+			below: false,
+			maxHeight: null,
+		});
+	});
+	it('opens below when there is no room above (the reported case: bar at 336, panel 540 tall)', async () => {
+		const { panelPlacement } = await import('../src/text/format-bar');
+		assert.deepEqual(panelPlacement({ barTop: 336, barBottom: 376, viewTop: 0, viewBottom: 1000, height: 540, gap: 6, margin: 8 }), {
+			below: true,
+			maxHeight: null,
+		});
+	});
+	it('scrolls on the side with more room when it fits nowhere', async () => {
+		const { panelPlacement } = await import('../src/text/format-bar');
+		const p = panelPlacement({ barTop: 336, barBottom: 376, viewTop: 0, viewBottom: 700, height: 540, gap: 6, margin: 8 });
+		assert.equal(p.below, false);
+		assert.equal(p.maxHeight, 336 - 6 - 8);
+		const q = panelPlacement({ barTop: 200, barBottom: 240, viewTop: 0, viewBottom: 600, height: 540, gap: 6, margin: 8 });
+		assert.equal(q.below, true);
+		assert.equal(q.maxHeight, 600 - 8 - 246);
+	});
+});

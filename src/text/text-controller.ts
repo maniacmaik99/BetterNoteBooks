@@ -660,6 +660,7 @@ export class TextBoxController {
 			maxX: Math.max(b.maxX, at.x + r),
 			maxY: Math.max(b.maxY, at.y + r),
 		});
+		s.bar.placePanel();
 	}
 
 	private placeBar(bar: HTMLElement, box: Box): void {

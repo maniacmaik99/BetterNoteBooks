@@ -88,3 +88,34 @@ describe('applyShortcuts', () => {
 		assert.equal(applyShortcuts([p('plain')], { block: 0, offset: 5 }), null);
 	});
 });
+
+describe('applyShortcuts: marks for what is typed next', () => {
+	const at = (offset: number) => ({ block: 0, offset });
+
+	it('after **fett** the text goes on without bold', () => {
+		const r = applyShortcuts([{ type: 'p', runs: [{ text: 'Das ist **fett**' }] }], at(16))!;
+		assert.deepEqual(r.blocks[0]!.runs, [{ text: 'Das ist ' }, { text: 'fett', bold: true }]);
+		assert.ok(r.marks && 'bold' in r.marks);
+		assert.equal(r.marks.bold, undefined);
+	});
+
+	it('after *kursiv* following bold text, neither bold nor italic go on', () => {
+		const r = applyShortcuts(
+			[{ type: 'p', runs: [{ text: 'a ' }, { text: 'fett', bold: true }, { text: ' und *kursiv*' }] }],
+			at(19),
+		)!;
+		assert.deepEqual(r.blocks[0]!.runs.at(-1), { text: 'kursiv', italic: true });
+		assert.ok(r.marks && 'italic' in r.marks);
+		assert.equal(r.marks.italic, undefined);
+	});
+
+	it('inside bold text, *x* keeps bold going and ends only the italic', () => {
+		const r = applyShortcuts([{ type: 'p', runs: [{ text: 'a *x*', bold: true }] }], at(5))!;
+		assert.deepEqual(r.marks, { italic: undefined });
+		assert.deepEqual(r.blocks[0]!.runs.at(-1), { text: 'x', bold: true, italic: true });
+	});
+
+	it('line-start shortcuts give no marks', () => {
+		assert.equal(applyShortcuts([{ type: 'p', runs: [{ text: '# ' }] }], at(2))!.marks, undefined);
+	});
+});

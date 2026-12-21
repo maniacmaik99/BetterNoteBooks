@@ -139,14 +139,22 @@ function lineStartShortcut(
 const BOLD_END = /\*\*([^*\s](?:[^*]*[^*\s])?)\*\*$/;
 const ITALIC_END = /(^|[^*])\*([^*\s](?:[^*]*[^*\s])?)\*$/;
 
+export interface ShortcutResult {
+	blocks: TextBlock[];
+	pos: Pos;
+	/**
+	 * Inline shortcuts only: the marks for text typed next, as they were
+	 * before the shortcut (a key with `undefined` = off). Without it the
+	 * caret would continue the newly marked text ("**fett** und" stays bold).
+	 */
+	marks?: Mark;
+}
+
 /**
  * Called after typing. Detects the Markdown shortcuts at the caret and
  * returns the changed blocks and caret, or null if nothing applies.
  */
-export function applyShortcuts(
-	blocks: TextBlock[],
-	pos: Pos,
-): { blocks: TextBlock[]; pos: Pos } | null {
+export function applyShortcuts(blocks: TextBlock[], pos: Pos): ShortcutResult | null {
 	const b = blocks[pos.block];
 	if (!b) return null;
 	const before = blockText(b).slice(0, pos.offset);
@@ -175,8 +183,15 @@ export function applyShortcuts(
 		sliceRuns(mid, markLen, markLen + inner.length).map((r) => ({ ...r, ...mark })),
 	);
 	const out = replaceBlock(blocks, pos.block, { ...b, runs });
+	// The closing marker was typed with the marks in effect before the shortcut
+	const closing = sliceRuns(b.runs, pos.offset - 1, pos.offset)[0];
+	const marks: Mark = {};
+	for (const key of Object.keys(mark) as (keyof Mark)[]) {
+		(marks as Record<string, unknown>)[key] = closing?.[key];
+	}
 	return {
 		blocks: normalize(out),
 		pos: { block: pos.block, offset: start + inner.length },
+		marks,
 	};
 }

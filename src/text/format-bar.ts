@@ -20,6 +20,8 @@ const CORNERS: { radius: number; key: keyof TranslationDict }[] = [
 ];
 const BORDER_WIDTHS = [1, 1.5, 2, 3];
 const PADDINGS = [0, 4, 8, 12, 16];
+/** Space between the bar and an open panel, CSS px (as in styles.css). */
+const PANEL_GAP = 6;
 
 const PRESET_NAMES: Record<string, keyof TranslationDict> = {
 	plain: 'text_preset_plain',
@@ -64,6 +66,26 @@ export function parseFontSize(value: string): number | null {
 	const n = Number(value.replace(',', '.'));
 	if (!Number.isFinite(n) || n <= 0) return null;
 	return Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, Math.round(n * 2) / 2));
+}
+
+/**
+ * Where a bar panel opens (all screen px): above the bar if it fits, else on
+ * the side with more room; `maxHeight` (scrolling) when it fits on neither.
+ */
+export function panelPlacement(o: {
+	barTop: number;
+	barBottom: number;
+	viewTop: number;
+	viewBottom: number;
+	height: number;
+	gap: number;
+	margin: number;
+}): { below: boolean; maxHeight: number | null } {
+	const above = o.barTop - o.gap - (o.viewTop + o.margin);
+	const below = o.viewBottom - o.margin - (o.barBottom + o.gap);
+	const down = o.height > above && below > above;
+	const room = Math.max(80, down ? below : above);
+	return { below: down, maxHeight: o.height > room ? room : null };
 }
 
 export interface FormatBarActions {
@@ -255,7 +277,10 @@ export class TextFormatBar {
 		this.layerButton.setAttr('title', label);
 		setIcon(this.layerButton, front ? 'send-to-back' : 'bring-to-front');
 		this.showMarks(this.marks);
-		if (this.panel?.hasClass('is-design')) this.designPanel(this.panel);
+		if (this.panel?.hasClass('is-design')) {
+			this.designPanel(this.panel);
+			this.placePanel();
+		}
 	}
 
 	closePanel(): void {
@@ -299,6 +324,44 @@ export class TextFormatBar {
 		this.panelOwner = owner;
 		owner.addClass('is-active');
 		build(panel);
+		this.placePanel();
+	}
+
+	/**
+	 * Keeps the open panel inside the view: above the bar if it fits there,
+	 * otherwise on the side with more room, scrolling when it is still too tall,
+	 * and shifted sideways to stay within the view.
+	 */
+	placePanel(): void {
+		const panel = this.panel;
+		if (!panel) return;
+		const win = this.el.win ?? window;
+		const scroller = this.el.closest('.betternotebook-scroll-container');
+		const view = scroller
+			? scroller.getBoundingClientRect()
+			: { top: 0, left: 0, right: win.innerWidth, bottom: win.innerHeight };
+		const bar = this.el.getBoundingClientRect();
+		// The bar is scaled (--bnb-ui-scale): screen px per CSS px of the panel
+		const scale = bar.width && this.el.offsetWidth ? bar.width / this.el.offsetWidth : 1;
+		const margin = 8;
+		const gap = PANEL_GAP * scale;
+		panel.setCssProps({ '--bn-panel-max-h': 'none', '--bn-panel-shift': '0px' });
+		const place = panelPlacement({
+			barTop: bar.top,
+			barBottom: bar.bottom,
+			viewTop: view.top,
+			viewBottom: view.bottom,
+			height: panel.getBoundingClientRect().height,
+			gap,
+			margin,
+		});
+		panel.toggleClass('is-below', place.below);
+		if (place.maxHeight !== null) panel.setCssProps({ '--bn-panel-max-h': `${place.maxHeight / scale}px` });
+		const r = panel.getBoundingClientRect();
+		let shift = 0;
+		if (r.right > view.right - margin) shift = view.right - margin - r.right;
+		if (r.left + shift < view.left + margin) shift = view.left + margin - r.left;
+		if (shift) panel.setCssProps({ '--bn-panel-shift': `${shift / scale}px` });
 	}
 
 	private panelItem(parent: HTMLElement, text: string, onClick: () => void, active = false): HTMLElement {

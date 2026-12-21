@@ -2931,6 +2931,10 @@ input.betternotebook-hidden-input,
 	position: absolute;
 	left: var(--bn-panel-x, 0);
 	bottom: calc(100% + 6px);
+	transform: translateX(var(--bn-panel-shift, 0px));
+	max-height: var(--bn-panel-max-h, none);
+	overflow-y: auto;
+	overscroll-behavior: contain;
 	display: flex;
 	flex-wrap: wrap;
 	gap: 4px;
@@ -2944,7 +2948,7 @@ input.betternotebook-hidden-input,
 	z-index: 30;
 }
 
-.betternotebook-text-bar.is-flipped-below .betternotebook-text-panel {
+.betternotebook-text-panel.is-below {
 	bottom: auto;
 	top: calc(100% + 6px);
 }
@@ -2956,8 +2960,6 @@ input.betternotebook-hidden-input,
 }
 
 .betternotebook-text-panel.is-design {
-	left: auto;
-	right: 0;
 	flex-direction: column;
 	flex-wrap: nowrap;
 	width: 270px;

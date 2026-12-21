@@ -299,6 +299,7 @@ export class TextEditor {
 				blocks = r.blocks;
 				sel = { start: r.pos, end: r.pos };
 				shortcut = true;
+				if (r.marks) this.continueWith(r.marks, r.pos);
 			}
 		}
 		const rerender = shortcut || !isCanonical(mini(this.el)) || structureKey(blocks) !== this.renderedKey;
@@ -327,13 +328,22 @@ export class TextEditor {
 		this.pendingAt = null;
 	}
 
+	/** After an inline shortcut: typing at `pos` goes on with the marks from before it. */
+	private continueWith(marks: Mark, pos: Pos): void {
+		this.pending = {};
+		for (const [k, v] of Object.entries(marks)) this.pending[k as keyof Mark] = v ?? null;
+		this.pendingAt = pos;
+	}
+
 	/** Replaces the selection by text through the model (pending marks, line breaks). */
 	private insertAt(sel: Range, text: string, shortcuts: boolean): void {
 		const marks = this.typingMarks({ start: ordered(sel).start, end: ordered(sel).start });
 		const del = collapsed(sel) ? { blocks: this.blocks, pos: sel.start } : deleteRange(this.blocks, sel);
 		let r = model.insertText(del.blocks, del.pos, text, marks);
-		if (shortcuts) r = applyShortcuts(r.blocks, r.pos) ?? r;
+		const shortcut = shortcuts ? applyShortcuts(r.blocks, r.pos) : null;
+		if (shortcut) r = shortcut;
 		this.clearPending();
+		if (shortcut?.marks) this.continueWith(shortcut.marks, shortcut.pos);
 		this.change(r.blocks, { start: r.pos, end: r.pos }, true);
 	}
 
