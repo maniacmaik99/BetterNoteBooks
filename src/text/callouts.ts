@@ -87,10 +87,16 @@ export function calloutOf(style: TextBoxStyle): CalloutInfo | undefined {
 	return typeof type === 'string' ? CALLOUTS.find((c) => c.type === type) : undefined;
 }
 
-/** The user's own title as stored: plain text on one line, at most 200 characters. */
+/** The user's own title as stored: plain text on one line, at most 200 characters (code points). */
 export function cleanCalloutTitle(title: unknown): string {
 	if (typeof title !== 'string') return '';
-	return title.replace(/[\r\n\t]+/g, ' ').slice(0, MAX_CALLOUT_TITLE);
+	// By code points: an emoji or other astral character is never cut in half
+	return Array.from(title.replace(/[\r\n\t]+/g, ' ')).slice(0, MAX_CALLOUT_TITLE).join('');
+}
+
+/** Whether a typed title stores the same as the stored one (blank-only means the default title). */
+export function sameCalloutTitle(a: unknown, b: unknown): boolean {
+	return cleanCalloutTitle(a).trim() === cleanCalloutTitle(b).trim();
 }
 
 /** The header title: the user's own, or the translated type name. Empty for a normal box. */

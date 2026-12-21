@@ -2,7 +2,7 @@ import { setIcon } from 'obsidian';
 import { t } from '../i18n';
 import { TranslationDict } from '../i18n/types';
 import { Align, CalloutType, PageText, TextBoxStyle } from '../types';
-import { CALLOUTS, calloutOf, cleanCalloutTitle, MAX_CALLOUT_TITLE } from './callouts';
+import { CALLOUTS, calloutOf, cleanCalloutTitle, MAX_CALLOUT_TITLE, sameCalloutTitle } from './callouts';
 import { FONTS } from './fonts';
 import { PRESETS } from './presets';
 import { panelPlacement, SizeCombo } from './size-combo';
@@ -244,7 +244,7 @@ export class TextFormatBar {
 	/** Commits fields still being typed in (the title), e.g. before the box is committed. */
 	flushFields(): void {
 		const f = this.titleField;
-		if (f && cleanCalloutTitle(f.input.value) !== f.stored) {
+		if (f && !sameCalloutTitle(f.input.value, f.stored)) {
 			this.titleField = null;
 			this.actions.calloutTitle(f.input.value);
 		}

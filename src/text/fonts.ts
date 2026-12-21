@@ -6,9 +6,12 @@ export interface FontEntry {
 	stack: string;
 }
 
-/** `default` has an empty stack: the caller passes Obsidian's `--font-text`. */
+/**
+ * `default` has an empty stack: the caller passes Obsidian's `--font-text`.
+ * Its label is translated (format-bar.ts `fontLabel`); the others are font names.
+ */
 export const FONTS: FontEntry[] = [
-	{ id: 'default', label: 'Default', stack: '' },
+	{ id: 'default', label: '', stack: '' },
 	{ id: 'arial', label: 'Arial', stack: 'Arial, "Liberation Sans", Helvetica, sans-serif' },
 	{ id: 'helvetica', label: 'Helvetica', stack: 'Helvetica, Arial, "Liberation Sans", sans-serif' },
 	{ id: 'times', label: 'Times New Roman', stack: '"Times New Roman", "Liberation Serif", Times, serif' },

@@ -501,7 +501,7 @@ export class TextBoxController {
 	/** Typing marks the notebook unsaved (getViewData syncs the open text); thumbnails follow on commit. */
 	private typed(): void {
 		if (!this.deps.onTyping || this.typingTimer !== null) return;
-		this.typingTimer = activeWindow.setTimeout(() => {
+		this.typingTimer = window.setTimeout(() => {
 			this.typingTimer = null;
 			if (this.session) this.deps.onTyping?.();
 		}, TYPING_SAVE_DELAY);
@@ -509,7 +509,7 @@ export class TextBoxController {
 
 	/** Removes the editor and its chrome; the page data is left as it is. */
 	private closeSession(s: Session): void {
-		if (this.typingTimer !== null) activeWindow.clearTimeout(this.typingTimer);
+		if (this.typingTimer !== null) window.clearTimeout(this.typingTimer);
 		this.typingTimer = null;
 		if (this.session === s) this.session = null;
 		if (active.controller === this) active.controller = null;

@@ -7,6 +7,8 @@ import {
 	calloutOf,
 	calloutStyle,
 	calloutTitle,
+	cleanCalloutTitle,
+	sameCalloutTitle,
 	withCallout,
 	withCalloutTitle,
 } from '../src/text/callouts';
@@ -267,5 +269,54 @@ describe('callouts: undo', () => {
 		engine.undo();
 		assert.equal(page.texts![0]!.style.callout, undefined);
 		assert.equal(engine.canUndo(), false);
+	});
+});
+
+describe('callouts: title fixes', () => {
+	it('cleanCalloutTitle cuts by code points, never inside an emoji', () => {
+		const t = cleanCalloutTitle('a' + '😀'.repeat(250));
+		assert.equal(Array.from(t).length, 200);
+		assert.ok(t.endsWith('😀'));
+	});
+
+	it('a blank-only title is the same as no title (no empty undo step)', () => {
+		assert.equal(sameCalloutTitle('   ', ''), true);
+		assert.equal(sameCalloutTitle('\t', undefined), true);
+		assert.equal(sameCalloutTitle('Mine', 'Mine'), true);
+		assert.equal(sameCalloutTitle('Mine', ''), false);
+	});
+
+	it('the default title follows a language switch through a cached layout', async () => {
+		const { boxLayout } = await import('../src/text/layout-cache');
+		const b = box({ callout: 'note' });
+		const layout = boxLayout(b, measure, D);
+		const title = () => {
+			const rec = recordingContext();
+			drawTextBox(rec.ctx, b, boxLayout(b, measure, D));
+			return rec.calls.filter((c) => c.op === 'fillText').map((c) => c.args[0]);
+		};
+		setLanguage('en');
+		assert.ok(title().includes('Note'));
+		setLanguage('de');
+		try {
+			assert.equal(boxLayout(b, measure, D), layout);
+			assert.ok(title().includes('Hinweis'));
+		} finally {
+			setLanguage('en');
+		}
+	});
+});
+
+describe('fonts: the default entry follows the plugin language', () => {
+	it('is "Standard" in German; real font names stay', async () => {
+		const { fontLabel } = await import('../src/text/format-bar');
+		setLanguage('de');
+		try {
+			assert.equal(fontLabel('default'), 'Standard');
+			assert.equal(fontLabel('georgia'), 'Georgia');
+		} finally {
+			setLanguage('en');
+		}
+		assert.equal(fontLabel('default'), 'Default');
 	});
 });

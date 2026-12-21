@@ -522,7 +522,10 @@ export class DrawingView extends TextFileView {
 		}
 		this.renderToolbar();
 		this.sidebar?.refreshAll();
-		this.pageCanvases.forEach((pc) => pc.updateHeader());
+		this.pageCanvases.forEach((pc) => {
+			pc.updateHeader();
+			pc.onLanguageChanged();
+		});
 		this.updateNotebookTitleUI();
 		this.updatePageIndicator();
 	}

@@ -86,6 +86,10 @@ export class SizeCombo {
 	readonly input: HTMLInputElement;
 	private list: HTMLElement | null = null;
 	private index = -1;
+	/** Removes the window listeners of the open list. */
+	private unlisten: (() => void) | null = null;
+	/** The field text last applied by Enter or a pick; the `change` that follows must not apply it again. */
+	private applied: string | null = null;
 
 	constructor(
 		parent: HTMLElement,
@@ -117,9 +121,16 @@ export class SizeCombo {
 			else this.open();
 		});
 
-		this.input.addEventListener('focus', () => this.open());
+		this.input.addEventListener('focus', () => {
+			this.applied = null;
+			this.open();
+		});
 		this.input.addEventListener('blur', () => this.close());
-		this.input.addEventListener('change', () => this.commit());
+		this.input.addEventListener('input', () => (this.applied = null));
+		this.input.addEventListener('change', () => {
+			if (this.input.value !== this.applied) this.commit();
+			this.applied = null;
+		});
 		this.input.addEventListener('keydown', (e) => this.onKeyDown(e));
 	}
 
@@ -151,7 +162,7 @@ export class SizeCombo {
 				e.stopPropagation();
 				this.input.value = String(size);
 				this.close();
-				this.commit();
+				this.apply();
 				this.opts.done();
 			});
 		});
@@ -159,9 +170,12 @@ export class SizeCombo {
 		this.input.setAttr('aria-expanded', 'true');
 		this.place();
 		this.highlight(sizeIndex(parseFontSize(this.input.value)), true);
+		this.listen();
 	}
 
 	close(): void {
+		this.unlisten?.();
+		this.unlisten = null;
 		this.list?.remove();
 		this.list = null;
 		this.index = -1;
@@ -172,6 +186,53 @@ export class SizeCombo {
 	destroy(): void {
 		this.close();
 		this.el.remove();
+	}
+
+	/**
+	 * While the list is open it gets the keys wherever the focus is (opened
+	 * with the chevron, the focus stays in the text box or the popover), and a
+	 * press outside closes it.
+	 */
+	private listen(): void {
+		const win = this.el.win ?? window;
+		const key = (e: KeyboardEvent) => {
+			if (!this.list || e.isComposing) return;
+			if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Enter' && e.key !== 'Escape') return;
+			e.preventDefault();
+			e.stopPropagation();
+			this.onListKey(e.key);
+		};
+		const press = (e: PointerEvent) => {
+			const target = e.target as Node | null;
+			if (this.list && !(target && this.el.contains(target))) this.close();
+		};
+		win.addEventListener('keydown', key, true);
+		win.addEventListener('pointerdown', press, true);
+		this.unlisten = () => {
+			win.removeEventListener('keydown', key, true);
+			win.removeEventListener('pointerdown', press, true);
+		};
+	}
+
+	private onListKey(key: string): void {
+		if (key === 'ArrowDown' || key === 'ArrowUp') {
+			const next = stepSizeIndex(this.index, parseFontSize(this.input.value), key === 'ArrowDown' ? 1 : -1);
+			this.input.value = String(FONT_SIZES[next]);
+			this.highlight(next);
+		} else if (key === 'Enter') {
+			this.close();
+			this.apply();
+			this.opts.done();
+		} else {
+			// Escape closes only the list, not the text box or the popover
+			this.close();
+		}
+	}
+
+	/** Enter or a pick: applies the field, and marks it so the following `change` does not. */
+	private apply(): void {
+		this.commit();
+		this.applied = this.input.value;
 	}
 
 	private commit(): void {
@@ -191,7 +252,7 @@ export class SizeCombo {
 		} else if (e.key === 'Enter') {
 			e.preventDefault();
 			this.close();
-			this.commit();
+			this.apply();
 			this.opts.done();
 		} else if (e.key === 'Escape') {
 			e.preventDefault();

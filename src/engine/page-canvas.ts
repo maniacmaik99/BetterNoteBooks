@@ -627,6 +627,15 @@ export class PageCanvas {
 	}
 
 	/** Redraws images, lock badges and ink after the page content was replaced (undo/redo). */
+	/**
+	 * The plugin language changed: callout default titles are drawn in it. An
+	 * open box is committed, so its bar and header are built anew when reopened.
+	 */
+	public onLanguageChanged(): void {
+		this.textController.commit();
+		if (this.page.texts?.some((t) => t.style.callout)) this.requestRedraw(null);
+	}
+
 	public refresh(): void {
 		this.textController.commit();
 		this.clearActiveShape();
