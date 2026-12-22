@@ -234,6 +234,8 @@ async function checkRightClick(mode) {
 	await ev(`document.body.click(); true`);
 }
 
+const PAGE_COUNTS = `(()=>{ const p=__demo.pc().page; return [p.strokes.length, p.texts?.length ?? 0, p.shapes?.length ?? 0, p.images?.length ?? 0].join('/') })()`;
+const before = {};
 try {
 	for (const mode of ['desktop', 'tablet']) {
 		await ev(`app.emulateMobile(${mode === 'tablet'}); true`);
@@ -243,11 +245,15 @@ try {
 		await sleep(1500);
 		await install(s);
 		await ev(HELPERS);
+		before[mode] = await ev(PAGE_COUNTS);
 		await checkToolbar(mode);
 		await checkToolPopovers(mode);
 		await checkTextMenus(mode);
 		await checkLassoBar(mode);
 		await checkRightClick(mode);
+		// The check only looks: it must not leave strokes, text boxes or shapes behind on the demo page
+		const after = await ev(PAGE_COUNTS);
+		if (before[mode] && after !== before[mode]) fail(mode, `the check changed the demo page (${before[mode]} -> ${after})`);
 	}
 } finally {
 	await ev(`document.getElementById('bn-ui-check-no-motion')?.remove(); app.emulateMobile(false); true`).catch(() => undefined);
