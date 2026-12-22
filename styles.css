@@ -1323,6 +1323,7 @@
 }
 
 .betternotebook-shape-bar-sep {
+	flex: none;
 	width: 1px;
 	height: 14px;
 	background-color: var(--background-modifier-border);
@@ -3317,6 +3318,23 @@ input.betternotebook-hidden-input,
 
 .is-tablet .betternotebook-text-panel-item:not(.clickable-icon) {
 	padding: 3px 8px;
+}
+
+.is-tablet .betternotebook-size-combo .betternotebook-size-list-item:not(.clickable-icon) {
+	padding: 3px 10px;
+}
+
+/* iPad: Obsidian's mobile theme makes every field 44px tall and pill-shaped. The text menus are
+   laid out for desktop-sized fields, so they keep those (the bar's buttons stay easy to tap). */
+.is-mobile :is(.betternotebook-text-bar, .betternotebook-text-panel, .betternotebook-tool-popover.is-text-popover) {
+	--input-height: 30px;
+	--input-radius: 5px;
+}
+
+/* `.is-mobile input[type="text"] { width: 100% }` outranks the field's own width and stretched the
+   format bar past its background */
+.is-mobile .betternotebook-size-combo .betternotebook-text-size {
+	width: 40px;
 }
 
 /* Safety net: an icon never shrinks away, even if a button gets less room than planned */

@@ -2,6 +2,10 @@
 
 All notable changes to BetterNoteBooks. Releases: https://github.com/maniacmaik99/BetterNoteBooks/releases
 
+## Unreleased
+
+- **iPad text menus** – the text box format bar, font size list, Design menu and Text tool menu look like on desktop again on iPad (Obsidian's mobile field styles had stretched the size field and pushed the bar's buttons past its edge).
+
 ## 1.9.0
 
 - **Text boxes** – a new Text tool adds formatted text anywhere on a page. Format the selected text like in a word processor (font, size in pt, colour, highlight, bold, italic, underline, strikethrough), use headings, bulleted and numbered lists and checklists, and type Markdown shortcuts such as `# `, `- `, `- [ ] ` and `**bold**`.
