@@ -77,6 +77,21 @@ export function rotateImageAbout(img: PageImage, c: P, delta: number): void {
 }
 
 /** New size; the image's own top-left corner stays where it is on the page. */
+/** Smallest image size while resizing: neither side may shrink below this. */
+export const MIN_IMAGE_WIDTH = 50;
+export const MIN_IMAGE_HEIGHT = 30;
+
+/**
+ * Image size for a wanted width at the image's aspect (width / height). At the
+ * smallest size the aspect is kept too: the width stops where either side
+ * would get too small.
+ */
+export function imageSizeForWidth(wanted: number, aspect: number): { width: number; height: number } {
+	const a = aspect > 0 && Number.isFinite(aspect) ? aspect : 1;
+	const width = Math.max(wanted, MIN_IMAGE_WIDTH, MIN_IMAGE_HEIGHT * a);
+	return { width, height: Math.round(width / a) };
+}
+
 export function resizeImageKeepingCorner(img: PageImage, w: number, h: number): void {
 	const corner = imageCorners(img)[0]!;
 	const r = img.rotation ?? 0;

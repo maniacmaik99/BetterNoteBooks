@@ -84,6 +84,11 @@ export class FakeElement {
 	setText(t: string): void {
 		this.textContent = t;
 	}
+	empty(): void {
+		this.children.forEach((c) => (c.parent = null));
+		this.children = [];
+		this.textContent = '';
+	}
 	addEventListener(type: string, fn: Listener): void {
 		this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
 	}

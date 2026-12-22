@@ -8,6 +8,8 @@ export interface LassoFilterSettings {
 	highlighter: boolean;
 	shapes: boolean;
 	images: boolean;
+	/** Missing in settings saved before 1.9.1: counts as on. */
+	texts?: boolean;
 }
 
 export const DEFAULT_LASSO_FILTER: LassoFilterSettings = {
@@ -16,6 +18,7 @@ export const DEFAULT_LASSO_FILTER: LassoFilterSettings = {
 	highlighter: true,
 	shapes: true,
 	images: true,
+	texts: true,
 };
 
 export type PageFormat = 'a4' | 'a3' | 'a5' | 'letter';
@@ -283,6 +286,8 @@ export interface BetterNotebookSettings {
 	penBarrelAction: PenButtonAction;
 	penEraserAction: PenButtonAction;
 	radialLongPress: boolean;
+	/** What the right mouse button does on an empty spot of the page. */
+	mouseRightAction: PenButtonAction;
 	toolbarHidden: boolean;
 	showPageThumbnails: boolean;
 	storeImagesAsFiles: boolean;
@@ -344,6 +349,7 @@ export const DEFAULT_SETTINGS: BetterNotebookSettings = {
 	penBarrelAction: 'radial',
 	penEraserAction: 'eraser',
 	radialLongPress: true,
+	mouseRightAction: 'radial',
 	toolbarHidden: false,
 	showPageThumbnails: true,
 	storeImagesAsFiles: true,

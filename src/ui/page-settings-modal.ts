@@ -7,6 +7,7 @@ export class PageSettingsModal extends Modal {
 	private page: NotebookPage;
 	private availableGroups: string[];
 	private onSave: (page: NotebookPage) => void;
+	private readonly target: NotebookPage;
 
 	constructor(
 		app: App,
@@ -16,7 +17,9 @@ export class PageSettingsModal extends Modal {
 		onSave: (page: NotebookPage) => void,
 	) {
 		super(app);
-		this.page = page;
+		// Edit a copy: closing without "Apply" must leave the page as it was
+		this.target = page;
+		this.page = { ...page, ...(page.size ? { size: { ...page.size } } : {}) };
 		this.availableGroups = availableGroups;
 		this.onSave = onSave;
 	}
@@ -152,7 +155,9 @@ export class PageSettingsModal extends Modal {
 		});
 
 		saveBtn.addEventListener('click', () => {
-			this.onSave(this.page);
+			const { title, group, format, orientation, background, backgroundImage } = this.page;
+			Object.assign(this.target, { title, group, format, orientation, background, backgroundImage });
+			this.onSave(this.target);
 			this.close();
 		});
 	}

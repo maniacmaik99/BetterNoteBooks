@@ -34,17 +34,17 @@ export class ShapeOptionsModal extends Modal {
 						? t('shape_name_triangle')
 						: shape.type === 'polygon'
 							? t('shape_name_polygon')
-							: 'Linie / Bogen'
+							: t('shape_name_line')
 			: t('shape_name_generic');
 
 		contentEl.createEl('h2', {
-			text: `${shapeName} anpassen`,
+			text: t('shape_opt_title').replace('{shape}', shapeName),
 		});
 
 		// 1. Linienstil (durchgezogen, gestrichelt, gepunktet)
 		new Setting(contentEl)
 			.setName(t('popover_line_style'))
-			.setDesc('Art der Konturlinie.')
+			.setDesc(t('shape_opt_line_style_desc'))
 			.addDropdown((dropdown) =>
 				dropdown
 					.addOption('solid', `${t('dash_solid')} (──────)`)
@@ -64,7 +64,7 @@ export class ShapeOptionsModal extends Modal {
 		// 2. Linienstärke
 		new Setting(contentEl)
 			.setName(t('shape_opt_line_width'))
-			.setDesc('Dicke der Konturlinie.')
+			.setDesc(t('shape_opt_line_width_desc'))
 			.addSlider((slider) =>
 				slider
 					.setLimits(1, 24, 1)
@@ -79,7 +79,7 @@ export class ShapeOptionsModal extends Modal {
 		// 3. Linienfarbe
 		new Setting(contentEl)
 			.setName(t('shape_opt_line_color'))
-			.setDesc('Farbe der Kontur.')
+			.setDesc(t('shape_opt_line_color_desc'))
 			.addColorPicker((cp) =>
 				cp
 					.setValue(this.stroke.style.color || '#242424')
@@ -91,8 +91,8 @@ export class ShapeOptionsModal extends Modal {
 
 		// 4. Linien-Deckkraft (Transparenz)
 		new Setting(contentEl)
-			.setName('Linien-Deckkraft')
-			.setDesc('Transparenz der Kontur (10% bis 100%).')
+			.setName(t('shape_opt_line_opacity'))
+			.setDesc(t('shape_opt_line_opacity_desc'))
 			.addSlider((slider) =>
 				slider
 					.setLimits(10, 100, 5)
@@ -121,7 +121,7 @@ export class ShapeOptionsModal extends Modal {
 
 				new Setting(fillSectionContainer)
 					.setName(t('shape_opt_fill'))
-					.setDesc('Halbtransparenten Hintergrund aktivieren.')
+					.setDesc(t('shape_opt_fill_desc'))
 					.addToggle((toggle) =>
 						toggle
 							.setValue(shape.hasFill ?? false)
@@ -174,7 +174,7 @@ export class ShapeOptionsModal extends Modal {
 
 		// 6. Position sperren (Fixieren)
 		new Setting(contentEl)
-			.setName('Position sperren (Fixieren)')
+			.setName(t('shape_opt_lock'))
 			.setDesc(t('shape_opt_lock_desc'))
 			.addToggle((toggle) =>
 				toggle

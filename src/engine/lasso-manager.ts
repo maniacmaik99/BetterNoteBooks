@@ -405,7 +405,7 @@ export class LassoManager {
 					{ x: rectBounds.minX, y: rectBounds.maxY },
 				]
 			: this.lassoPoints;
-		const selectedTexts = filter.all
+		const selectedTexts = filter.all || filter.texts !== false
 			? selectableTexts(this.page.texts ?? []).filter((t) =>
 					textCenterInPolygon(t, this.layoutOf(t), polygon),
 				)

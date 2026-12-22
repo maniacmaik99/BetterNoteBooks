@@ -23,3 +23,41 @@ describe('iPad toolbar icons', () => {
 		assert.match(css, /\.is-mobile button\[class\*='betternotebook-'\] > svg \{\s*flex-shrink: 0;/);
 	});
 });
+
+/**
+ * On iPad the text menus broke: Obsidian's mobile theme sets `--input-height: 44px` and a pill-shaped
+ * `--input-radius`, and `.is-mobile input[type="text"] { width: 100% }` stretched the font size field
+ * until the format bar overflowed.
+ */
+describe('iPad text menus', () => {
+	const ruleFor = (selector: string) => {
+		const at = css.indexOf(selector);
+		assert.ok(at >= 0, `${selector} missing`);
+		return css.slice(at, css.indexOf('}', at));
+	};
+
+	it('the text menus keep desktop-sized fields on mobile', () => {
+		const rule = ruleFor('.is-mobile :is(.betternotebook-shape-floating-bar, .betternotebook-lasso-floating-bar, .betternotebook-text-panel, .betternotebook-tool-popover.is-text-popover)');
+		assert.match(rule, /--input-height: 30px;/);
+		assert.match(rule, /--input-radius: 5px;/);
+	});
+
+	it('the font size field keeps its width on mobile', () => {
+		assert.match(ruleFor('.is-mobile .betternotebook-size-combo .betternotebook-text-size'), /width: 40px;/);
+	});
+
+	it('size list entries get their own padding back on tablets', () => {
+		assert.match(ruleFor('.is-tablet .betternotebook-size-combo .betternotebook-size-list-item:not(.clickable-icon)'), /padding: 3px 10px;/);
+	});
+
+	it('lasso, shape and image bar buttons get their own padding back on tablets', () => {
+		const rule = ruleFor('.is-tablet :is(.betternotebook-shape-bar-btn, .betternotebook-lasso-action-btn):not(.clickable-icon)');
+		assert.match(rule, /padding: 4px 8px;/);
+		// The text bar's narrower padding must still win: it comes later with the same weight
+		assert.ok(css.indexOf('.is-tablet .betternotebook-text-bar-btn:not(.clickable-icon)') > css.indexOf('.is-tablet :is(.betternotebook-shape-bar-btn'));
+	});
+
+	it('bar separators never shrink away', () => {
+		assert.match(ruleFor('.betternotebook-shape-bar-sep {'), /flex: none;/);
+	});
+});

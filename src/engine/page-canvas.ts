@@ -5,6 +5,7 @@ import { Measure } from '../text/text-layout';
 import { boxLayout, clearLayoutCache } from '../text/layout-cache';
 import { defaultTextColor, TextBoxController } from '../text/text-controller';
 import { LongPress } from './long-press';
+import { watchTouchEnds } from './touch-ends';
 import { dragEllipseHandle, scaleEllipse } from '../utils/ellipse-edit';
 import { pageAreaInView, placeFloatingBar } from '../utils/floating-bar';
 import {
@@ -13,6 +14,7 @@ import {
 	imageCenter,
 	pointInImage,
 	resizeImageKeepingCorner,
+	imageSizeForWidth,
 	rotatePoint,
 	rotateButtonPoint,
 	rotateShapeAbout,
@@ -21,6 +23,7 @@ import {
 	snapAngle,
 	withShapeLocalFrame,
 } from '../utils/rotation';
+import { mouseRightClick } from './mouse-buttons';
 import { createRotateButton, placeRotateButton, ROTATE_BUTTON_OFFSET } from './rotate-button';
 import { App, EventRef, Notice, setIcon, Menu } from 'obsidian';
 import {
@@ -84,6 +87,8 @@ export interface InkSettings {
 	penEraserAction?: PenButtonAction;
 	/** Open the radial menu by holding a finger still. */
 	radialLongPress?: boolean;
+	/** What the right mouse button does on an empty spot of the page. */
+	mouseRightAction?: PenButtonAction;
 }
 
 /** How long a finger has to rest before the radial menu opens. */
@@ -198,6 +203,7 @@ export class PageCanvas {
 	// Draw-and-hold shape recognition
 	private holdTimer: number | null = null;
 	private lastMovePoint: { x: number; y: number } | null = null;
+	private stopTouchEnds: (() => void) | null = null;
 	private snappedShape: GeometricShape | null = null;
 	private activeShapeStroke: Stroke | null = null;
 	private floatingBarEl: HTMLElement | null = null;
@@ -910,12 +916,17 @@ export class PageCanvas {
 		this.win().addEventListener('blur', this.onWindowBlur);
 		// Pen buttons reported via the emulated mouse may be released anywhere
 		this.win().addEventListener('pointerup', this.onMouseButtonUp, true);
+		// Count lifted fingers window-wide: a long press opens the radial menu above the page,
+		// so that finger is lifted over the menu and the canvas never hears it
+		this.stopTouchEnds = watchTouchEnds(this.win(), (id) => this.trackTouchUp(id));
 	}
 
 	public destroy(): void {
 		// Commit an open text box first; the redraw it requests is cancelled below
 		this.textController.destroy();
 		this.clearLongPress();
+		this.stopTouchEnds?.();
+		this.stopTouchEnds = null;
 		this.clearHoldTimer();
 		this.clearLassoHoldTimer();
 		this.cancelRedraw();
@@ -983,8 +994,31 @@ export class PageCanvas {
 			this.clearLongPress(); // a finger held while the pen arrives is a resting hand
 		}
 		if (e.pointerType === 'mouse' && e.button !== 0) {
-			this.onMouseButtonFromPen(e);
-			return;
+			if (this.isPenNearby(e) || e.button !== 2) {
+				this.onMouseButtonFromPen(e);
+				return;
+			}
+			// A real right click: radial menu, a tool while held, or the context menu (src/engine/mouse-buttons.ts)
+			const at = this.getCanvasPoint(e);
+			const target = this.findImageAt(at.x, at.y)
+				? 'image'
+				: this.findShapeAt(at.x, at.y, true)
+					? 'shape'
+					: this.lassoManager.hasActiveSelection() && this.lassoManager.isPointInsideSelection(at.x, at.y)
+						? 'selection'
+						: null;
+			const outcome = mouseRightClick(this.ink().mouseRightAction, target);
+			if (outcome.kind === 'context-menu') return;
+			e.preventDefault();
+			if (outcome.kind === 'radial') {
+				this.suppressContextMenuUntil = performance.now() + 1000;
+				this.events.onOpenRadialMenu?.(e.clientX, e.clientY, null);
+				return;
+			}
+			// Held tool: no context menu until the button is up (Windows sends it on release)
+			this.suppressContextMenuUntil = Infinity;
+			this.toolOverrideRestore = this.currentStyle.tool;
+			this.currentStyle = { ...this.currentStyle, tool: outcome.tool };
 		}
 		if (e.pointerType === 'touch') {
 			// A resting hand neither draws nor opens the menu
@@ -1243,9 +1277,9 @@ export class PageCanvas {
 		if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > RADIAL_LONG_PRESS_SLOP) this.clearLongPress();
 	}
 
-	private trackTouchUp(e: PointerEvent): void {
-		this.activeTouchIds.delete(e.pointerId);
-		if (this.longPressStart?.pointerId === e.pointerId) this.clearLongPress();
+	private trackTouchUp(pointerId: number): void {
+		this.activeTouchIds.delete(pointerId);
+		if (this.longPressStart?.pointerId === pointerId) this.clearLongPress();
 	}
 
 	private clearLongPress(): void {
@@ -1348,7 +1382,8 @@ export class PageCanvas {
 	};
 
 	private onPointerUp = (e: PointerEvent): void => {
-		if (e.pointerType === 'touch' && e.type !== 'lostpointercapture') this.trackTouchUp(e);
+		// A right-button tool is done: its context menu may still follow the release
+		if (this.suppressContextMenuUntil === Infinity) this.suppressContextMenuUntil = performance.now() + 500;
 		this.handlePointerUp(e);
 		this.restoreToolOverride();
 	};
@@ -2873,15 +2908,16 @@ export class PageCanvas {
 				if (r) {
 					// Along the image's own width, its own top-left corner stays put
 					const dy = (e.clientY - startY) / screenScale;
-					newW = Math.max(50, initialW + dx * Math.cos(r) + dy * Math.sin(r));
+					newW = initialW + dx * Math.cos(r) + dy * Math.sin(r);
 					target.x = initialLeft;
 					target.y = initialTop;
 					target.width = initialW;
 					target.height = initialH;
 				} else {
-					newW = Math.max(50, Math.min(this.cssWidth - target.x, initialW + dx));
+					newW = Math.min(this.cssWidth - target.x, initialW + dx);
 				}
-				resizeImageKeepingCorner(target, newW, Math.max(30, Math.round(newW / aspect)));
+				const size = imageSizeForWidth(newW, aspect);
+				resizeImageKeepingCorner(target, size.width, size.height);
 				wrapper.style.left = `${target.x}px`;
 				wrapper.style.top = `${target.y}px`;
 				wrapper.style.width = `${target.width}px`;

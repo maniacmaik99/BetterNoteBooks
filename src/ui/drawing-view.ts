@@ -24,7 +24,7 @@ import { RadialMenu } from './radial-menu';
 import { LassoManager } from '../engine/lasso-manager';
 import { NotebookEngine, NotebookAction } from '../engine/notebook-engine';
 import { NotebookSidebar } from './notebook-sidebar';
-import { DEFAULT_NOTEBOOK_NAME, FolderExistsError, NotebookStore } from '../storage/notebook-store';
+import { defaultNotebookName, FolderExistsError, NotebookStore } from '../storage/notebook-store';
 import { NotebookFolder, folderContents, folderLabel, listFolders } from '../storage/notebook-folders';
 import { ConfirmModal } from './confirm-modal';
 import { rewritePdfPaths } from '../pdf/pdf-references';
@@ -52,6 +52,8 @@ import {
 	TextPopover,
 } from './tool-popovers';
 import { t, isRtl } from '../i18n';
+import { ToolbarFit } from './toolbar-fit';
+import { renderSaveStatus, type SaveStatus } from './save-status';
 
 export const VIEW_TYPE_DRAWING = 'drawing-view';
 
@@ -67,6 +69,7 @@ export class DrawingView extends TextFileView {
 	// UI Elements
 	private rootContainerEl!: HTMLElement;
 	private toolbarEl!: HTMLElement;
+	private toolbarFit: ToolbarFit | null = null;
 	private mainContentEl!: HTMLElement;
 	private scrollContainerEl!: HTMLElement;
 	private zoomSizerEl!: HTMLElement;
@@ -1143,6 +1146,10 @@ export class DrawingView extends TextFileView {
 		});
 		setIcon(hideBtn, 'chevrons-up');
 		hideBtn.addEventListener('click', () => this.setToolbarHidden(true));
+
+		// One row or two: decided by whether the zones fit, re-checked when the pane or a group changes size
+		this.toolbarFit ??= new ToolbarFit(this.toolbarEl);
+		this.toolbarFit.observe();
 	}
 
 	// ----------------------------------------------------
@@ -1598,6 +1605,8 @@ export class DrawingView extends TextFileView {
 		}
 
 		this.sidebar.refresh();
+		// The sidebar marks the page that is now active, as the toolbar's page number does
+		if (this.activePageId) this.sidebar.setActivePageId(this.activePageId);
 		this.updatePageIndicator();
 		this.scheduleSave();
 		this.updateBottomAddButton();
@@ -1608,12 +1617,8 @@ export class DrawingView extends TextFileView {
 	public duplicatePage(pageId: string): void {
 		const duplicated = this.engine.duplicatePage(pageId);
 		if (duplicated) {
-			if (this.bottomAddButtonEl) {
-				this.bottomAddButtonEl.remove();
-				this.bottomAddButtonEl = null;
-			}
-			this.createPageCanvasInstance(duplicated);
-			this.updateBottomAddButton();
+			// Pages are laid out in notebook order: the copy appears right after its original
+			this.renderAllPages();
 			this.activePageId = duplicated.id;
 			this.sidebar.refresh();
 			this.sidebar.setActivePageId(duplicated.id);
@@ -1811,6 +1816,18 @@ export class DrawingView extends TextFileView {
 		}
 	}
 
+	/** Settings that change how an open notebook behaves take effect at once, without reopening it. */
+	public applyLiveSettings(): void {
+		const st = this.plugin.settings;
+		if (this.stylusOnlyMode !== st.stylusOnlyMode) {
+			this.stylusOnlyMode = st.stylusOnlyMode;
+			this.zoomController?.setStylusOnlyMode(st.stylusOnlyMode);
+			this.pageCanvases.forEach((pc) => pc.setStylusOnlyMode(st.stylusOnlyMode));
+			this.renderToolbar();
+		}
+		this.pageCanvases.forEach((pc) => pc.setZoomAdaptive(st.zoomAdaptiveStrokeWidth ?? true));
+	}
+
 	public toggleStylusOnlyMode(): void {
 		this.setStylusOnlyMode(!this.stylusOnlyMode);
 	}
@@ -1826,14 +1843,12 @@ export class DrawingView extends TextFileView {
 
 	private renderSizeSlots(): void {
 		if (!this.sizeSlotsGroupEl) return;
-		this.sizeSlotsGroupEl.empty();
 
+		// Text and lasso have no stroke width. The pen's buttons stay, invisible and untouchable,
+		// so the toolbar keeps every button in its place when the tool changes.
 		const isLasso = this.currentStyle.tool === 'lasso' || this.currentStyle.tool === 'text';
-		if (isLasso) {
-			this.sizeSlotsGroupEl.addClass('is-hidden');
-			return;
-		}
-		this.sizeSlotsGroupEl.removeClass('is-hidden');
+		this.sizeSlotsGroupEl.empty();
+		this.sizeSlotsGroupEl.toggleClass('is-placeholder', isLasso);
 
 		const isEraser = this.currentStyle.tool === 'eraser';
 		if (isEraser) {
@@ -1935,7 +1950,7 @@ export class DrawingView extends TextFileView {
 			mode,
 			currentValue,
 			color: this.currentStyle.color,
-			slotLabel: `Größe ${slotIndex + 1}`,
+			slotLabel: String(slotIndex + 1),
 			onChange: (newVal) => {
 				if (mode === 'eraser') {
 					if (!this.plugin.settings.eraserRadiusSlots) {
@@ -2514,7 +2529,7 @@ export class DrawingView extends TextFileView {
 			cls: 'betternotebook-notebook-selector-btn',
 			title: t('menu_manage_notebooks'),
 		});
-		const docTitle = this.file?.basename || this.engine.getDocument().title || 'Notizbuch';
+		const docTitle = this.file?.basename || this.engine.getDocument().title || t('notebook_name');
 		const bookIcon = notebookBtn.createSpan({ cls: 'betternotebook-notebook-icon' });
 		setIcon(bookIcon, 'book-open');
 		const titleSpan = notebookBtn.createSpan({
@@ -2531,7 +2546,7 @@ export class DrawingView extends TextFileView {
 	}
 
 	public updateNotebookTitleUI(): void {
-		const title = this.file?.basename || this.engine.getDocument().title || 'Notizbuch';
+		const title = this.file?.basename || this.engine.getDocument().title || t('notebook_name');
 		if (this.notebookTitleEl) {
 			this.notebookTitleEl.setText(title);
 		}
@@ -2783,7 +2798,7 @@ export class DrawingView extends TextFileView {
 		const menu = new Menu();
 		menu.setUseNativeMenu(false);
 
-		const currentTitle = this.file?.basename || this.engine.getDocument().title || 'Notizbuch';
+		const currentTitle = this.file?.basename || this.engine.getDocument().title || t('notebook_name');
 
 		// Active notebook label
 		menu.addItem((item) =>
@@ -2874,7 +2889,7 @@ export class DrawingView extends TextFileView {
 			this.app,
 			title,
 			'',
-			DEFAULT_NOTEBOOK_NAME,
+			defaultNotebookName(),
 			(name) => {
 				void (async () => {
 					// An empty name gets the default name (with a number if it is taken)
@@ -2906,7 +2921,7 @@ export class DrawingView extends TextFileView {
 		const currentTitle = this.file.basename;
 		const modal = new PromptModal(
 			this.app,
-			t('sidebar_rename_page'),
+			t('notebook_rename'),
 			currentTitle,
 			'',
 			(newName) => {
@@ -2924,20 +2939,9 @@ export class DrawingView extends TextFileView {
 		modal.open();
 	}
 
-	private updateSaveStatus(status: 'saved' | 'saving' | 'dirty'): void {
+	private updateSaveStatus(status: SaveStatus): void {
 		if (!this.saveStatusEl) return;
-		this.saveStatusEl.empty();
-		this.saveStatusEl.toggleClass('is-saving', status === 'saving');
-		const icon = this.saveStatusEl.createSpan({ cls: 'betternotebook-save-icon' });
-		setIcon(icon, status === 'saving' ? 'loader' : status === 'dirty' ? 'alert-circle' : 'check');
-		this.saveStatusEl.createSpan({
-			text:
-				status === 'saving'
-					? t('save_status_saving')
-					: status === 'dirty'
-						? t('save_status_unsaved')
-						: t('save_status_saved'),
-		});
+		renderSaveStatus(this.saveStatusEl, status);
 	}
 
 	/** Marks the notebook as changed; Obsidian writes it after a short debounce. */
@@ -2985,6 +2989,7 @@ export class DrawingView extends TextFileView {
 			penBarrelAction: st.penBarrelAction ?? 'radial',
 			penEraserAction: st.penEraserAction ?? 'eraser',
 			radialLongPress: st.radialLongPress ?? true,
+			mouseRightAction: st.mouseRightAction ?? 'radial',
 		};
 	}
 
@@ -3011,6 +3016,8 @@ export class DrawingView extends TextFileView {
 
 	public override async onClose(): Promise<void> {
 		this.zoomController?.destroy();
+		this.toolbarFit?.destroy();
+		this.toolbarFit = null;
 
 		if (this.intersectionObserver) {
 			this.intersectionObserver.disconnect();

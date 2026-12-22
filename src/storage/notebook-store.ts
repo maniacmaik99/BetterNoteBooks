@@ -1,12 +1,14 @@
 import { App, TAbstractFile, TFile, TFolder, normalizePath } from 'obsidian';
 import type BetterNotebookPlugin from '../main';
+import { t } from '../i18n';
 import { NotebookEngine } from '../engine/notebook-engine';
 import { NotebookDocument, PageDimensions, PageFormat, PageOrientation, PageBackground } from '../types';
 import { rewritePdfPaths } from '../pdf/pdf-references';
 import { allNotebooks, notebooksIn } from './notebook-folders';
 
 /** Name of a new notebook when none is given. */
-export const DEFAULT_NOTEBOOK_NAME = 'Neues Notizbuch';
+/** Name for a notebook nobody named yet, in the user's language. */
+export const defaultNotebookName = (): string => t('notebook_new_name');
 
 /** Thrown when a folder would get a name that another folder already has. */
 export class FolderExistsError extends Error {
@@ -129,7 +131,7 @@ export class NotebookStore {
 		}
 
 		// 3. Fallback: create default notebook
-		const newFile = await this.createNewNotebookFile('Mein Notizbuch');
+		const newFile = await this.createNewNotebookFile(defaultNotebookName());
 		this.currentFilePath = newFile.path;
 		return newFile;
 	}
@@ -146,14 +148,14 @@ export class NotebookStore {
 	): Promise<TFile> {
 		const folder = folderPath ? normalizePath(folderPath) : await this.ensureFolderExists();
 		// No usable name: fall back to the default name
-		let safeTitle = DEFAULT_NOTEBOOK_NAME;
+		let safeTitle = defaultNotebookName();
 		try {
 			safeTitle = safeName(title ?? '');
 		} catch {
 			// keep the default
 		}
 
-		// A taken name gets a number: "Neues Notizbuch 2", "Neues Notizbuch 3", …
+		// A taken name gets a number: "New notebook 2", "New notebook 3", …
 		let finalTitle = safeTitle;
 		for (let n = 2; this.nameTaken(folder, `${finalTitle}.bnp`); n++) {
 			finalTitle = `${safeTitle} ${n}`;

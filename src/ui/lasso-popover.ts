@@ -190,6 +190,7 @@ export class LassoPopover {
 				this.currentFilter.highlighter = true;
 				this.currentFilter.shapes = true;
 				this.currentFilter.images = true;
+				this.currentFilter.texts = true;
 			}
 			this.options.onFilterChange({ ...this.currentFilter });
 			this.render();
@@ -201,7 +202,7 @@ export class LassoPopover {
 		});
 
 		const filters: {
-			key: 'handwriting' | 'highlighter' | 'shapes' | 'images';
+			key: 'handwriting' | 'highlighter' | 'shapes' | 'images' | 'texts';
 			label: string;
 			icon: string;
 		}[] = [
@@ -209,10 +210,11 @@ export class LassoPopover {
 			{ key: 'highlighter', label: t('lasso_filter_highlighter'), icon: 'highlighter' },
 			{ key: 'shapes', label: t('lasso_filter_shapes'), icon: 'shapes' },
 			{ key: 'images', label: t('lasso_filter_images'), icon: 'image' },
+			{ key: 'texts', label: t('lasso_filter_texts'), icon: 'type' },
 		];
 
 		for (const item of filters) {
-			const isChecked = !!this.currentFilter[item.key];
+			const isChecked = this.currentFilter[item.key] !== false;
 			const row = filterList.createDiv({
 				cls: 'betternotebook-lasso-filter-row',
 			});
@@ -240,7 +242,7 @@ export class LassoPopover {
 
 			row.addEventListener('click', (e) => {
 				e.stopPropagation();
-				this.currentFilter[item.key] = !this.currentFilter[item.key];
+				this.currentFilter[item.key] = this.currentFilter[item.key] === false;
 				this.currentFilter.all = false;
 				this.options.onFilterChange({ ...this.currentFilter });
 				this.render();

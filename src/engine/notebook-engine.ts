@@ -88,7 +88,7 @@ export class NotebookEngine {
 			this.document = initialDoc;
 		} else {
 			this.document = this.createEmptyDocument(
-				'Mein Notizbuch',
+				t('notebook_new_name'),
 				defaultFormat,
 				defaultOrientation,
 				defaultBackground,
@@ -210,15 +210,15 @@ export class NotebookEngine {
 			...(page.size ? { size: { ...page.size } } : {}),
 			id: `page_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
 			pageNumber,
-			title: `${page.title} (Kopie)`,
+			// An untitled page stays untitled: it is shown by its number
+			title: page.title ? `${page.title} (${t('page_copy_suffix')})` : page.title,
 		};
 
-		this.document.pages.push(duplicated);
-		this.pushAction({
-			type: 'add_page',
-			page: duplicated,
-			index: this.document.pages.length - 1,
-		});
+		// The copy goes right after its original, where the user expects it
+		const index = this.document.pages.findIndex((p) => p.id === pageId) + 1;
+		this.document.pages.splice(index, 0, duplicated);
+		this.reindexPages();
+		this.pushAction({ type: 'add_page', page: duplicated, index });
 
 		this.touch();
 		return duplicated;
@@ -457,7 +457,7 @@ export class NotebookEngine {
 	public static deserialize(rawJson: string): NotebookDocument {
 		const parsed = JSON.parse(rawJson) as NotebookDocument;
 		if (!parsed.pages || !Array.isArray(parsed.pages)) {
-			throw new Error('Ungültiges Notizbuch-Format');
+			throw new Error('Invalid notebook file: no pages');
 		}
 		if (!parsed.groups || !Array.isArray(parsed.groups) || parsed.groups.length === 0) {
 			parsed.groups = ['Standard'];

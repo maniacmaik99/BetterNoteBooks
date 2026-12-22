@@ -46,13 +46,13 @@ export class ImageCropModal extends Modal {
 		contentEl.addClass('betternotebook-crop-modal-content');
 
 		contentEl.createEl('h2', {
-			text: 'Bild zuschneiden',
+			text: t('crop_title'),
 			cls: 'betternotebook-modal-title',
 		});
 
 		const desc = contentEl.createEl('p', {
 			cls: 'betternotebook-modal-subtitle',
-			text: 'Passe den Zuschnittrahmen durch Ziehen an den Ecken an.',
+			text: t('crop_desc'),
 		});
 		desc.addClass('betternotebook-crop-desc');
 
@@ -333,9 +333,9 @@ export class ImageCropModal extends Modal {
 			});
 
 			this.close();
-			new Notice('Bild erfolgreich zugeschnitten');
+			new Notice(t('crop_done'));
 		} catch (err) {
-			new Notice(`Fehler beim Zuschneiden: ${String(err)}`);
+			new Notice(`${t('crop_failed')}: ${String(err)}`);
 		}
 	}
 

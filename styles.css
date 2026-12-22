@@ -31,9 +31,10 @@
 }
 
 /* Obsidian and many themes style every <button> as a raised control
-   (button:not(.clickable-icon)). Our controls are flat: the :is() prefix on the
-   button rules below gives them enough weight to win against theme styles. */
-:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover) button:not(.bn-x):not(.bn-y) {
+   (button:not(.clickable-icon), weight 0,1,1). Our controls are flat. This reset weighs 0,2,1:
+   enough to beat that, yet lighter than every selected state (.x.is-active, 0,3,0), which must keep
+   its shadow or the chosen option is invisible (tests/css-states.test.ts). */
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover) button:not(.clickable-icon) {
 	box-shadow: none;
 	font: inherit;
 }
@@ -75,28 +76,32 @@
 	justify-content: flex-end;
 }
 
-/* Narrow panes: the pen case gets its own row instead of a scrollbar */
-@container bn-root (max-width: 1440px) {
-	.betternotebook-toolbar {
-		grid-template-columns: minmax(0, 1fr) auto;
-		grid-template-areas:
-			'start end'
-			'center center';
-		padding-bottom: 0;
-	}
+/* Set for a moment while src/ui/toolbar-fit.ts measures how wide a zone's content is */
+.betternotebook-toolbar-zone.is-measuring {
+	width: max-content;
+}
 
-	.betternotebook-toolbar-zone.is-center {
-		justify-content: safe center;
-		overflow-x: auto;
-		scrollbar-width: none;
-		margin-inline: -10px;
-		padding: 5px 10px;
-		border-top: 1px solid var(--bn-border);
-	}
+/* When the three zones do not fit in one row (measured in src/ui/toolbar-fit.ts), the pen case gets
+   its own row instead of spilling into its neighbours */
+.betternotebook-toolbar.is-stacked {
+	grid-template-columns: minmax(0, 1fr) auto;
+	grid-template-areas:
+		'start end'
+		'center center';
+	padding-bottom: 0;
+}
 
-	.betternotebook-toolbar-zone.is-center::-webkit-scrollbar {
-		display: none;
-	}
+.betternotebook-toolbar.is-stacked > .betternotebook-toolbar-zone.is-center {
+	justify-content: safe center;
+	overflow-x: auto;
+	scrollbar-width: none;
+	margin-inline: -10px;
+	padding: 5px 10px;
+	border-top: 1px solid var(--bn-border);
+}
+
+.betternotebook-toolbar.is-stacked > .betternotebook-toolbar-zone.is-center::-webkit-scrollbar {
+	display: none;
 }
 
 @container bn-root (max-width: 720px) {
@@ -130,6 +135,11 @@
 
 .betternotebook-toolbar-group.is-hidden {
 	display: none;
+}
+
+/* A group the current tool has no use for keeps its place, so no other button moves */
+.betternotebook-toolbar-group.is-placeholder {
+	visibility: hidden;
 }
 
 :is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-tool-btn,
@@ -573,6 +583,19 @@
 
 .betternotebook-save-status .betternotebook-save-icon {
 	display: flex;
+}
+
+/* All three labels share one cell: the status is as wide as the longest, so nothing beside it moves */
+.betternotebook-save-label {
+	display: grid;
+}
+
+.betternotebook-save-label > span {
+	grid-area: 1 / 1;
+}
+
+.betternotebook-save-label > .is-off {
+	visibility: hidden;
 }
 
 .betternotebook-save-status .betternotebook-save-icon svg {
@@ -1323,6 +1346,7 @@
 }
 
 .betternotebook-shape-bar-sep {
+	flex: none;
 	width: 1px;
 	height: 14px;
 	background-color: var(--background-modifier-border);
@@ -2532,6 +2556,9 @@ input.betternotebook-hidden-input,
 	white-space: pre;
 	color: var(--text-muted);
 	line-height: 1.45;
+	/* Fixed height for the 18 lines it keeps: a growing list pushed the close button away mid-click */
+	height: calc(18 * 1.45em);
+	overflow: hidden;
 }
 
 /* Pen button detector (settings) */
@@ -3311,12 +3338,33 @@ input.betternotebook-hidden-input,
 	padding: 4px 2px;
 }
 
+.is-tablet :is(.betternotebook-shape-bar-btn, .betternotebook-lasso-action-btn):not(.clickable-icon) {
+	padding: 4px 8px;
+}
+
 .is-tablet .betternotebook-text-bar-btn:not(.clickable-icon) {
 	padding: 4px 6px;
 }
 
 .is-tablet .betternotebook-text-panel-item:not(.clickable-icon) {
 	padding: 3px 8px;
+}
+
+.is-tablet .betternotebook-size-combo .betternotebook-size-list-item:not(.clickable-icon) {
+	padding: 3px 10px;
+}
+
+/* iPad: Obsidian's mobile theme makes every field and button 44px tall and pill-shaped. The floating
+   bars (lasso, shape, image, text) and the text menus are laid out for desktop sizes, so they keep those. */
+.is-mobile :is(.betternotebook-shape-floating-bar, .betternotebook-lasso-floating-bar, .betternotebook-text-panel, .betternotebook-tool-popover.is-text-popover) {
+	--input-height: 30px;
+	--input-radius: 5px;
+}
+
+/* `.is-mobile input[type="text"] { width: 100% }` outranks the field's own width and stretched the
+   format bar past its background */
+.is-mobile .betternotebook-size-combo .betternotebook-text-size {
+	width: 40px;
 }
 
 /* Safety net: an icon never shrinks away, even if a button gets less room than planned */

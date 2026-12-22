@@ -188,13 +188,14 @@ export class BetterNotebookSettingTab extends PluginSettingTab {
 					.onChange(async (val) => {
 						this.plugin.settings.stylusOnlyMode = val;
 						await this.plugin.saveSettings();
+						this.plugin.applyLiveSettings();
 					}),
 			);
 
 		// Pen buttons & radial menu
 		const penActionDropdown = (
 			setting: Setting,
-			key: 'penBarrelAction' | 'penEraserAction',
+			key: 'penBarrelAction' | 'penEraserAction' | 'mouseRightAction',
 		): Setting =>
 			setting.addDropdown((dropdown) =>
 				dropdown
@@ -217,6 +218,10 @@ export class BetterNotebookSettingTab extends PluginSettingTab {
 		penActionDropdown(
 			new Setting(containerEl).setName(t('settings_pen_eraser')).setDesc(t('settings_pen_eraser_desc')),
 			'penEraserAction',
+		);
+		penActionDropdown(
+			new Setting(containerEl).setName(t('settings_mouse_right')).setDesc(t('settings_mouse_right_desc')),
+			'mouseRightAction',
 		);
 
 		// Detect how this pen's buttons arrive, then map one with a single click
@@ -269,6 +274,9 @@ export class BetterNotebookSettingTab extends PluginSettingTab {
 				}),
 			);
 
+		// How to open the radial menu at all (on iPad the Apple Pencil's own gestures never reach plugins)
+		new Setting(containerEl).setName(t('settings_radial_info')).setDesc(t('settings_radial_info_desc'));
+
 		new Setting(containerEl)
 			.setName(t('settings_radial_long_press'))
 			.setDesc(t('settings_radial_long_press_desc'))
@@ -288,6 +296,7 @@ export class BetterNotebookSettingTab extends PluginSettingTab {
 					.onChange(async (val) => {
 						this.plugin.settings.zoomAdaptiveStrokeWidth = val;
 						await this.plugin.saveSettings();
+						this.plugin.applyLiveSettings();
 					}),
 			);
 

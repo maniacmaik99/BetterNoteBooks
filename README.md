@@ -55,7 +55,7 @@ Draw a circle, line, rectangle or triangle and keep the pen still for a moment: 
 
 ### Lasso: move, recolour, rotate
 
-Circle any part of the page (handwriting, shapes and images together) to move, resize, rotate, recolour, duplicate, copy or delete it.
+Circle any part of the page (handwriting, shapes, images and text boxes together) to move, resize, rotate, recolour, duplicate, copy or delete it.
 
 <p align="center">
   <img src="docs/media/lasso.gif" alt="Selecting handwriting and a drawing with the lasso, moving and rotating them" width="800">
@@ -63,7 +63,9 @@ Circle any part of the page (handwriting, shapes and images together) to move, r
 
 ### The pen's side button opens a tool menu
 
-Hold the button on the side of your pen and a round menu opens under the tip. Slide to a colour or a tool and let go. No trip to the toolbar. Without a pen button, a long press with a finger opens the same menu. The eraser end of a pen erases while you hold it.
+Hold the button on the side of your pen and a round menu opens under the tip. Slide to a colour or a tool and let go. No trip to the toolbar. Without a pen button, hold a finger still on the page or right-click with the mouse to open the same menu. The eraser end of a pen erases while you hold it.
+
+On iPad, the Apple Pencil's double tap and squeeze do not reach Obsidian plugins, so use a long press with a finger there. The right mouse button can also hold the eraser, highlighter or lasso instead, just like the pen buttons.
 
 <p align="center">
   <img src="docs/media/radial.gif" alt="Holding the pen's side button opens a round menu; sliding to blue and to the highlighter changes the tool" width="800">
@@ -147,9 +149,9 @@ Ideas and bug reports are welcome in the [issues](https://github.com/maniacmaik9
 
 ## What's new
 
-**1.8.1**: MIT license file and fixes for the plugin directory's automated review.
+**1.9.1**: the radial tool menu on the right mouse button; a finger long press that works every time; selected options visible again in the tool menus; every dialog in your language; iPad menus fixed; many smaller fixes, each found by the new check of every function.
 
-**1.8.0**: rotate shapes, images and selections; an image bar (lock, layer, crop, delete); ellipses; shape fixes. See the [changelog](CHANGELOG.md) for every release.
+**1.9.0**: text boxes with formatting, box designs and Obsidian-style callouts. See the [changelog](CHANGELOG.md) for every release.
 
 ## Development
 
@@ -160,6 +162,13 @@ npm run build    # production bundle
 npm test         # unit tests
 npm run lint     # lint
 ```
+
+Before a release, two checks run against the demo vault in a running Obsidian (keep its window visible: a hidden window gets no touch input):
+
+- `node scripts/demo/function-check.mjs` uses every function of the plugin once, on desktop and in Obsidian's tablet emulation, and checks the result a user would expect: the stroke is on the page, the setting is stored and applied, the file is written. It works in a throwaway notebook that it deletes afterwards. `--only=<part of a check name>` and `--mode=desktop|tablet` run a part of it.
+- `scripts/demo/features.mjs` lists every function with the checks that cover it. A unit test fails when a command, menu entry, button, dialog, setting or shortcut in the code has no check, so a new function cannot ship untested.
+
+`node scripts/demo/ui-check.mjs` checks the toolbar and the text menus in the demo vault, on desktop and in Obsidian's tablet emulation, at several pane widths: no overlapping or vanished icons, and no button that moves when the tool or the save status changes.
 
 The GIFs above are recorded by `scripts/demo/record.mjs`. It drives a separate demo vault in a running Obsidian (started with `--remote-debugging-port=9222`). The handwriting uses the EMS Readability single-line font from the [hersheytext](https://github.com/techninja/hersheytext) package (SIL Open Font License).
 

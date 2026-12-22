@@ -103,9 +103,9 @@ test('notebooks without a name get the default name and a free number', async ()
 	const b = await store.createNewNotebookFile('', undefined, undefined, undefined, 'Notebooks/Mathe');
 	const c = await store.createNewNotebookFile('  ', undefined, undefined, undefined, 'Notebooks/Mathe');
 	assert.deepEqual([a.path, b.path, c.path], [
-		'Notebooks/Mathe/Neues Notizbuch.bnp',
-		'Notebooks/Mathe/Neues Notizbuch 2.bnp',
-		'Notebooks/Mathe/Neues Notizbuch 3.bnp',
+		'Notebooks/Mathe/New notebook.bnp',
+		'Notebooks/Mathe/New notebook 2.bnp',
+		'Notebooks/Mathe/New notebook 3.bnp',
 	]);
 });
 

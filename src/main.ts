@@ -7,6 +7,7 @@ import { setLanguage, t } from './i18n';
 import { runAllBenchmarks } from './utils/benchmark';
 import { PenDiagnostics } from './ui/pen-diagnostics';
 import { EmbedContext, NotebookPageEmbed } from './ui/page-embed';
+import { NotebookPickerModal } from './ui/notebook-picker-modal';
 import { disposePdfSource, pdfSourceFor } from './pdf/pdf-source';
 import { PdfImportModal } from './ui/pdf-import-modal';
 
@@ -107,10 +108,9 @@ export default class BetterNotebookPlugin extends Plugin {
 						return;
 					}
 
-					const latest = files[0];
-					if (latest instanceof TFile) {
-						await this.activateView(latest);
-					}
+					// The command says "open from vault": the user chooses which notebook
+					const notebooks = files.filter((f): f is TFile => f instanceof TFile);
+					new NotebookPickerModal(this.app, notebooks, (file) => void this.activateView(file)).open();
 				})();
 			},
 		});
@@ -310,6 +310,13 @@ export default class BetterNotebookPlugin extends Plugin {
 			if (leaf.view instanceof DrawingView) {
 				leaf.view.refreshRendering();
 			}
+		}
+	}
+
+	/** Applies changed settings to every open notebook. */
+	public applyLiveSettings(): void {
+		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_DRAWING)) {
+			if (leaf.view instanceof DrawingView) leaf.view.applyLiveSettings();
 		}
 	}
 
