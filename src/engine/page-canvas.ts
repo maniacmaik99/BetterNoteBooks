@@ -5,6 +5,7 @@ import { Measure } from '../text/text-layout';
 import { boxLayout, clearLayoutCache } from '../text/layout-cache';
 import { defaultTextColor, TextBoxController } from '../text/text-controller';
 import { LongPress } from './long-press';
+import { watchTouchEnds } from './touch-ends';
 import { dragEllipseHandle, scaleEllipse } from '../utils/ellipse-edit';
 import { pageAreaInView, placeFloatingBar } from '../utils/floating-bar';
 import {
@@ -201,6 +202,7 @@ export class PageCanvas {
 	// Draw-and-hold shape recognition
 	private holdTimer: number | null = null;
 	private lastMovePoint: { x: number; y: number } | null = null;
+	private stopTouchEnds: (() => void) | null = null;
 	private snappedShape: GeometricShape | null = null;
 	private activeShapeStroke: Stroke | null = null;
 	private floatingBarEl: HTMLElement | null = null;
@@ -913,12 +915,17 @@ export class PageCanvas {
 		this.win().addEventListener('blur', this.onWindowBlur);
 		// Pen buttons reported via the emulated mouse may be released anywhere
 		this.win().addEventListener('pointerup', this.onMouseButtonUp, true);
+		// Count lifted fingers window-wide: a long press opens the radial menu above the page,
+		// so that finger is lifted over the menu and the canvas never hears it
+		this.stopTouchEnds = watchTouchEnds(this.win(), (id) => this.trackTouchUp(id));
 	}
 
 	public destroy(): void {
 		// Commit an open text box first; the redraw it requests is cancelled below
 		this.textController.destroy();
 		this.clearLongPress();
+		this.stopTouchEnds?.();
+		this.stopTouchEnds = null;
 		this.clearHoldTimer();
 		this.clearLassoHoldTimer();
 		this.cancelRedraw();
@@ -1269,9 +1276,9 @@ export class PageCanvas {
 		if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > RADIAL_LONG_PRESS_SLOP) this.clearLongPress();
 	}
 
-	private trackTouchUp(e: PointerEvent): void {
-		this.activeTouchIds.delete(e.pointerId);
-		if (this.longPressStart?.pointerId === e.pointerId) this.clearLongPress();
+	private trackTouchUp(pointerId: number): void {
+		this.activeTouchIds.delete(pointerId);
+		if (this.longPressStart?.pointerId === pointerId) this.clearLongPress();
 	}
 
 	private clearLongPress(): void {
@@ -1374,7 +1381,6 @@ export class PageCanvas {
 	};
 
 	private onPointerUp = (e: PointerEvent): void => {
-		if (e.pointerType === 'touch' && e.type !== 'lostpointercapture') this.trackTouchUp(e);
 		// A right-button tool is done: its context menu may still follow the release
 		if (this.suppressContextMenuUntil === Infinity) this.suppressContextMenuUntil = performance.now() + 500;
 		this.handlePointerUp(e);

@@ -218,6 +218,23 @@ async function checkLassoBar(mode) {
 	await ev(`__demo.view().selectTool('pen'); true`);
 }
 
+async function checkLongPress(mode) {
+	// A finger held still opens the radial menu, every time: the finger is lifted over the menu,
+	// and a touch end the page never heard once blocked every later long press
+	await ev(`__demo.view().selectTool('pen'); true`);
+	const at = await ev(`(()=>{ const c=__demo.pc().canvas.getBoundingClientRect(); return {x: c.right - 80, y: Math.min(c.bottom, innerHeight) - 100} })()`);
+	for (let i = 1; i <= 3; i++) {
+		await s.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x, y: at.y, id: 1, radiusX: 10, radiusY: 10 }] });
+		await sleep(800);
+		const open = await ev(`!!document.querySelector('.betternotebook-radial')`);
+		await s.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+		await sleep(300);
+		if (!open) fail(mode, `long press ${i} of 3 did not open the radial menu`);
+		await esc();
+		await sleep(200);
+	}
+}
+
 async function checkRightClick(mode) {
 	// A right click on an empty spot of the page opens the radial menu (default setting)
 	await ev(`__demo.view().selectTool('pen'); true`);
@@ -251,6 +268,7 @@ try {
 		await checkTextMenus(mode);
 		await checkLassoBar(mode);
 		await checkRightClick(mode);
+		await checkLongPress(mode);
 		// The check only looks: it must not leave strokes, text boxes or shapes behind on the demo page
 		const after = await ev(PAGE_COUNTS);
 		if (before[mode] && after !== before[mode]) fail(mode, `the check changed the demo page (${before[mode]} -> ${after})`);
@@ -264,5 +282,5 @@ if (failures.length) {
 	for (const f of failures) console.log('  ✗ ' + f);
 	process.exit(1);
 }
-console.log(`UI check passed: selected options visible everywhere, toolbar at ${WIDTHS.join('/')}px with ${TOOLS.length - 1} tools and every save status, text menus, lasso bar, right click, desktop and tablet`);
+console.log(`UI check passed: selected options visible everywhere, toolbar at ${WIDTHS.join('/')}px with ${TOOLS.length - 1} tools and every save status, text menus, lasso bar, right click, long press 3x, desktop and tablet`);
 process.exit(0);

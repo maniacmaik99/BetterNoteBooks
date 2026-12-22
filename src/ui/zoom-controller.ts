@@ -1,4 +1,5 @@
 import { isPalmContact, notePenActivity, penRecentlyActive } from '../engine/palm-rejection';
+import { watchTouchEnds } from '../engine/touch-ends';
 
 export interface ZoomControllerOptions {
 	scrollContainerEl: HTMLElement;
@@ -41,6 +42,7 @@ export class ZoomController {
 	private lastMidY = 0;
 
 	private wheelDebounceTimer: number | null = null;
+	private stopTouchEnds: (() => void) | null = null;
 
 	// Layout measurements, refreshed by updateLayout() and reused while zooming
 	private cachedBaseWidth = 0;
@@ -183,8 +185,8 @@ export class ZoomController {
 		// Finger gestures use pointer events only: every platform reports touches that way
 		this.scrollContainerEl.addEventListener('pointerdown', this.onPointerDown, { capture: true });
 		this.scrollContainerEl.addEventListener('pointermove', this.onPointerMove, { capture: true });
-		this.scrollContainerEl.addEventListener('pointerup', this.onPointerUp, { capture: true });
-		this.scrollContainerEl.addEventListener('pointercancel', this.onPointerUp, { capture: true });
+		// A finger may be lifted outside the page (over the radial menu, a popover): listen window-wide
+		this.stopTouchEnds = watchTouchEnds(this.scrollContainerEl.ownerDocument?.defaultView ?? window, this.onTouchEnd);
 	}
 
 	private onWheel = (e: WheelEvent): void => {
@@ -271,11 +273,10 @@ export class ZoomController {
 		}
 	};
 
-	private onPointerUp = (e: PointerEvent): void => {
-		if (e.pointerType !== 'touch') return;
-		this.touches.delete(e.pointerId);
-		this.fingers.delete(e.pointerId);
-		if (this.panPointerId === e.pointerId) this.panPointerId = null;
+	private onTouchEnd = (pointerId: number): void => {
+		this.touches.delete(pointerId);
+		this.fingers.delete(pointerId);
+		if (this.panPointerId === pointerId) this.panPointerId = null;
 		if (this.isPinching && this.fingers.size < 2) {
 			this.endGesture();
 			// The remaining finger must not start drawing or panning
@@ -319,8 +320,8 @@ export class ZoomController {
 		this.scrollContainerEl.removeEventListener('wheel', this.onWheel);
 		this.scrollContainerEl.removeEventListener('pointerdown', this.onPointerDown, { capture: true });
 		this.scrollContainerEl.removeEventListener('pointermove', this.onPointerMove, { capture: true });
-		this.scrollContainerEl.removeEventListener('pointerup', this.onPointerUp, { capture: true });
-		this.scrollContainerEl.removeEventListener('pointercancel', this.onPointerUp, { capture: true });
+		this.stopTouchEnds?.();
+		this.stopTouchEnds = null;
 		this.fingers.clear();
 		this.touches.clear();
 	}
