@@ -584,6 +584,19 @@
 	display: flex;
 }
 
+/* All three labels share one cell: the status is as wide as the longest, so nothing beside it moves */
+.betternotebook-save-label {
+	display: grid;
+}
+
+.betternotebook-save-label > span {
+	grid-area: 1 / 1;
+}
+
+.betternotebook-save-label > .is-off {
+	visibility: hidden;
+}
+
 .betternotebook-save-status .betternotebook-save-icon svg {
 	width: 14px;
 	height: 14px;

@@ -53,6 +53,7 @@ import {
 } from './tool-popovers';
 import { t, isRtl } from '../i18n';
 import { ToolbarFit } from './toolbar-fit';
+import { renderSaveStatus, type SaveStatus } from './save-status';
 
 export const VIEW_TYPE_DRAWING = 'drawing-view';
 
@@ -2928,20 +2929,9 @@ export class DrawingView extends TextFileView {
 		modal.open();
 	}
 
-	private updateSaveStatus(status: 'saved' | 'saving' | 'dirty'): void {
+	private updateSaveStatus(status: SaveStatus): void {
 		if (!this.saveStatusEl) return;
-		this.saveStatusEl.empty();
-		this.saveStatusEl.toggleClass('is-saving', status === 'saving');
-		const icon = this.saveStatusEl.createSpan({ cls: 'betternotebook-save-icon' });
-		setIcon(icon, status === 'saving' ? 'loader' : status === 'dirty' ? 'alert-circle' : 'check');
-		this.saveStatusEl.createSpan({
-			text:
-				status === 'saving'
-					? t('save_status_saving')
-					: status === 'dirty'
-						? t('save_status_unsaved')
-						: t('save_status_saved'),
-		});
+		renderSaveStatus(this.saveStatusEl, status);
 	}
 
 	/** Marks the notebook as changed; Obsidian writes it after a short debounce. */
