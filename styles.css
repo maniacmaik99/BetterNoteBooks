@@ -3334,6 +3334,10 @@ input.betternotebook-hidden-input,
 	padding: 4px 2px;
 }
 
+.is-tablet :is(.betternotebook-shape-bar-btn, .betternotebook-lasso-action-btn):not(.clickable-icon) {
+	padding: 4px 8px;
+}
+
 .is-tablet .betternotebook-text-bar-btn:not(.clickable-icon) {
 	padding: 4px 6px;
 }
@@ -3346,9 +3350,9 @@ input.betternotebook-hidden-input,
 	padding: 3px 10px;
 }
 
-/* iPad: Obsidian's mobile theme makes every field 44px tall and pill-shaped. The text menus are
-   laid out for desktop-sized fields, so they keep those (the bar's buttons stay easy to tap). */
-.is-mobile :is(.betternotebook-text-bar, .betternotebook-text-panel, .betternotebook-tool-popover.is-text-popover) {
+/* iPad: Obsidian's mobile theme makes every field and button 44px tall and pill-shaped. The floating
+   bars (lasso, shape, image, text) and the text menus are laid out for desktop sizes, so they keep those. */
+.is-mobile :is(.betternotebook-shape-floating-bar, .betternotebook-lasso-floating-bar, .betternotebook-text-panel, .betternotebook-tool-popover.is-text-popover) {
 	--input-height: 30px;
 	--input-radius: 5px;
 }

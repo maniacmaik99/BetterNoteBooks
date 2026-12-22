@@ -37,7 +37,7 @@ describe('iPad text menus', () => {
 	};
 
 	it('the text menus keep desktop-sized fields on mobile', () => {
-		const rule = ruleFor('.is-mobile :is(.betternotebook-text-bar, .betternotebook-text-panel, .betternotebook-tool-popover.is-text-popover)');
+		const rule = ruleFor('.is-mobile :is(.betternotebook-shape-floating-bar, .betternotebook-lasso-floating-bar, .betternotebook-text-panel, .betternotebook-tool-popover.is-text-popover)');
 		assert.match(rule, /--input-height: 30px;/);
 		assert.match(rule, /--input-radius: 5px;/);
 	});
@@ -48,6 +48,13 @@ describe('iPad text menus', () => {
 
 	it('size list entries get their own padding back on tablets', () => {
 		assert.match(ruleFor('.is-tablet .betternotebook-size-combo .betternotebook-size-list-item:not(.clickable-icon)'), /padding: 3px 10px;/);
+	});
+
+	it('lasso, shape and image bar buttons get their own padding back on tablets', () => {
+		const rule = ruleFor('.is-tablet :is(.betternotebook-shape-bar-btn, .betternotebook-lasso-action-btn):not(.clickable-icon)');
+		assert.match(rule, /padding: 4px 8px;/);
+		// The text bar's narrower padding must still win: it comes later with the same weight
+		assert.ok(css.indexOf('.is-tablet .betternotebook-text-bar-btn:not(.clickable-icon)') > css.indexOf('.is-tablet :is(.betternotebook-shape-bar-btn'));
 	});
 
 	it('bar separators never shrink away', () => {

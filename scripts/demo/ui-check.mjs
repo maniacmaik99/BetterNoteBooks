@@ -130,6 +130,26 @@ async function checkTextMenus(mode) {
 	await ev(`__demo.view().selectTool('pen'); true`);
 }
 
+async function checkLassoBar(mode) {
+	// Select everything on the page with a lasso loop, then measure the action bar
+	await ev(`__demo.view().selectTool('lasso'); true`);
+	await sleep(200);
+	const loop = [[20, 20], [740, 20], [740, 700], [20, 700], [20, 25]];
+	await ev(`__demo.pen('pointerdown',{x:20,y:20},{pointerType:'mouse'}); true`);
+	for (let i = 1; i < loop.length; i++) {
+		const [x0, y0] = loop[i - 1], [x1, y1] = loop[i];
+		for (let k = 1; k <= 8; k++) await ev(`__demo.pen('pointermove',{x:${x0 + ((x1 - x0) * k) / 8},y:${y0 + ((y1 - y0) * k) / 8}},{pointerType:'mouse',buttons:1}); true`);
+	}
+	await ev(`__demo.pen('pointerup',{x:20,y:25},{pointerType:'mouse',buttons:0}); true`);
+	await sleep(500);
+	const bar = await ev(`(()=>{ const b=document.querySelector('.betternotebook-lasso-floating-bar'); if(!b) return null;
+		return [...b.querySelectorAll('button')].map(e=>{const cs=getComputedStyle(e); return {h:e.getBoundingClientRect().height, p:parseFloat(cs.paddingLeft)}}) })()`);
+	if (!bar) fail(mode, 'lasso action bar did not open');
+	else for (const b of bar) if (b.h > 34 || b.p > 10) fail(mode, `lasso action button ${Math.round(b.h)}px tall, ${b.p}px side padding`);
+	await esc();
+	await ev(`__demo.view().selectTool('pen'); true`);
+}
+
 try {
 	for (const mode of ['desktop', 'tablet']) {
 		await ev(`app.emulateMobile(${mode === 'tablet'}); true`);
@@ -141,6 +161,7 @@ try {
 		await ev(HELPERS);
 		await checkToolbar(mode);
 		await checkTextMenus(mode);
+		await checkLassoBar(mode);
 	}
 } finally {
 	await ev(`app.emulateMobile(false); true`).catch(() => undefined);
@@ -151,5 +172,5 @@ if (failures.length) {
 	for (const f of failures) console.log('  ✗ ' + f);
 	process.exit(1);
 }
-console.log(`UI check passed: toolbar at ${WIDTHS.join('/')}px with ${TOOLS.length - 1} tools and every save status, text menus, desktop and tablet`);
+console.log(`UI check passed: toolbar at ${WIDTHS.join('/')}px with ${TOOLS.length - 1} tools and every save status, text menus, lasso bar, desktop and tablet`);
 process.exit(0);
