@@ -2,8 +2,19 @@
 
 All notable changes to BetterNoteBooks. Releases: https://github.com/maniacmaik99/BetterNoteBooks/releases
 
-## Unreleased
+## 1.9.1
 
+- **Every language, everywhere** – the crop dialog, the "Edit shape" dialog, the pen diagnostics, the size slot menu, new notebook names ("New notebook") and copied pages ("… (copy)") showed German text in every language. A new test fails on any typed-in text outside the translations.
+- **Page settings: cancel means cancel** – closing the page settings without "Apply" used to keep the changes half-applied (not shown, but saved later). Now nothing changes until you apply.
+- **Duplicated pages** appear right after their original instead of at the end; an untitled page gives an untitled copy.
+- **Sidebar** marks the active page again after you delete a page.
+- **Rename notebook** dialog is titled "Rename notebook" (it said "Rename page").
+- **Open notebook from vault** shows a list to choose from (it silently opened the newest notebook).
+- **Lasso filter** has a row for text boxes. Switching off any other row (for example the highlighter) no longer drops every text box from the selection.
+- **Image resizing** keeps the picture's proportions at the smallest size too (a wide image was squeezed to 50 × 30).
+- **Pen diagnostics** – its close button no longer slips away from under the pointer while you click it.
+- **Settings apply at once** – "Stylus only" and "Zoom-adaptive stroke width" now take effect in open notebooks, without reopening them.
+- **Checks for every function** – `scripts/demo/function-check.mjs` uses every function once in Obsidian (desktop and iPad mode) and checks the result; `scripts/demo/features.mjs` lists every function with its checks, and a test fails when a command, menu entry, button, dialog, setting or shortcut has none.
 - **Long press works every time** – holding a finger still opened the radial menu only once after loading. The finger was lifted over the menu, so the page never noticed it was gone, and counted every later long press as a second finger. Lifted fingers are now noticed anywhere in the window. This also stops the page from wrongly assuming a resting hand after the menu was used.
 - **Selected options visible again** – in the pen, highlighter, eraser and shape menus you can see again which line style, smoothing and eraser mode is chosen. A broad button reset had wiped the highlight. A new test checks every selected state in the stylesheet against such resets, and the UI check script now opens every menu and fails when a selected option looks like the others.
 - **Right mouse button** – a right click on an empty spot of the page opens the radial tool menu, like the pen's side button. In the settings it can hold the eraser, highlighter or lasso instead, or do nothing. Images, shapes and a lasso selection keep their own right-click menu. The settings now explain every way to open the radial menu (on iPad the Apple Pencil's double tap and squeeze never reach plugins).
