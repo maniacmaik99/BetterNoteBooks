@@ -161,6 +161,8 @@ npm test         # unit tests
 npm run lint     # lint
 ```
 
+Before a release that touches the interface, `node scripts/demo/ui-check.mjs` checks the toolbar and the text menus in the demo vault, on desktop and in Obsidian's tablet emulation, at several pane widths: no overlapping or vanished icons, and no button that moves when the tool or the save status changes.
+
 The GIFs above are recorded by `scripts/demo/record.mjs`. It drives a separate demo vault in a running Obsidian (started with `--remote-debugging-port=9222`). The handwriting uses the EMS Readability single-line font from the [hersheytext](https://github.com/techninja/hersheytext) package (SIL Open Font License).
 
 ## License

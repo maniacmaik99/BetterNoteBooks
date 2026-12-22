@@ -1,0 +1,155 @@
+// Checks the toolbar and the text menus in the demo vault, as on desktop and as on iPad (Obsidian's
+// tablet emulation), at several pane widths. Run before every release that touches the UI:
+//   node scripts/demo/ui-check.mjs        (Obsidian running with --remote-debugging-port=9222)
+// Opens the demo vault if needed, leaves it as it was, exits 1 on any failure.
+// Emulation is not a real iPad: confirm bigger UI changes on the device too.
+import { install, sleep } from './stage.mjs';
+import { connectDemo, openDemoVault } from './vault.mjs';
+
+const WIDTHS = [1100, 1460, 1700];
+const TOOLS = ['pen', 'text', 'highlighter', 'lasso', 'eraser', 'shape', 'pen'];
+const failures = [];
+const fail = (mode, what) => failures.push(`[${mode}] ${what}`);
+
+let s = await connectDemo().catch(() => null);
+s ??= await openDemoVault();
+const ev = (x) => s.evaluate(x);
+const esc = async () => {
+	for (const type of ['rawKeyDown', 'keyUp']) await s.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+	await sleep(250);
+};
+
+// Visible part of an element: clipped by every ancestor that does not let content overflow
+const HELPERS = `
+	window.__uiVisible = (el) => {
+		let r = el.getBoundingClientRect(); r = { l: r.left, t: r.top, r: r.right, b: r.bottom };
+		for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+			const cs = getComputedStyle(a);
+			if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
+			const c = a.getBoundingClientRect();
+			r = { l: Math.max(r.l, c.left), t: Math.max(r.t, c.top), r: Math.min(r.r, c.right), b: Math.min(r.b, c.bottom) };
+		}
+		return r.r - r.l > 1 && r.b - r.t > 1 ? r : null;
+	};
+	window.__uiName = (b) => (b.getAttribute('aria-label') || b.title || b.className).slice(0, 40);
+	window.__uiToolbar = () => {
+		const tb = document.querySelector('.betternotebook-view-root .betternotebook-toolbar');
+		const btns = [...tb.querySelectorAll('button')].filter((b) => b.getClientRects().length && !b.closest('.is-placeholder'));
+		const vis = btns.map((b) => [b, window.__uiVisible(b)]).filter(([, r]) => r);
+		const overlaps = [];
+		for (let i = 0; i < vis.length; i++) for (let j = i + 1; j < vis.length; j++) {
+			const [a, ra] = vis[i], [b, rb] = vis[j];
+			// a tool and its own dropdown caret share one control
+			if (a.closest('.betternotebook-tool-dropdown-wrapper') && a.closest('.betternotebook-tool-dropdown-wrapper') === b.closest('.betternotebook-tool-dropdown-wrapper')) continue;
+			if (a.contains(b) || b.contains(a)) continue;
+			if (ra.l < rb.r - 1 && rb.l < ra.r - 1 && ra.t < rb.b - 1 && rb.t < ra.b - 1) overlaps.push(window.__uiName(a) + ' × ' + window.__uiName(b));
+		}
+		const noIcon = vis.filter(([b]) => b.querySelector('svg') && b.querySelector('svg').getBoundingClientRect().width < 8).map(([b]) => window.__uiName(b));
+		const places = btns.filter((b) => !b.closest('.stroke-widths')).map((b) => { const r = b.getBoundingClientRect(); return Math.round(r.left) + ',' + Math.round(r.top); }).join(' ');
+		return { overlaps, noIcon, places };
+	};
+	true`;
+
+async function checkToolbar(mode) {
+	for (const w of WIDTHS) {
+		await ev(`document.querySelector('.betternotebook-view-root').style.width='${w}px'; true`);
+		await sleep(250);
+		let places = null;
+		for (const tool of TOOLS) {
+			await ev(`__demo.view().selectTool('${tool}'); true`);
+			await sleep(150);
+			for (const ci of [0, 2]) {
+				await ev(`document.querySelectorAll('.betternotebook-color-btn')[${ci}]?.click(); true`);
+				await sleep(100);
+				const r = await ev(`window.__uiToolbar()`);
+				for (const o of r.overlaps) fail(mode, `${w}px ${tool}: toolbar buttons overlap: ${o}`);
+				for (const n of r.noIcon) fail(mode, `${w}px ${tool}: icon squeezed away: ${n}`);
+				places ??= r.places;
+				if (r.places !== places) fail(mode, `${w}px: toolbar buttons moved when switching to ${tool}`);
+			}
+		}
+		// Saving must not move anything either (the status label changes its text)
+		for (const status of ['saving', 'dirty', 'saved']) {
+			await ev(`__demo.view().updateSaveStatus('${status}'); true`);
+			await sleep(100);
+			const r = await ev(`window.__uiToolbar()`);
+			if (r.places !== places) fail(mode, `${w}px: toolbar buttons moved when the save status became ${status}`);
+		}
+	}
+	await ev(`document.querySelector('.betternotebook-view-root').style.width=''; document.querySelectorAll('.betternotebook-color-btn')[0]?.click(); __demo.view().selectTool('pen'); true`);
+}
+
+async function checkTextMenus(mode) {
+	// Text tool popover
+	await ev(`__demo.view().selectTool('text'); true`);
+	await sleep(200);
+	await ev(`document.querySelector('.betternotebook-tool-dropdown-wrapper.is-active .betternotebook-tool-caret-btn')?.click(); true`);
+	await sleep(400);
+	const pop = await ev(`(()=>{ const p=document.querySelector('.betternotebook-tool-popover.is-text-popover'); if(!p) return null;
+		return [...p.querySelectorAll('select')].map(e=>({h:e.getBoundingClientRect().height, r:parseFloat(getComputedStyle(e).borderTopLeftRadius)})) })()`);
+	if (!pop) fail(mode, 'Text tool popover did not open');
+	else for (const f of pop) if (f.h > 34 || f.r > 8) fail(mode, `Text tool popover field ${f.h}px tall, radius ${f.r}px`);
+	await esc();
+	await ev(`document.body.click(); true`);
+
+	// Format bar of the first text box
+	await ev(`__demo.view().selectTool('text'); true`);
+	const t = await ev(`(()=>{const t=__demo.pc().page.texts[0]; return t && {x:t.x+20,y:t.y+10}})()`);
+	if (!t) { fail(mode, 'demo page has no text box'); return; }
+	await ev(`__demo.pen('pointerdown',${JSON.stringify(t)},{pointerType:'mouse'}); __demo.pen('pointerup',${JSON.stringify(t)},{pointerType:'mouse',buttons:0}); true`);
+	await sleep(600);
+	const bar = await ev(`(()=>{ const bar=document.querySelector('.betternotebook-text-bar'); if(!bar) return null; const b=bar.getBoundingClientRect();
+		const out=[...bar.children].filter(c=>c.getClientRects().length).filter(c=>{const r=c.getBoundingClientRect(); return r.left<b.left-1||r.right>b.right+1}).map(c=>c.className.slice(0,40));
+		const size=bar.querySelector('.betternotebook-text-size')?.getBoundingClientRect().width;
+		const btnH=Math.max(...[...bar.querySelectorAll('.betternotebook-text-bar-btn')].map(e=>e.getBoundingClientRect().height));
+		const seps=[...bar.querySelectorAll('.betternotebook-shape-bar-sep')].filter(e=>e.getBoundingClientRect().width<1).length;
+		return {out,size,btnH,seps} })()`);
+	if (!bar) { fail(mode, 'format bar did not open'); return; }
+	for (const o of bar.out) fail(mode, `format bar item outside the bar: ${o}`);
+	if (bar.size > 60) fail(mode, `font size field ${Math.round(bar.size)}px wide`);
+	if (bar.btnH > 34) fail(mode, `format bar buttons ${bar.btnH}px tall`);
+	if (bar.seps) fail(mode, `${bar.seps} format bar separators squeezed away`);
+
+	// Size list
+	await ev(`document.querySelector('.betternotebook-size-combo-toggle')?.click(); true`);
+	await sleep(300);
+	const list = await ev(`document.querySelector('.betternotebook-size-list')?.getBoundingClientRect().width ?? null`);
+	if (list === null) fail(mode, 'size list did not open');
+	else if (list > 100) fail(mode, `size list ${Math.round(list)}px wide`);
+	await esc();
+
+	// Design panel
+	await ev(`[...document.querySelectorAll('.betternotebook-text-bar button')].find(e=>(e.getAttribute('aria-label')||'').startsWith('Design'))?.click(); true`);
+	await sleep(400);
+	const panel = await ev(`(()=>{ const p=document.querySelector('.betternotebook-text-panel'); if(!p) return null;
+		return [...p.querySelectorAll('select')].map(e=>({h:e.getBoundingClientRect().height, r:parseFloat(getComputedStyle(e).borderTopLeftRadius)})) })()`);
+	if (!panel) fail(mode, 'Design panel did not open');
+	else for (const f of panel) if (f.h > 34 || f.r > 8) fail(mode, `Design panel field ${f.h}px tall, radius ${f.r}px`);
+	await esc();
+	await esc();
+	await ev(`__demo.view().selectTool('pen'); true`);
+}
+
+try {
+	for (const mode of ['desktop', 'tablet']) {
+		await ev(`app.emulateMobile(${mode === 'tablet'}); true`);
+		await sleep(2500);
+		if (mode === 'tablet') await ev(`document.body.classList.add('is-tablet'); document.body.classList.remove('is-phone'); true`);
+		await ev(`(async()=>{ const f=app.vault.getFiles().find(f=>/Geometry\\.bnp$/.test(f.path)); await app.workspace.getLeaf(false).openFile(f); return true })()`);
+		await sleep(1500);
+		await install(s);
+		await ev(HELPERS);
+		await checkToolbar(mode);
+		await checkTextMenus(mode);
+	}
+} finally {
+	await ev(`app.emulateMobile(false); true`).catch(() => undefined);
+}
+
+if (failures.length) {
+	console.log(`UI check: ${failures.length} problem(s)`);
+	for (const f of failures) console.log('  ✗ ' + f);
+	process.exit(1);
+}
+console.log(`UI check passed: toolbar at ${WIDTHS.join('/')}px with ${TOOLS.length - 1} tools and every save status, text menus, desktop and tablet`);
+process.exit(0);
