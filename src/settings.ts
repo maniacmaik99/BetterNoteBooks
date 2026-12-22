@@ -188,6 +188,7 @@ export class BetterNotebookSettingTab extends PluginSettingTab {
 					.onChange(async (val) => {
 						this.plugin.settings.stylusOnlyMode = val;
 						await this.plugin.saveSettings();
+						this.plugin.applyLiveSettings();
 					}),
 			);
 
@@ -295,6 +296,7 @@ export class BetterNotebookSettingTab extends PluginSettingTab {
 					.onChange(async (val) => {
 						this.plugin.settings.zoomAdaptiveStrokeWidth = val;
 						await this.plugin.saveSettings();
+						this.plugin.applyLiveSettings();
 					}),
 			);
 

@@ -59,7 +59,7 @@ describe('NotebookEngine', () => {
 
 		const duplicated = engine.duplicatePage(p1.id);
 		assert.ok(duplicated);
-		assert.equal(duplicated.title, 'Kapitel 1 (Kopie)');
+		assert.equal(duplicated.title, 'Kapitel 1 (copy)', 'the copy suffix is translated (tests run in English)');
 		assert.equal(duplicated.pageNumber, 2);
 		assert.equal(duplicated.strokes.length, 1);
 		assert.equal(duplicated.strokes[0]?.id, 's_orig');
@@ -142,6 +142,28 @@ describe('NotebookEngine', () => {
 	it('throws on corrupted or invalid json input in deserialize', () => {
 		assert.throws(() => {
 			NotebookEngine.deserialize('{ "invalid": true }');
-		}, /Ungültiges Notizbuch-Format/);
+		}, /Invalid notebook file/);
+	});
+});
+
+describe('duplicating a page', () => {
+	it('puts the copy right after its original, undo removes it, redo brings it back there', () => {
+		const engine = new NotebookEngine();
+		const first = engine.getPages()[0]!;
+		const second = engine.createPage();
+		const copy = engine.duplicatePage(first.id)!;
+		assert.deepEqual(engine.getPages().map((p) => p.id), [first.id, copy.id, second.id]);
+		assert.deepEqual(engine.getPages().map((p) => p.pageNumber), [1, 2, 3]);
+		engine.undo();
+		assert.deepEqual(engine.getPages().map((p) => p.id), [first.id, second.id]);
+		engine.redo();
+		assert.deepEqual(engine.getPages().map((p) => p.id), [first.id, copy.id, second.id]);
+	});
+
+	it('an untitled page gives an untitled copy, not " (copy)"', () => {
+		const engine = new NotebookEngine();
+		const page = engine.getPages()[0]!;
+		page.title = '';
+		assert.equal(engine.duplicatePage(page.id)!.title, '');
 	});
 });

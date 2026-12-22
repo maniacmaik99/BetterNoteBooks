@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 /**
  * Small live overlay listing the raw pointer events Obsidian receives.
  * Helps to find out how a pen's side button / eraser end is reported on a
@@ -26,13 +27,13 @@ export class PenDiagnostics {
 		const doc = this.hostEl.ownerDocument;
 		this.panelEl = doc.body.createDiv({ cls: 'betternotebook-pen-diagnostics' });
 		const head = this.panelEl.createDiv({ cls: 'betternotebook-pen-diagnostics-head' });
-		head.createSpan({ text: 'Pen diagnostics' });
+		head.createSpan({ text: t('diag_title') });
 		const close = head.createEl('button', { text: '✕' });
 		close.addEventListener('click', () => this.close());
 		this.listEl = this.panelEl.createDiv({ cls: 'betternotebook-pen-diagnostics-list' });
 		for (const type of this.types) doc.addEventListener(type, this.onEvent, true);
 		doc.addEventListener('pointermove', this.onMove, true);
-		this.push('Press the pen buttons on the page…');
+		this.push(t('diag_hint'));
 	}
 
 	public close(): void {

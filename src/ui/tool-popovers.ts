@@ -694,8 +694,8 @@ export class SizeAdjustmentPopover extends BaseToolPopover {
 
 		const isEraser = this.options.mode === 'eraser';
 		const title = isEraser
-			? `${this.options.slotLabel}: ${t('popover_eraser_size')}`
-			: `${this.options.slotLabel}: ${t('toolbar_pen_slot')}`;
+			? `${t('popover_eraser_size')} ${this.options.slotLabel}`
+			: `${t('toolbar_pen_slot')} ${this.options.slotLabel}`;
 		const iconName = isEraser ? 'eraser' : 'pen-tool';
 
 		this.renderHeader(title, iconName);

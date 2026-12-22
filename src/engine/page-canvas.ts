@@ -14,6 +14,7 @@ import {
 	imageCenter,
 	pointInImage,
 	resizeImageKeepingCorner,
+	imageSizeForWidth,
 	rotatePoint,
 	rotateButtonPoint,
 	rotateShapeAbout,
@@ -2907,15 +2908,16 @@ export class PageCanvas {
 				if (r) {
 					// Along the image's own width, its own top-left corner stays put
 					const dy = (e.clientY - startY) / screenScale;
-					newW = Math.max(50, initialW + dx * Math.cos(r) + dy * Math.sin(r));
+					newW = initialW + dx * Math.cos(r) + dy * Math.sin(r);
 					target.x = initialLeft;
 					target.y = initialTop;
 					target.width = initialW;
 					target.height = initialH;
 				} else {
-					newW = Math.max(50, Math.min(this.cssWidth - target.x, initialW + dx));
+					newW = Math.min(this.cssWidth - target.x, initialW + dx);
 				}
-				resizeImageKeepingCorner(target, newW, Math.max(30, Math.round(newW / aspect)));
+				const size = imageSizeForWidth(newW, aspect);
+				resizeImageKeepingCorner(target, size.width, size.height);
 				wrapper.style.left = `${target.x}px`;
 				wrapper.style.top = `${target.y}px`;
 				wrapper.style.width = `${target.width}px`;

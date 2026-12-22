@@ -2556,6 +2556,9 @@ input.betternotebook-hidden-input,
 	white-space: pre;
 	color: var(--text-muted);
 	line-height: 1.45;
+	/* Fixed height for the 18 lines it keeps: a growing list pushed the close button away mid-click */
+	height: calc(18 * 1.45em);
+	overflow: hidden;
 }
 
 /* Pen button detector (settings) */

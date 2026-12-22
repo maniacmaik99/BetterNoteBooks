@@ -4,7 +4,7 @@ import { TFile, TFolder } from 'obsidian';
 export interface NotebookFolder {
 	/** Vault path of the folder. */
 	path: string;
-	/** '' for the notebooks folder itself, else its path below it ("IT Sicherheit / Übungen"). */
+	/** '' for the notebooks folder itself, else its path below it ("Computer science / Exercises"). */
 	label: string;
 }
 

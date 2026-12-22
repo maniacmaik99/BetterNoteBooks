@@ -172,13 +172,29 @@ describe('lasso with text boxes', () => {
 		assert.equal(r.lasso.hasActiveSelection(), false);
 	});
 
-	it('a filtered lasso leaves boxes out', () => {
+	const filtered = (filter: Parameters<LassoManager['finishDrawing']>[1]) => {
 		const r = rig([box('in', 50, 50)]);
 		r.lasso.startDrawing(0, 0);
 		for (const p of SQUARE.slice(1)) r.lasso.updateDrawing(p.x, p.y, 'freehand');
 		r.lasso.updateDrawing(1, 1, 'freehand');
-		const ok = r.lasso.finishDrawing('freehand', { all: false, handwriting: true, highlighter: true, shapes: true, images: true });
+		return { ok: r.lasso.finishDrawing('freehand', filter), r };
+	};
+
+	it('switching off the text box filter leaves boxes out', () => {
+		const { ok } = filtered({ all: false, handwriting: true, highlighter: true, shapes: true, images: true, texts: false });
 		assert.equal(ok, false);
+	});
+
+	it('switching off another filter (highlighter) still takes text boxes', () => {
+		// Before 1.9.1 any filter dropped every text box: there was no row for them to switch back on
+		const { ok, r } = filtered({ all: false, handwriting: true, highlighter: false, shapes: true, images: true, texts: true });
+		assert.equal(ok, true);
+		assert.deepEqual(r.lasso.getActiveSelection()!.texts.map((t) => t.id), ['in']);
+	});
+
+	it('filters saved before text boxes had a row count text boxes as on', () => {
+		const { ok } = filtered({ all: false, handwriting: true, highlighter: false, shapes: true, images: true });
+		assert.equal(ok, true);
 	});
 
 	it('moving replaces the box objects and is one undo step', () => {

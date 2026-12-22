@@ -235,3 +235,33 @@ describe('regression: cloneStroke and cloneImage', () => {
 		assert.equal(a.rotation, 0.2);
 	});
 });
+
+describe('settings that change an open notebook apply at once', () => {
+	it('the stylus-only and zoom-adaptive toggles push the change into open notebooks', async () => {
+		const { readFileSync } = await import('node:fs');
+		const src = readFileSync(new URL('../src/settings.ts', import.meta.url), 'utf8');
+		for (const key of ['stylusOnlyMode', 'zoomAdaptiveStrokeWidth']) {
+			const at = src.indexOf(`this.plugin.settings.${key} = val;`);
+			assert.ok(at > 0, `${key} toggle not found`);
+			assert.match(src.slice(at, at + 200), /applyLiveSettings\(\)/, `${key} must call applyLiveSettings`);
+		}
+		const view = readFileSync(new URL('../src/ui/drawing-view.ts', import.meta.url), 'utf8');
+		const body = view.slice(view.indexOf('public applyLiveSettings'), view.indexOf('public toggleStylusOnlyMode'));
+		assert.match(body, /setStylusOnlyMode/);
+		assert.match(body, /setZoomAdaptive/);
+	});
+});
+
+describe('regression: pen diagnostics close button stays put', () => {
+	it('the event list has a fixed height for the lines it keeps (it grew and pushed the close button away mid-click)', () => {
+		const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+		const rule = /\.betternotebook-pen-diagnostics-list\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+		const source = readFileSync(new URL('../src/ui/pen-diagnostics.ts', import.meta.url), 'utf8');
+		const kept = Number(/this\.lines\.slice\(0, (\d+)\)/.exec(source)?.[1]);
+		assert.match(rule, /overflow:\s*hidden/);
+		const height = /height:\s*calc\((\d+)\s*\*\s*([\d.]+)em\)/.exec(rule);
+		assert.ok(height, 'the list needs a fixed height');
+		assert.equal(Number(height[1]), kept, 'the height fits exactly the lines the list keeps');
+		assert.match(rule, new RegExp(`line-height:\\s*${height[2]!.replace('.', '\\.')}`));
+	});
+});
