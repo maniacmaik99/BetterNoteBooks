@@ -31,3 +31,13 @@ describe('toolbar rows', () => {
 		assert.ok(!css.includes('@container bn-root (max-width: 1440px)'), 'fixed 1440px switch still there');
 	});
 });
+
+describe('toolbar keeps its places', () => {
+	it('the stroke widths stay in place, invisible, for tools without a width', () => {
+		const at = css.indexOf('.betternotebook-toolbar-group.is-placeholder {');
+		assert.ok(at >= 0, 'placeholder rule missing');
+		const rule = css.slice(at, css.indexOf('}', at));
+		assert.match(rule, /visibility: hidden;/);
+		assert.doesNotMatch(rule, /display: none/);
+	});
+});

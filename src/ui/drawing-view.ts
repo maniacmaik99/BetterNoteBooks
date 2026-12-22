@@ -1833,15 +1833,11 @@ export class DrawingView extends TextFileView {
 	private renderSizeSlots(): void {
 		if (!this.sizeSlotsGroupEl) return;
 
+		// Text and lasso have no stroke width. The pen's buttons stay, invisible and untouchable,
+		// so the toolbar keeps every button in its place when the tool changes.
 		const isLasso = this.currentStyle.tool === 'lasso' || this.currentStyle.tool === 'text';
-		if (isLasso) {
-			// Hidden, but keeps its buttons: the toolbar measures it as shown (toolbar-fit.ts), so
-			// switching to text or lasso never moves the toolbar between one row and two
-			this.sizeSlotsGroupEl.addClass('is-hidden');
-			return;
-		}
 		this.sizeSlotsGroupEl.empty();
-		this.sizeSlotsGroupEl.removeClass('is-hidden');
+		this.sizeSlotsGroupEl.toggleClass('is-placeholder', isLasso);
 
 		const isEraser = this.currentStyle.tool === 'eraser';
 		if (isEraser) {

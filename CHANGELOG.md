@@ -4,7 +4,7 @@ All notable changes to BetterNoteBooks. Releases: https://github.com/maniacmaik9
 
 ## Unreleased
 
-- **Toolbar rows** – the toolbar now switches to two rows exactly when its buttons no longer fit side by side, instead of at a fixed window width. Icons no longer overlap just above that width (most visible on iPad), and switching tools no longer makes the toolbar jump between one and two rows.
+- **Toolbar rows** – the toolbar now switches to two rows exactly when its buttons no longer fit side by side, instead of at a fixed window width. Icons no longer overlap just above that width (most visible on iPad), and switching tools no longer moves any button: the stroke widths keep their place (invisible) for text and lasso.
 - **iPad text menus** – the text box format bar, font size list, Design menu and Text tool menu look like on desktop again on iPad (Obsidian's mobile field styles had stretched the size field and pushed the bar's buttons past its edge).
 
 ## 1.9.0

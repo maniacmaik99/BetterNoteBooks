@@ -136,6 +136,11 @@
 	display: none;
 }
 
+/* A group the current tool has no use for keeps its place, so no other button moves */
+.betternotebook-toolbar-group.is-placeholder {
+	visibility: hidden;
+}
+
 :is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-tool-btn,
 :is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-action-btn {
 	position: relative;

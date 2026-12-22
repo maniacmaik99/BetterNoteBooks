@@ -11,17 +11,13 @@ export function toolbarNeedsTwoRows(zoneWidths: readonly number[], available: nu
 /**
  * Width a zone's content needs on one line. The zone is measured at max-content without its own
  * padding, so the result is the same in either layout (the two-row layout pads the pen case) and the
- * toolbar cannot flip back and forth. Groups hidden for the current tool (the stroke widths for text
- * and lasso) count as shown, so switching tools never moves the toolbar between one row and two.
+ * toolbar cannot flip back and forth.
  */
 function zoneContentWidth(zone: HTMLElement): number {
-	const hidden = Array.from(zone.children).filter((c) => c.classList.contains('is-hidden'));
-	hidden.forEach((c) => c.classList.remove('is-hidden'));
 	zone.classList.add('is-measuring');
 	const cs = getComputedStyle(zone);
 	const w = zone.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
 	zone.classList.remove('is-measuring');
-	hidden.forEach((c) => c.classList.add('is-hidden'));
 	return w;
 }
 
