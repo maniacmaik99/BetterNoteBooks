@@ -335,7 +335,6 @@ export interface TranslationDict {
 	toolbar_hide: string;
 	toolbar_show: string;
 	radial_open: string;
-	toolbar_radial: string;
 	settings_radial_info: string;
 	settings_radial_info_desc: string;
 	radial_shapes: string;
@@ -346,6 +345,8 @@ export interface TranslationDict {
 	settings_pen_barrel_desc: string;
 	settings_pen_eraser: string;
 	settings_pen_eraser_desc: string;
+	settings_mouse_right: string;
+	settings_mouse_right_desc: string;
 	settings_radial_long_press: string;
 	settings_radial_long_press_desc: string;
 	pen_action_radial: string;

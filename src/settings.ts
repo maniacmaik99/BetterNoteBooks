@@ -194,7 +194,7 @@ export class BetterNotebookSettingTab extends PluginSettingTab {
 		// Pen buttons & radial menu
 		const penActionDropdown = (
 			setting: Setting,
-			key: 'penBarrelAction' | 'penEraserAction',
+			key: 'penBarrelAction' | 'penEraserAction' | 'mouseRightAction',
 		): Setting =>
 			setting.addDropdown((dropdown) =>
 				dropdown
@@ -217,6 +217,10 @@ export class BetterNotebookSettingTab extends PluginSettingTab {
 		penActionDropdown(
 			new Setting(containerEl).setName(t('settings_pen_eraser')).setDesc(t('settings_pen_eraser_desc')),
 			'penEraserAction',
+		);
+		penActionDropdown(
+			new Setting(containerEl).setName(t('settings_mouse_right')).setDesc(t('settings_mouse_right_desc')),
+			'mouseRightAction',
 		);
 
 		// Detect how this pen's buttons arrive, then map one with a single click

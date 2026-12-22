@@ -283,6 +283,8 @@ export interface BetterNotebookSettings {
 	penBarrelAction: PenButtonAction;
 	penEraserAction: PenButtonAction;
 	radialLongPress: boolean;
+	/** What the right mouse button does on an empty spot of the page. */
+	mouseRightAction: PenButtonAction;
 	toolbarHidden: boolean;
 	showPageThumbnails: boolean;
 	storeImagesAsFiles: boolean;
@@ -344,6 +346,7 @@ export const DEFAULT_SETTINGS: BetterNotebookSettings = {
 	penBarrelAction: 'radial',
 	penEraserAction: 'eraser',
 	radialLongPress: true,
+	mouseRightAction: 'radial',
 	toolbarHidden: false,
 	showPageThumbnails: true,
 	storeImagesAsFiles: true,

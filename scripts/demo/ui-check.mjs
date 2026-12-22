@@ -150,13 +150,17 @@ async function checkLassoBar(mode) {
 	await ev(`__demo.view().selectTool('pen'); true`);
 }
 
-async function checkRadialButton(mode) {
-	// The toolbar button must open the radial menu: on iPad and with a mouse it is the only easy way
-	await ev(`document.querySelector('.betternotebook-toolbar-group.history button:last-child')?.click(); true`);
+async function checkRightClick(mode) {
+	// A right click on an empty spot of the page opens the radial menu (default setting)
+	await ev(`__demo.view().selectTool('pen'); true`);
+	const at = await ev(`(()=>{ const c=__demo.pc().canvas.getBoundingClientRect(); return {x: c.right - 60, y: Math.min(c.bottom, innerHeight) - 80} })()`);
+	for (const type of ['mousePressed', 'mouseReleased']) await s.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'right', buttons: type === 'mousePressed' ? 2 : 0, clickCount: 1 });
 	await sleep(400);
 	const open = await ev(`(()=>{ const r=document.querySelector('.betternotebook-radial'); if(!r) return null; const b=r.getBoundingClientRect(); return b.left>=0 && b.top>=0 && b.right<=innerWidth && b.bottom<=innerHeight })()`);
-	if (open === null) fail(mode, 'radial menu button in the toolbar did not open the menu');
+	if (open === null) fail(mode, 'a right click on the page did not open the radial menu');
 	else if (!open) fail(mode, 'radial menu opened partly off screen');
+	const ctx = await ev(`!!document.querySelector('.menu')`);
+	if (ctx) fail(mode, 'a context menu opened together with the radial menu');
 	await esc();
 	await ev(`document.body.click(); true`);
 }
@@ -173,7 +177,7 @@ try {
 		await checkToolbar(mode);
 		await checkTextMenus(mode);
 		await checkLassoBar(mode);
-		await checkRadialButton(mode);
+		await checkRightClick(mode);
 	}
 } finally {
 	await ev(`app.emulateMobile(false); true`).catch(() => undefined);
@@ -184,5 +188,5 @@ if (failures.length) {
 	for (const f of failures) console.log('  ✗ ' + f);
 	process.exit(1);
 }
-console.log(`UI check passed: toolbar at ${WIDTHS.join('/')}px with ${TOOLS.length - 1} tools and every save status, text menus, lasso bar, radial menu button, desktop and tablet`);
+console.log(`UI check passed: toolbar at ${WIDTHS.join('/')}px with ${TOOLS.length - 1} tools and every save status, text menus, lasso bar, right click, desktop and tablet`);
 process.exit(0);

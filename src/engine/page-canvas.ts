@@ -21,6 +21,7 @@ import {
 	snapAngle,
 	withShapeLocalFrame,
 } from '../utils/rotation';
+import { mouseRightClick } from './mouse-buttons';
 import { createRotateButton, placeRotateButton, ROTATE_BUTTON_OFFSET } from './rotate-button';
 import { App, EventRef, Notice, setIcon, Menu } from 'obsidian';
 import {
@@ -84,6 +85,8 @@ export interface InkSettings {
 	penEraserAction?: PenButtonAction;
 	/** Open the radial menu by holding a finger still. */
 	radialLongPress?: boolean;
+	/** What the right mouse button does on an empty spot of the page. */
+	mouseRightAction?: PenButtonAction;
 }
 
 /** How long a finger has to rest before the radial menu opens. */
@@ -983,8 +986,31 @@ export class PageCanvas {
 			this.clearLongPress(); // a finger held while the pen arrives is a resting hand
 		}
 		if (e.pointerType === 'mouse' && e.button !== 0) {
-			this.onMouseButtonFromPen(e);
-			return;
+			if (this.isPenNearby(e) || e.button !== 2) {
+				this.onMouseButtonFromPen(e);
+				return;
+			}
+			// A real right click: radial menu, a tool while held, or the context menu (src/engine/mouse-buttons.ts)
+			const at = this.getCanvasPoint(e);
+			const target = this.findImageAt(at.x, at.y)
+				? 'image'
+				: this.findShapeAt(at.x, at.y, true)
+					? 'shape'
+					: this.lassoManager.hasActiveSelection() && this.lassoManager.isPointInsideSelection(at.x, at.y)
+						? 'selection'
+						: null;
+			const outcome = mouseRightClick(this.ink().mouseRightAction, target);
+			if (outcome.kind === 'context-menu') return;
+			e.preventDefault();
+			if (outcome.kind === 'radial') {
+				this.suppressContextMenuUntil = performance.now() + 1000;
+				this.events.onOpenRadialMenu?.(e.clientX, e.clientY, null);
+				return;
+			}
+			// Held tool: no context menu until the button is up (Windows sends it on release)
+			this.suppressContextMenuUntil = Infinity;
+			this.toolOverrideRestore = this.currentStyle.tool;
+			this.currentStyle = { ...this.currentStyle, tool: outcome.tool };
 		}
 		if (e.pointerType === 'touch') {
 			// A resting hand neither draws nor opens the menu
@@ -1349,6 +1375,8 @@ export class PageCanvas {
 
 	private onPointerUp = (e: PointerEvent): void => {
 		if (e.pointerType === 'touch' && e.type !== 'lostpointercapture') this.trackTouchUp(e);
+		// A right-button tool is done: its context menu may still follow the release
+		if (this.suppressContextMenuUntil === Infinity) this.suppressContextMenuUntil = performance.now() + 500;
 		this.handlePointerUp(e);
 		this.restoreToolOverride();
 	};

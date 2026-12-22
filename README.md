@@ -63,7 +63,9 @@ Circle any part of the page (handwriting, shapes and images together) to move, r
 
 ### The pen's side button opens a tool menu
 
-Hold the button on the side of your pen and a round menu opens under the tip. Slide to a colour or a tool and let go. No trip to the toolbar. Without a pen button, a long press with a finger opens the same menu. The eraser end of a pen erases while you hold it.
+Hold the button on the side of your pen and a round menu opens under the tip. Slide to a colour or a tool and let go. No trip to the toolbar. Without a pen button, hold a finger still on the page or right-click with the mouse to open the same menu. The eraser end of a pen erases while you hold it.
+
+On iPad, the Apple Pencil's double tap and squeeze do not reach Obsidian plugins, so use a long press with a finger there. The right mouse button can also hold the eraser, highlighter or lasso instead, just like the pen buttons.
 
 <p align="center">
   <img src="docs/media/radial.gif" alt="Holding the pen's side button opens a round menu; sliding to blue and to the highlighter changes the tool" width="800">

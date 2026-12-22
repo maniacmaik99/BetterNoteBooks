@@ -76,6 +76,7 @@ describe('regression: settings defaults and loading', () => {
 			penBarrelAction: 'radial',
 			penEraserAction: 'eraser',
 			radialLongPress: true,
+			mouseRightAction: 'radial',
 			toolbarHidden: false,
 			showPageThumbnails: true,
 			storeImagesAsFiles: true,
