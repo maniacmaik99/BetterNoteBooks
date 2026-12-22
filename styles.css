@@ -75,28 +75,32 @@
 	justify-content: flex-end;
 }
 
-/* Narrow panes: the pen case gets its own row instead of a scrollbar */
-@container bn-root (max-width: 1440px) {
-	.betternotebook-toolbar {
-		grid-template-columns: minmax(0, 1fr) auto;
-		grid-template-areas:
-			'start end'
-			'center center';
-		padding-bottom: 0;
-	}
+/* Set for a moment while src/ui/toolbar-fit.ts measures how wide a zone's content is */
+.betternotebook-toolbar-zone.is-measuring {
+	width: max-content;
+}
 
-	.betternotebook-toolbar-zone.is-center {
-		justify-content: safe center;
-		overflow-x: auto;
-		scrollbar-width: none;
-		margin-inline: -10px;
-		padding: 5px 10px;
-		border-top: 1px solid var(--bn-border);
-	}
+/* When the three zones do not fit in one row (measured in src/ui/toolbar-fit.ts), the pen case gets
+   its own row instead of spilling into its neighbours */
+.betternotebook-toolbar.is-stacked {
+	grid-template-columns: minmax(0, 1fr) auto;
+	grid-template-areas:
+		'start end'
+		'center center';
+	padding-bottom: 0;
+}
 
-	.betternotebook-toolbar-zone.is-center::-webkit-scrollbar {
-		display: none;
-	}
+.betternotebook-toolbar.is-stacked > .betternotebook-toolbar-zone.is-center {
+	justify-content: safe center;
+	overflow-x: auto;
+	scrollbar-width: none;
+	margin-inline: -10px;
+	padding: 5px 10px;
+	border-top: 1px solid var(--bn-border);
+}
+
+.betternotebook-toolbar.is-stacked > .betternotebook-toolbar-zone.is-center::-webkit-scrollbar {
+	display: none;
 }
 
 @container bn-root (max-width: 720px) {

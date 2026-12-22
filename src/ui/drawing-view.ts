@@ -52,6 +52,7 @@ import {
 	TextPopover,
 } from './tool-popovers';
 import { t, isRtl } from '../i18n';
+import { ToolbarFit } from './toolbar-fit';
 
 export const VIEW_TYPE_DRAWING = 'drawing-view';
 
@@ -67,6 +68,7 @@ export class DrawingView extends TextFileView {
 	// UI Elements
 	private rootContainerEl!: HTMLElement;
 	private toolbarEl!: HTMLElement;
+	private toolbarFit: ToolbarFit | null = null;
 	private mainContentEl!: HTMLElement;
 	private scrollContainerEl!: HTMLElement;
 	private zoomSizerEl!: HTMLElement;
@@ -1143,6 +1145,10 @@ export class DrawingView extends TextFileView {
 		});
 		setIcon(hideBtn, 'chevrons-up');
 		hideBtn.addEventListener('click', () => this.setToolbarHidden(true));
+
+		// One row or two: decided by whether the zones fit, re-checked when the pane or a group changes size
+		this.toolbarFit ??= new ToolbarFit(this.toolbarEl);
+		this.toolbarFit.observe();
 	}
 
 	// ----------------------------------------------------
@@ -1826,13 +1832,15 @@ export class DrawingView extends TextFileView {
 
 	private renderSizeSlots(): void {
 		if (!this.sizeSlotsGroupEl) return;
-		this.sizeSlotsGroupEl.empty();
 
 		const isLasso = this.currentStyle.tool === 'lasso' || this.currentStyle.tool === 'text';
 		if (isLasso) {
+			// Hidden, but keeps its buttons: the toolbar measures it as shown (toolbar-fit.ts), so
+			// switching to text or lasso never moves the toolbar between one row and two
 			this.sizeSlotsGroupEl.addClass('is-hidden');
 			return;
 		}
+		this.sizeSlotsGroupEl.empty();
 		this.sizeSlotsGroupEl.removeClass('is-hidden');
 
 		const isEraser = this.currentStyle.tool === 'eraser';
@@ -3011,6 +3019,8 @@ export class DrawingView extends TextFileView {
 
 	public override async onClose(): Promise<void> {
 		this.zoomController?.destroy();
+		this.toolbarFit?.destroy();
+		this.toolbarFit = null;
 
 		if (this.intersectionObserver) {
 			this.intersectionObserver.disconnect();
