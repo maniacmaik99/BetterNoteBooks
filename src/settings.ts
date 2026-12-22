@@ -269,6 +269,9 @@ export class BetterNotebookSettingTab extends PluginSettingTab {
 				}),
 			);
 
+		// How to open the radial menu at all (on iPad the Apple Pencil's own gestures never reach plugins)
+		new Setting(containerEl).setName(t('settings_radial_info')).setDesc(t('settings_radial_info_desc'));
+
 		new Setting(containerEl)
 			.setName(t('settings_radial_long_press'))
 			.setDesc(t('settings_radial_long_press_desc'))

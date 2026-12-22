@@ -335,6 +335,9 @@ export interface TranslationDict {
 	toolbar_hide: string;
 	toolbar_show: string;
 	radial_open: string;
+	toolbar_radial: string;
+	settings_radial_info: string;
+	settings_radial_info_desc: string;
 	radial_shapes: string;
 	radial_lasso: string;
 	command_toggle_toolbar: string;

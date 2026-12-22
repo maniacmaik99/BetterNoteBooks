@@ -4,6 +4,7 @@ All notable changes to BetterNoteBooks. Releases: https://github.com/maniacmaik9
 
 ## Unreleased
 
+- **Radial menu button** – a pie button next to undo and redo opens the radial tool menu. On iPad the Apple Pencil's double tap and squeeze never reach plugins, and a mouse has no long press, so this is the easy way in there. The settings now explain every way to open the menu.
 - **Toolbar rows** – the toolbar now switches to two rows exactly when its buttons no longer fit side by side, instead of at a fixed window width. Icons no longer overlap just above that width (most visible on iPad), and switching tools no longer moves any button: the stroke widths keep their place (invisible) for text and lasso. The save status no longer shifts the page and zoom buttons on every save.
 - **iPad menus** – the text box format bar, font size list, Design menu, Text tool menu and the lasso, shape and image bars look like on desktop again on iPad (Obsidian's mobile field styles had stretched the size field and pushed the bar's buttons past its edge).
 

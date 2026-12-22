@@ -150,6 +150,17 @@ async function checkLassoBar(mode) {
 	await ev(`__demo.view().selectTool('pen'); true`);
 }
 
+async function checkRadialButton(mode) {
+	// The toolbar button must open the radial menu: on iPad and with a mouse it is the only easy way
+	await ev(`document.querySelector('.betternotebook-toolbar-group.history button:last-child')?.click(); true`);
+	await sleep(400);
+	const open = await ev(`(()=>{ const r=document.querySelector('.betternotebook-radial'); if(!r) return null; const b=r.getBoundingClientRect(); return b.left>=0 && b.top>=0 && b.right<=innerWidth && b.bottom<=innerHeight })()`);
+	if (open === null) fail(mode, 'radial menu button in the toolbar did not open the menu');
+	else if (!open) fail(mode, 'radial menu opened partly off screen');
+	await esc();
+	await ev(`document.body.click(); true`);
+}
+
 try {
 	for (const mode of ['desktop', 'tablet']) {
 		await ev(`app.emulateMobile(${mode === 'tablet'}); true`);
@@ -162,6 +173,7 @@ try {
 		await checkToolbar(mode);
 		await checkTextMenus(mode);
 		await checkLassoBar(mode);
+		await checkRadialButton(mode);
 	}
 } finally {
 	await ev(`app.emulateMobile(false); true`).catch(() => undefined);
@@ -172,5 +184,5 @@ if (failures.length) {
 	for (const f of failures) console.log('  ✗ ' + f);
 	process.exit(1);
 }
-console.log(`UI check passed: toolbar at ${WIDTHS.join('/')}px with ${TOOLS.length - 1} tools and every save status, text menus, lasso bar, desktop and tablet`);
+console.log(`UI check passed: toolbar at ${WIDTHS.join('/')}px with ${TOOLS.length - 1} tools and every save status, text menus, lasso bar, radial menu button, desktop and tablet`);
 process.exit(0);

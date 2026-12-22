@@ -589,6 +589,17 @@ export class DrawingView extends TextFileView {
 			this.historyStep(true);
 		});
 
+		// The radial menu, for everyone who has no pen side button or long press (Apple Pencil, mouse)
+		const radialBtn = historyGroup.createEl('button', {
+			cls: 'betternotebook-action-btn',
+			title: t('toolbar_radial'),
+		});
+		setIcon(radialBtn, 'pie-chart');
+		radialBtn.addEventListener('click', () => {
+			const r = radialBtn.getBoundingClientRect();
+			this.openRadialMenu(r.left + r.width / 2, r.bottom + 150);
+		});
+
 		// Tools Group (Pen, Highlighter, Eraser, Shapes)
 		const toolsGroup = centerZone.createDiv({
 			cls: 'betternotebook-toolbar-group tools',
