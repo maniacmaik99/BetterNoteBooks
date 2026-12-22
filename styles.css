@@ -31,9 +31,10 @@
 }
 
 /* Obsidian and many themes style every <button> as a raised control
-   (button:not(.clickable-icon)). Our controls are flat: the :is() prefix on the
-   button rules below gives them enough weight to win against theme styles. */
-:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover) button:not(.bn-x):not(.bn-y) {
+   (button:not(.clickable-icon), weight 0,1,1). Our controls are flat. This reset weighs 0,2,1:
+   enough to beat that, yet lighter than every selected state (.x.is-active, 0,3,0), which must keep
+   its shadow or the chosen option is invisible (tests/css-states.test.ts). */
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover) button:not(.clickable-icon) {
 	box-shadow: none;
 	font: inherit;
 }

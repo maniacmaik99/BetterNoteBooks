@@ -21,6 +21,13 @@ const esc = async () => {
 
 // Visible part of an element: clipped by every ancestor that does not let content overflow
 const HELPERS = `
+	// Measure final states, not the middle of a fade
+	if (!document.getElementById('bn-ui-check-no-motion')) {
+		const st = document.createElement('style');
+		st.id = 'bn-ui-check-no-motion';
+		st.textContent = '*, *::before, *::after { transition: none !important; animation: none !important; }';
+		document.head.appendChild(st);
+	}
 	window.__uiVisible = (el) => {
 		let r = el.getBoundingClientRect(); r = { l: r.left, t: r.top, r: r.right, b: r.bottom };
 		for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
@@ -31,7 +38,47 @@ const HELPERS = `
 		}
 		return r.r - r.l > 1 && r.b - r.t > 1 ? r : null;
 	};
-	window.__uiName = (b) => (b.getAttribute('aria-label') || b.title || b.className).slice(0, 40);
+	// Selected options (is-active / aria-pressed / aria-checked / aria-selected) must stand out from
+	// their unselected siblings: a background that differs from what is behind it, a border, an outline,
+	// a shadow, or clearly different text
+	window.__uiSelectionProblems = (root) => {
+		const rgb = (c) => { const m = c.match(/[0-9.]+/g); return m ? m.map(Number) : [0, 0, 0, 0]; };
+		const alpha = (c) => { const v = rgb(c); return v.length > 3 ? v[3] : 1; };
+		const dist = (a, b) => { const x = rgb(a), y = rgb(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); };
+		const behind = (el) => { for (let a = el.parentElement; a; a = a.parentElement) { const c = getComputedStyle(a).backgroundColor; if (alpha(c) > 0.5) return c; } return 'rgb(255,255,255)'; };
+		const sel = '.is-active, [aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]';
+		const problems = [];
+		for (const a of root.querySelectorAll(sel)) {
+			if (!a.getClientRects().length || a.closest('.is-placeholder')) continue;
+			const sib = [...(a.parentElement?.children ?? [])].find((x) => x !== a && x.tagName === a.tagName && !x.matches(sel) && x.getClientRects().length && [...a.classList].some((c) => c !== 'is-active' && x.classList.contains(c)));
+			if (!sib) continue;
+			const A = getComputedStyle(a), S = getComputedStyle(sib);
+			if (a instanceof SVGElement) {
+				// Drawn menus: a colour segment is marked by a dot, a tool segment by its fill or outline
+				const ok = a.classList.contains('is-color')
+					? !!root.querySelector('.betternotebook-radial-color-mark')
+					: dist(A.fill, S.fill) > 12 || dist(A.stroke, S.stroke) > 30 || A.strokeWidth !== S.strokeWidth || dist(A.color, S.color) > 90;
+				if (!ok) problems.push(window.__uiName(a));
+				continue;
+			}
+			const bgShows = alpha(A.backgroundColor) > 0.05 && dist(A.backgroundColor, behind(a)) > 12 && (dist(A.backgroundColor, S.backgroundColor) > 12 || alpha(S.backgroundColor) < 0.05);
+			const border = parseFloat(A.borderTopWidth) > 0 && A.borderTopStyle !== 'none' && dist(A.borderTopColor, S.borderTopColor) > 30 && alpha(A.borderTopColor) > 0.3;
+			const outline = A.outlineStyle !== 'none' && parseFloat(A.outlineWidth) > 0 && A.outlineStyle !== S.outlineStyle;
+			const shadow = A.boxShadow !== 'none' && A.boxShadow !== S.boxShadow;
+			// Text alone only counts when it is clearly coloured (a darker grey is not noticed)
+			const chroma = (c) => { const v = rgb(c); return Math.max(v[0], v[1], v[2]) - Math.min(v[0], v[1], v[2]); };
+			const text = dist(A.color, S.color) > 90 && chroma(A.color) > 60;
+			if (!(bgShows || border || outline || shadow || text)) problems.push(window.__uiName(a));
+		}
+		// Unselected buttons stay flat (no theme shadow on them)
+		for (const b of root.querySelectorAll('button')) {
+			if (!b.getClientRects().length || b.matches(sel) || b.closest('.modal-container')) continue;
+			if (/betternotebook-(color-btn|text-swatch|text-preset)/.test(b.className)) continue;
+			if (getComputedStyle(b).boxShadow !== 'none') problems.push('raised (shadow on unselected button): ' + window.__uiName(b));
+		}
+		return problems;
+	};
+	window.__uiName = (b) => String(b.getAttribute('aria-label') || b.getAttribute('title') || b.getAttribute('class') || b.tagName).slice(0, 50);
 	window.__uiToolbar = () => {
 		const tb = document.querySelector('.betternotebook-view-root .betternotebook-toolbar');
 		const btns = [...tb.querySelectorAll('button')].filter((b) => b.getClientRects().length && !b.closest('.is-placeholder'));
@@ -62,6 +109,7 @@ async function checkToolbar(mode) {
 				await ev(`document.querySelectorAll('.betternotebook-color-btn')[${ci}]?.click(); true`);
 				await sleep(100);
 				const r = await ev(`window.__uiToolbar()`);
+				if (w === WIDTHS[0] && ci === 0) for (const p of await ev(`window.__uiSelectionProblems(document.querySelector('.betternotebook-toolbar'))`)) fail(mode, `toolbar (${tool}): selected item not visible: ${p}`);
 				for (const o of r.overlaps) fail(mode, `${w}px ${tool}: toolbar buttons overlap: ${o}`);
 				for (const n of r.noIcon) fail(mode, `${w}px ${tool}: icon squeezed away: ${n}`);
 				places ??= r.places;
@@ -79,6 +127,23 @@ async function checkToolbar(mode) {
 	await ev(`document.querySelector('.betternotebook-view-root').style.width=''; document.querySelectorAll('.betternotebook-color-btn')[0]?.click(); __demo.view().selectTool('pen'); true`);
 }
 
+async function checkToolPopovers(mode) {
+	for (const tool of ['pen', 'highlighter', 'eraser', 'shape', 'text']) {
+		await ev(`__demo.view().selectTool('${tool}'); true`);
+		await sleep(150);
+		await ev(`document.querySelector('.betternotebook-tool-dropdown-wrapper.is-active .betternotebook-tool-caret-btn')?.click(); true`);
+		await sleep(350);
+		const r = await ev(`(()=>{ const p=document.querySelector('.betternotebook-tool-popover'); return p ? window.__uiSelectionProblems(p) : null })()`);
+		if (r === null) fail(mode, `${tool} menu did not open`);
+		else for (const p of r) fail(mode, `${tool} menu: selected option not visible: ${p}`);
+		await esc();
+		await ev(`document.body.click(); true`);
+	}
+	await ev(`__demo.view().selectTool('pen'); true`);
+	// Sidebar: the current page
+	for (const p of await ev(`(()=>{ const sb=document.querySelector('.betternotebook-sidebar'); return sb && sb.getClientRects().length ? window.__uiSelectionProblems(sb) : [] })()`)) fail(mode, `sidebar: selected item not visible: ${p}`);
+}
+
 async function checkTextMenus(mode) {
 	// Text tool popover
 	await ev(`__demo.view().selectTool('text'); true`);
@@ -87,6 +152,7 @@ async function checkTextMenus(mode) {
 	await sleep(400);
 	const pop = await ev(`(()=>{ const p=document.querySelector('.betternotebook-tool-popover.is-text-popover'); if(!p) return null;
 		return [...p.querySelectorAll('select')].map(e=>({h:e.getBoundingClientRect().height, r:parseFloat(getComputedStyle(e).borderTopLeftRadius)})) })()`);
+	for (const p of await ev(`(()=>{ const p=document.querySelector('.betternotebook-tool-popover.is-text-popover'); return p ? window.__uiSelectionProblems(p) : [] })()`)) fail(mode, `Text tool menu: selected option not visible: ${p}`);
 	if (!pop) fail(mode, 'Text tool popover did not open');
 	else for (const f of pop) if (f.h > 34 || f.r > 8) fail(mode, `Text tool popover field ${f.h}px tall, radius ${f.r}px`);
 	await esc();
@@ -114,6 +180,7 @@ async function checkTextMenus(mode) {
 	await ev(`document.querySelector('.betternotebook-size-combo-toggle')?.click(); true`);
 	await sleep(300);
 	const list = await ev(`document.querySelector('.betternotebook-size-list')?.getBoundingClientRect().width ?? null`);
+	for (const p of await ev(`(()=>{ const l=document.querySelector('.betternotebook-size-list'); return l ? window.__uiSelectionProblems(l) : [] })()`)) fail(mode, `size list: selected size not visible: ${p}`);
 	if (list === null) fail(mode, 'size list did not open');
 	else if (list > 100) fail(mode, `size list ${Math.round(list)}px wide`);
 	await esc();
@@ -123,6 +190,7 @@ async function checkTextMenus(mode) {
 	await sleep(400);
 	const panel = await ev(`(()=>{ const p=document.querySelector('.betternotebook-text-panel'); if(!p) return null;
 		return [...p.querySelectorAll('select')].map(e=>({h:e.getBoundingClientRect().height, r:parseFloat(getComputedStyle(e).borderTopLeftRadius)})) })()`);
+	for (const p of await ev(`(()=>{ const p=document.querySelector('.betternotebook-text-panel'); return p ? window.__uiSelectionProblems(p) : [] })()`)) fail(mode, `Design panel: selected option not visible: ${p}`);
 	if (!panel) fail(mode, 'Design panel did not open');
 	else for (const f of panel) if (f.h > 34 || f.r > 8) fail(mode, `Design panel field ${f.h}px tall, radius ${f.r}px`);
 	await esc();
@@ -157,6 +225,7 @@ async function checkRightClick(mode) {
 	for (const type of ['mousePressed', 'mouseReleased']) await s.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'right', buttons: type === 'mousePressed' ? 2 : 0, clickCount: 1 });
 	await sleep(400);
 	const open = await ev(`(()=>{ const r=document.querySelector('.betternotebook-radial'); if(!r) return null; const b=r.getBoundingClientRect(); return b.left>=0 && b.top>=0 && b.right<=innerWidth && b.bottom<=innerHeight })()`);
+	for (const p of await ev(`(()=>{ const r=document.querySelector('.betternotebook-radial'); return r ? window.__uiSelectionProblems(r) : [] })()`)) fail(mode, `radial menu: selected tool not visible: ${p}`);
 	if (open === null) fail(mode, 'a right click on the page did not open the radial menu');
 	else if (!open) fail(mode, 'radial menu opened partly off screen');
 	const ctx = await ev(`!!document.querySelector('.menu')`);
@@ -175,12 +244,13 @@ try {
 		await install(s);
 		await ev(HELPERS);
 		await checkToolbar(mode);
+		await checkToolPopovers(mode);
 		await checkTextMenus(mode);
 		await checkLassoBar(mode);
 		await checkRightClick(mode);
 	}
 } finally {
-	await ev(`app.emulateMobile(false); true`).catch(() => undefined);
+	await ev(`document.getElementById('bn-ui-check-no-motion')?.remove(); app.emulateMobile(false); true`).catch(() => undefined);
 }
 
 if (failures.length) {
@@ -188,5 +258,5 @@ if (failures.length) {
 	for (const f of failures) console.log('  ✗ ' + f);
 	process.exit(1);
 }
-console.log(`UI check passed: toolbar at ${WIDTHS.join('/')}px with ${TOOLS.length - 1} tools and every save status, text menus, lasso bar, right click, desktop and tablet`);
+console.log(`UI check passed: selected options visible everywhere, toolbar at ${WIDTHS.join('/')}px with ${TOOLS.length - 1} tools and every save status, text menus, lasso bar, right click, desktop and tablet`);
 process.exit(0);
