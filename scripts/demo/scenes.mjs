@@ -357,87 +357,120 @@ export const scenes = {
 	async embed(s, frame) {
 		// The recording uses the clipboard: keep the user's content and put it back afterwards
 		await s.evaluate(`(() => { const { clipboard } = require('electron'); window.__clipSaved = { text: clipboard.readText(), image: clipboard.readImage() }; return true; })()`);
-		s.viewport = { width: 1180, height: 700 };
+		s.viewport = { width: 1200, height: 680 };
+		const NOTE = 'Eigenvalues - summary.md';
+		const md = `app.workspace.getLeavesOfType('markdown')[0].view`;
 		const press = (el) => s.evaluate(`(() => { const el = ${el}; const r = el.getBoundingClientRect(); __demo.cursor(r.left + r.width / 2, r.top + r.height / 2, 'press'); el.click(); return true; })()`);
-		/** Types text at the end of the note, or pastes the copied link. */
-		const append = (js) => s.evaluate(`(() => { const e = app.workspace.getLeavesOfType('markdown')[0].view.editor; const end = () => e.setCursor(e.lastLine(), e.getLine(e.lastLine()).length); end(); e.replaceSelection(${js}); end(); return true; })()`);
-		const keys = (k) => s.evaluate(`(() => { const r = app.workspace.getLeavesOfType('markdown')[0].view.contentEl.getBoundingClientRect(); __demo.keys(${JSON.stringify(k)}, r.left + 60, r.top + r.height * 0.45); return true; })()`);
+		/** Inserts text at the end of the note: typed text, or the copied link. */
+		const append = (js) => s.evaluate(`(() => { const e = ${md}.editor; const end = () => e.setCursor(e.lastLine(), e.getLine(e.lastLine()).length); end(); e.replaceSelection(${js}); end(); return true; })()`);
+		/** Types into the note, a few letters per frame. */
+		const type = async (text, perFrame = 3) => {
+			for (let k = 0; k < text.length; k += perFrame) {
+				await append(JSON.stringify(text.slice(k, k + perFrame)));
+				await frame();
+			}
+		};
+		/** Pastes at the text cursor, with a key hint next to it. */
+		const paste = async (js) => {
+			await s.evaluate(`(() => { ${md}.editor.focus(); const c = ${md}.contentEl.querySelector('.cm-cursor-primary, .cm-active.cm-line')?.getBoundingClientRect(); const r = ${md}.contentEl.getBoundingClientRect(); __demo.keys('Ctrl + V', (c?.left ?? r.left + 60) + 24, (c?.top ?? r.top + 200) - 4); return true; })()`);
+			await frame(9);
+			await append(js);
+			await s.evaluate(`__demo.keys(''); true`);
+			await sleep(900);
+		};
+		/** What happens in this step, at the bottom of the window. */
+		const caption = (text) => s.evaluate(`(() => { __demo.caption(${JSON.stringify(text)}); const el = document.getElementById('bnb-demo-caption'); if (el) { el.style.top = 'auto'; el.style.bottom = '22px'; el.style.fontSize = '19px'; el.style.padding = '9px 22px'; } return true; })()`);
+		/** Obsidian's own interface (tabs, file list), which the demo vault hides for the other recordings. */
+		const chrome = (on) => s.evaluate(`(async () => {
+			app.customCss.setCssEnabledStatus('demo', ${!on});
+			document.getElementById('bnb-embed-style')?.remove();
+			if (${on}) {
+				const st = document.head.createEl('style', { attr: { id: 'bnb-embed-style' } });
+				st.textContent = '.status-bar, .workspace-ribbon, .titlebar { display: none !important; }';
+				app.workspace.leftSplit.expand();
+				app.workspace.leftSplit.setSize(210);
+				const files = app.workspace.getLeavesOfType('file-explorer')[0];
+				if (files) app.workspace.revealLeaf(files);
+			} else app.workspace.leftSplit.collapse();
+			await new Promise((r) => setTimeout(r, 500));
+			return true;
+		})()`);
 		try {
+			// Set-up: the handwriting, and an ordinary note
 			await notebook(s, 'Mathematics/Linear Algebra', { sidebar: false, zoom: 0.85 });
 			await writeQuietly(s, 'Eigenvalues', 60, 100, { size: 34 });
 			await writeQuietly(s, 'A = [2 1; 1 2]', 60, 175, { seed: 2 });
 			await writeQuietly(s, 'det(A - k I) = 0', 90, 270, { seed: 4 });
 			await writeQuietly(s, '(2 - k)^2 - 1 = 0', 90, 320, { seed: 5 });
-			await s.evaluate(`__demo.btn('Save now')?.click(); true`);
+			await writeQuietly(s, 'k = 1', 90, 370, { seed: 7 });
+			await s.evaluate(`__demo.btn('Save now')?.click(); __demo.quiet(true); true`);
 			await sleep(500);
+			await chrome(true);
 			await s.evaluate(`(async () => {
-				const path = 'Eigenvalues - summary.md';
-				const text = '## Handout: eigenvalues\\n\\nSet the determinant to zero:\\n\\n';
-				const old = app.vault.getAbstractFileByPath(path);
-				if (old) await app.vault.modify(old, text); else await app.vault.create(path, text);
-				const leaf = app.workspace.createLeafBySplit(app.workspace.getLeavesOfType('drawing-view')[0], 'vertical');
-				await leaf.setViewState({ type: 'markdown', state: { file: path, mode: 'source', source: false }, active: true });
-				await new Promise((r) => setTimeout(r, 900));
+				const old = app.vault.getAbstractFileByPath(${JSON.stringify(NOTE)});
+				if (old) await app.vault.modify(old, ''); else await app.vault.create(${JSON.stringify(NOTE)}, '');
+				await __demo.show(null, { type: 'markdown', state: { file: ${JSON.stringify(NOTE)}, mode: 'source', source: false } });
 				return true;
 			})()`);
 			await install(s);
-			await frameView(s, { sidebar: false, zoom: 0.85 });
-			await frame(8);
-			// Circle the calculation and embed it
+			await s.evaluate(`${md}.editor.focus(); true`);
+
+			// 1. An ordinary Obsidian note, typed as always
+			await caption('Your normal Obsidian note');
+			await frame(12);
+			await type('The **eigenvalues** of a matrix tell how far it stretches a vector.\n\nTo find them, set the determinant to zero:\n\n', 4);
+			await frame(10);
+
+			// 2. The notebook next to it: circle, embed, paste
+			await s.evaluate(`(async () => {
+				const file = app.vault.getAbstractFileByPath('Notebooks/Mathematics/Linear Algebra.bnp');
+				const leaf = app.workspace.createLeafBySplit(app.workspace.getLeavesOfType('markdown')[0], 'vertical', true);
+				await leaf.openFile(file);
+				app.workspace.leftSplit.collapse(); // room for both
+				await new Promise((r) => setTimeout(r, 1000));
+				return true;
+			})()`);
+			await install(s);
+			await frameView(s, { sidebar: false, zoom: 0.9 });
+			await caption('Circle your handwriting and choose “Embed in note”');
 			await s.evaluate(`__demo.view().selectTool('lasso'); true`);
-			await drawStrokes(s, [loop(225, 300, 185, 68)], frame, { perFrame: 6 });
+			await frame(16);
+			await drawStrokes(s, [loop(225, 325, 190, 98)], frame, { perFrame: 5 });
 			await sleep(300);
 			await frame(6);
 			const embed = `[...document.querySelectorAll('.betternotebook-lasso-floating-bar button')].find((b) => b.title === 'Embed in note')`;
 			await s.evaluate(`__demo.hover(${embed}); true`);
-			await frame(6);
-			await press(embed);
-			await sleep(300);
 			await frame(10);
-			await keys('Ctrl + V');
-			await frame(6);
-			await append(`require('electron').clipboard.readText()`);
-			await sleep(900);
+			await press(embed);
+			await sleep(400);
 			await frame(12);
-			await keys('');
-			// Drag a corner: the note shows more of the page
-			const corner = await pageOf(s, '.betternotebook-clip-overlay .role-br');
-			await s.evaluate(`(() => { const h = document.querySelector('.betternotebook-clip-overlay .role-br'); window.__grab = (type, p) => { const c = __demo.toClient(p); __demo.cursor(c.x, c.y, 'pen'); h.dispatchEvent(new PointerEvent(type, { pointerId: 77, pointerType: 'pen', button: 0, buttons: 1, clientX: c.x, clientY: c.y, bubbles: true, cancelable: true })); return true; }; return __grab('pointerdown', ${JSON.stringify(corner)}); })()`);
-			for (let k = 1; k <= 10; k++) {
-				await s.evaluate(`__grab('pointermove', ${JSON.stringify({ x: corner.x + 4 * k, y: corner.y + 5.5 * k })})`);
-				await frame();
-			}
-			await s.evaluate(`__grab('pointerup', ${JSON.stringify({ x: corner.x + 40, y: corner.y + 55 })})`);
-			await s.evaluate(`__demo.btn('Save now')?.click(); true`);
-			await sleep(900);
-			await frame(12);
-			await s.evaluate(`__demo.view().selectTool('pen'); true`);
-			// The whole page works the same way
-			await append(`'\\n\\nThe whole page:\\n\\n'`);
-			await frameView(s, { sidebar: true, zoom: 0.7 });
-			await frame(6);
-			const card = `document.querySelector('.betternotebook-page-card')`;
-			await s.evaluate(`(() => { const r = ${card}.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2; __demo.cursor(x, y, 'press'); ${card}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 })); return true; })()`);
-			await frame(8);
-			const item = `[...document.querySelectorAll('.menu .menu-item')].find((e) => e.textContent.includes('Copy embed link'))`;
-			await s.evaluate(`__demo.hover(${item}); true`);
-			await frame(5);
-			await press(item);
-			await frame(8);
-			await keys('Ctrl + V');
-			await append(`require('electron').clipboard.readText().replace(']]', '|250]]')`);
-			await sleep(1200);
-			await frame(12);
-			await keys('');
-			// Keep writing inside the frame: both follow once the notebook saves
-			await frameView(s, { sidebar: false, zoom: 0.85 });
-			await s.evaluate(`__demo.view().selectTool('pen'); __demo.view().selectColor('#1a56db'); true`);
-			await write(s, frame, 'k = 1,  k = 3', 90, 368, { seed: 6, perFrame: 14 });
+			await caption('Paste it into your note');
 			await s.evaluate(`__demo.cursor(-50, -50, 'hide'); true`);
-			for (let k = 0; k < 40; k++) await frame();
+			await paste(`require('electron').clipboard.readText()`);
+			await frame(22);
+
+			// 3. The note goes on below the handwriting
+			await caption('Keep typing around it');
+			await type('\n\nBoth solutions are **positive**, so nothing is flipped.', 3);
 			await frame(12);
+
+			// 4. Handwriting added inside the frame shows up in the note
+			await caption('Change your handwriting: the note follows');
+			await s.evaluate(`__demo.view().selectTool('pen'); __demo.view().selectColor('#1a56db'); true`);
+			await write(s, frame, 'and k = 3', 168, 370, { seed: 6, size: 24, perFrame: 10 });
+			await s.evaluate(`__demo.cursor(-50, -50, 'hide'); __demo.btn('Save now')?.click(); true`);
+			await sleep(1200);
+			await frame(24);
+
+			// 5. The finished note on its own
+			await s.evaluate(`(async () => { app.workspace.getLeavesOfType('drawing-view').forEach((l) => l.detach()); const v = ${md}; await v.leaf.setViewState({ type: 'markdown', state: { file: ${JSON.stringify(NOTE)}, mode: 'preview' } }); await new Promise((r) => setTimeout(r, 1500)); return true; })()`);
+			await caption('Handwriting and text in one note');
+			await frame(40);
 		} finally {
 			s.viewport = null;
+			await caption('');
+			await s.evaluate(`__demo.quiet(false); true`);
+			await chrome(false);
 			await install(s);
 			await s.evaluate(`(() => { const { clipboard } = require('electron'); const c = window.__clipSaved; if (c) { if (!c.image.isEmpty()) clipboard.writeImage(c.image); else clipboard.writeText(c.text); } __demo.keys(''); return true; })()`);
 		}

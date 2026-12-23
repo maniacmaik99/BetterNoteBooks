@@ -103,7 +103,7 @@ Writing a handout and want your handwritten explanation right between the typed 
 There is no syntax to remember. The note updates as you keep writing in the notebook, selecting the handwriting opens the notebook at that place, and everything is included when you export the note to PDF.
 
 <p align="center">
-  <img src="docs/media/embed.gif" alt="Circling a formula with the lasso and pasting it into a handout, then adding the whole page, then writing more while the note updates" width="800">
+  <img src="docs/media/embed.gif" alt="Typing an ordinary Obsidian note, circling a formula in the notebook next to it, pasting it between the typed text, and the note updating as more is written" width="800">
 </p>
 
 ### Your language
