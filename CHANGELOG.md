@@ -2,7 +2,7 @@
 
 All notable changes to BetterNoteBooks. Releases: https://github.com/maniacmaik99/BetterNoteBooks/releases
 
-## Unreleased
+## 1.10.0
 
 - **Excerpts in notes** – circle a part of a page with the lasso and choose "Embed in note": the link shows just that part in a Markdown note, without the paper's lines. A frame on the page shows what the note displays; it moves together with its contents, can be resized, renamed and removed, and the lasso menu can hide the frames while you write. Links stay valid when you reorder pages.
 - **PDF export of notes** – embedded pages further down in a note were blank in Obsidian's PDF export. They are now always drawn, and a page is no longer cut across two sheets.
