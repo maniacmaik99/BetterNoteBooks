@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { TFile } from 'obsidian';
 import { drawWholePage } from '../src/engine/page-thumbnail';
 import { NotebookEngine } from '../src/engine/notebook-engine';
-import { EmbedContext, NotebookPageEmbed } from '../src/ui/page-embed';
+import { EmbedContext, NotebookPageEmbed, pdfRenderScale } from '../src/ui/page-embed';
 import { PageClip } from '../src/types';
 import { FakeElement } from './helpers/fake-dom';
 import { installPath2D, recordingContext } from './helpers/recording-context';
@@ -98,6 +98,25 @@ describe('an excerpt in a note', () => {
 		await r.view.loadFile();
 		assert.equal(r.el.hasClass('is-error'), false);
 		assert.equal(r.caption.textContent, '');
+	});
+
+	it('is cut, not moved, when the page became smaller', async () => {
+		const doc = notebook([{ ...CLIP, y: 750, height: 100 }]);
+		doc.getPages()[0]!.orientation = 'landscape';
+		const r = await embed('#clip-abc', { doc });
+		r.show();
+		assert.equal(r.canvas.style.height, '44px');
+		assert.ok(r.rec.calls.some((c) => c.op === 'setTransform' && (c.args[5] as number) / (c.args[0] as number) === -750));
+		doc.getPages()[0]!.clips = [{ ...CLIP, y: 900 }];
+		assert.equal((await embed('#clip-abc', { doc })).el.hasClass('is-error'), true);
+	});
+
+	it('never asks for a huge PDF render when a small excerpt is enlarged', () => {
+		const a4 = { width: 794, height: 1123 };
+		const s = pdfRenderScale(11.75, a4);
+		assert.ok(s * s * a4.width * a4.height <= 12_000_000, String(s));
+		assert.ok(s > 3);
+		assert.equal(pdfRenderScale(1.05, a4), 1.125);
 	});
 
 	it('a whole page keeps its caption', async () => {

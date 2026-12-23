@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { NotebookEngine } from '../src/engine/notebook-engine';
 import { findEmbeddedPage } from '../src/ui/page-embed';
-import { clipSubpath, copyClips, createClip, findClip, fitClip, isClipRef, itemsInClip, MIN_CLIP, resizeClip, sanitizeClips } from '../src/clips/page-clips';
+import { clipSubpath, copyClips, createClip, cutClip, findClip, fitClip, isClipRef, itemsInClip, MIN_CLIP, resizeClip, sanitizeClips } from '../src/clips/page-clips';
 import { PageClip, PageText, Stroke } from '../src/types';
 import type { Layout } from '../src/text/text-layout';
 
@@ -30,6 +30,12 @@ describe('clip links', () => {
 		assert.equal(isClipRef('#12'), false);
 		assert.equal(findClip(e.getDocument(), '#clip-12')?.page, e.getPages()[2]);
 		assert.equal(findEmbeddedPage(e.getDocument(), '#clip-12'), e.getPages()[2]);
+	});
+
+	it('a page title that looks like a clip link still works', () => {
+		const e = engineWithPages(12);
+		e.getPages()[4]!.title = 'Clip-Board';
+		assert.equal(findEmbeddedPage(e.getDocument(), '#Clip-Board'), e.getPages()[4]);
 	});
 
 	it('returns null for a removed clip instead of guessing a page', () => {
@@ -96,8 +102,14 @@ describe('clips in the notebook', () => {
 describe('clip geometry', () => {
 	it('keeps a clip on the page and above the minimum size', () => {
 		assert.deepEqual(fitClip(clip('a', { x: -20, y: 1100, width: 5, height: 100 }), dims), clip('a', { x: 0, y: 1023, width: MIN_CLIP, height: 100 }));
-		const small = fitClip(clip('a', { x: 700, y: 900, width: 500, height: 900 }), { width: 559, height: 794 });
-		assert.deepEqual([small.x, small.y, small.width, small.height], [59, 0, 500, 794]);
+	});
+
+	it('cuts a clip to a page that became smaller: never another part of the page', () => {
+		const landscape = { width: 1123, height: 794 };
+		assert.deepEqual(cutClip(clip('a', { y: 750, height: 100 }), landscape), clip('a', { y: 750, height: 44 }));
+		assert.equal(cutClip(clip('a', { y: 900, height: 100 }), landscape), null);
+		assert.deepEqual(cutClip(clip('a', { x: 736, width: 416 }), dims), clip('a', { x: 736, width: 58 }));
+		assert.deepEqual(cutClip(clip('a'), dims), clip('a'));
 	});
 
 	it('resizes from a corner while the opposite corner stays', () => {

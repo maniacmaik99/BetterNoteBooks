@@ -2,9 +2,9 @@ import { App, Component, Keymap, TFile, debounce } from 'obsidian';
 import { NotebookEngine } from '../engine/notebook-engine';
 import { drawWholePage } from '../engine/page-thumbnail';
 import { ImageFiles } from '../storage/image-files';
-import { NotebookDocument, NotebookPage, PageClip, PageImage, PdfPageRef } from '../types';
+import { NotebookDocument, NotebookPage, PageClip, PageDimensions, PageImage, PdfPageRef } from '../types';
 import { pageDimensions } from '../utils/geometry';
-import { findClip, fitClip, isClipRef } from '../clips/page-clips';
+import { cutClip, findClip, isClipRef } from '../clips/page-clips';
 import { t } from '../i18n';
 import { pdfSourceFor } from '../pdf/pdf-source';
 
@@ -12,6 +12,15 @@ import { pdfSourceFor } from '../pdf/pdf-source';
 const MAX_RENDER_WIDTH = 1600;
 /** Device px per page px on paper. */
 const PRINT_SCALE = 2;
+
+/** An enlarged excerpt would need the whole PDF page at a huge size: iPads stop at about 16 megapixels. */
+const MAX_PDF_PIXELS = 12_000_000;
+
+/** Scale (in steps of 1/8) at which the PDF page under an embed is rendered. */
+export function pdfRenderScale(scale: number, dims: PageDimensions): number {
+	const max = Math.floor(Math.sqrt(MAX_PDF_PIXELS / (dims.width * dims.height)) * 8) / 8;
+	return Math.max(0.125, Math.min(Math.ceil(scale * 8) / 8, max));
+}
 
 /** What Obsidian hands to an embed creator. */
 export interface EmbedContext {
@@ -29,9 +38,11 @@ export function findEmbeddedPage(doc: NotebookDocument, subpath: string): Notebo
 	const ref = decodeURIComponent(subpath.replace(/^#/, '')).trim();
 	if (!ref) return doc.pages[0] ?? null;
 	// Before page numbers: `clip-12` is not page 12
-	if (isClipRef(ref)) return findClip(doc, ref)?.page ?? null;
+	const clip = findClip(doc, ref);
+	if (clip) return clip.page;
 	const byTitle = doc.pages.find((p) => (p.title ?? '').trim().toLowerCase() === ref.toLowerCase());
 	if (byTitle) return byTitle;
+	if (isClipRef(ref)) return null;
 	const num = /^(?:\D*?)(\d+)$/.exec(ref);
 	if (num) {
 		const n = Number(num[1]);
@@ -135,15 +146,16 @@ export class NotebookPageEmbed extends Component {
 			return;
 		}
 		const page = findEmbeddedPage(doc, this.subpath);
-		if (!page) {
+		const found = findClip(doc, this.subpath)?.clip;
+		const clip = page && found ? cutClip(found, pageDimensions(page)) : null;
+		if (!page || (found && !clip)) {
 			this.showError(t(isClipRef(this.subpath) ? 'clip_not_found' : 'embed_page_not_found'));
 			return;
 		}
 		await this.imageFiles.loadDocument(doc, this.file.path);
 		await this.loadImages(page);
 		this.page = page;
-		const clip = findClip(doc, this.subpath)?.clip;
-		this.clip = clip ? fitClip(clip, pageDimensions(page)) : null;
+		this.clip = clip;
 		this.containerEl.removeClass('is-error');
 		this.containerEl.toggleClass('is-clip', this.clip !== null);
 		if (this.clip) {
@@ -170,10 +182,11 @@ export class NotebookPageEmbed extends Component {
 		if (!this.isPrinting()) return;
 		this.visible = true;
 		if (page.background !== 'pdf' || !page.pdf) return;
+		const scale = pdfRenderScale(PRINT_SCALE, pageDimensions(page));
 		const canvas = await pdfSourceFor(this.app)
-			.render(page.pdf, PRINT_SCALE, { cache: false })
+			.render(page.pdf, scale, { cache: false })
 			.catch(() => null);
-		this.pdfRender = { key: this.pdfKey(page.pdf, PRINT_SCALE), canvas };
+		this.pdfRender = { key: this.pdfKey(page.pdf, scale), canvas };
 	}
 
 	private pdfKey(ref: PdfPageRef, scale: number): string {
@@ -250,7 +263,7 @@ export class NotebookPageEmbed extends Component {
 	private pdfFor(page: NotebookPage, scale: number): HTMLCanvasElement | null {
 		const ref = page.background === 'pdf' ? page.pdf : undefined;
 		if (!ref) return null;
-		const rounded = this.isPrinting() ? PRINT_SCALE : Math.ceil(scale * 8) / 8;
+		const rounded = pdfRenderScale(this.isPrinting() ? PRINT_SCALE : scale, pageDimensions(page));
 		const key = this.pdfKey(ref, rounded);
 		if (this.pdfRender?.key === key) return this.pdfRender.canvas;
 		this.pdfRender = { key, canvas: null };

@@ -159,6 +159,55 @@ describe('excerpt frames', () => {
 		for (const cls of ['betternotebook-clip-frame', 'betternotebook-clip-bar', 'betternotebook-lasso-handle']) assert.equal(r.root.findAll(cls).length, 0, cls);
 	});
 
+	it('undo in the middle of a drag leaves no step open and keeps redo', () => {
+		for (const part of ['label', 'handle'] as const) {
+			const r = rig();
+			r.layer.createFrom(RECT);
+			const el = part === 'label' ? r.one('betternotebook-clip-label') : r.root.findAll('role-br')[0]!;
+			r.fire(el, 'pointerdown', 300, 200);
+			r.fire(el, 'pointermove', 340, 230);
+			r.layer.finishGesture();
+			assert.equal(r.open(), 0, part);
+			r.engine.undo();
+			r.layer.render();
+			assert.equal(r.page.clips!.length, 1);
+			assert.deepEqual([r.page.clips![0]!.x, r.page.clips![0]!.width], [100, 200]);
+			assert.equal(r.engine.canRedo(), true);
+		}
+	});
+
+	it('rebuilding the frames during a drag closes its step', () => {
+		const r = rig();
+		r.layer.createFrom(RECT);
+		const label = r.one('betternotebook-clip-label');
+		r.fire(label, 'pointerdown', 110, 90);
+		r.fire(label, 'pointermove', 140, 90);
+		r.layer.render();
+		assert.equal(r.open(), 0);
+	});
+
+	it('a second pointer cannot take over a drag', () => {
+		const r = rig();
+		r.layer.createFrom(RECT);
+		const label = r.one('betternotebook-clip-label');
+		r.fire(label, 'pointerdown', 110, 90);
+		r.fire(label, 'pointermove', 140, 90);
+		r.fire(r.root.findAll('role-br')[0]!, 'pointerdown', 330, 200);
+		r.fire(label, 'pointerup', 140, 90);
+		assert.equal(r.open(), 0);
+		assert.equal(r.undoSteps(), 2);
+	});
+
+	it('hides a frame that is no longer on the page and never frames other content', () => {
+		const r = rig();
+		r.page.clips = [{ id: 'off', name: 'Off', x: 100, y: 1200, width: 200, height: 100 }];
+		r.layer.render();
+		assert.equal(r.root.findAll('betternotebook-clip-frame').length, 0);
+		r.layer.createFrom({ minX: 700, minY: 100, maxX: 1100, maxY: 200 });
+		const c = r.page.clips[1]!;
+		assert.deepEqual([c.x, c.width], [700, 94]);
+	});
+
 	it('shows frames always, or only with the lasso', () => {
 		const r = rig(false);
 		r.layer.createFrom(RECT);

@@ -250,6 +250,11 @@ describe('lasso takes what is mostly inside', () => {
 		assert.equal(isStrokeSelectedByLasso(square, cut, 'freehand', box), true);
 	});
 
+	it('still takes a circle that is half inside', () => {
+		const circle: Stroke = { id: 'c', points: [], style: pen, shape: { type: 'circle', isClosed: true, handles: [], center: { x: 96, y: 50 }, radiusX: 40, radiusY: 40 } };
+		assert.deepEqual(both(circle), [true, true]);
+	});
+
 	it('takes a dot only when it is inside', () => {
 		assert.deepEqual(both(raw([[50, 50]])), [true, true]);
 		assert.deepEqual(both(raw([[150, 50]])), [false, false]);

@@ -2,6 +2,12 @@
 
 All notable changes to BetterNoteBooks. Releases: https://github.com/maniacmaik99/BetterNoteBooks/releases
 
+## Unreleased
+
+- **Excerpts in notes** – circle a part of a page with the lasso and choose "Embed in note": the link shows just that part in a Markdown note, without the paper's lines. A frame on the page shows what the note displays; it moves together with its contents, can be resized, renamed and removed, and the lasso menu can hide the frames while you write. Links stay valid when you reorder pages.
+- **PDF export of notes** – embedded pages further down in a note were blank in Obsidian's PDF export. They are now always drawn, and a page is no longer cut across two sheets.
+- **Lasso** – lines, triangles and very short strokes are selected when most of them is inside the loop; before, every end or corner had to be inside.
+
 ## 1.9.1
 
 - **Every language, everywhere** – the crop dialog, the "Edit shape" dialog, the pen diagnostics, the size slot menu, new notebook names ("New notebook") and copied pages ("… (copy)") showed German text in every language. A new test fails on any typed-in text outside the translations.

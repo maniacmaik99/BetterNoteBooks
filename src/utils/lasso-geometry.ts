@@ -156,9 +156,14 @@ export function isStrokeSelectedByLasso(
 
 	if (stroke.shape) {
 		if (shareInside(shapeOutline(stroke.shape), inside) >= LASSO_MIN_SHARE) return true;
-		// A shape also counts when most of its corners are inside
+		// A circle also counts from half of it on
+		if (stroke.shape.type === 'circle' && stroke.shape.center) {
+			const eighths = shapeOutline(stroke.shape).filter((_, i) => i % 4 === 0 && i < 32);
+			return eighths.filter(inside).length >= 5;
+		}
+		// Other shapes also count when most of their corners are inside
 		const corners = stroke.shape.handles.filter((h) => h.role === 'corner');
-		return stroke.shape.type !== 'circle' && corners.length > 0 && corners.filter(inside).length / corners.length >= 0.7;
+		return corners.length > 0 && corners.filter(inside).length / corners.length >= 0.7;
 	}
 
 	const pts = stroke.points;

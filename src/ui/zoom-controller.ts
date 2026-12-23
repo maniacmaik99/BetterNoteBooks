@@ -1,6 +1,10 @@
 import { isPalmContact, notePenActivity, penRecentlyActive } from '../engine/palm-rejection';
 import { watchTouchEnds } from '../engine/touch-ends';
 
+/** Parts of a page's overlay that follow the finger instead of scrolling the view. */
+const DRAGGED_BY_FINGER =
+	'.betternotebook-clip-label, .betternotebook-lasso-handle, .betternotebook-lasso-box, .betternotebook-rotate-handle';
+
 export interface ZoomControllerOptions {
 	scrollContainerEl: HTMLElement;
 	zoomSizerEl: HTMLElement;
@@ -235,12 +239,14 @@ export class ZoomController {
 		const onPage = (e.target as HTMLElement | null)?.closest?.('.betternotebook-canvas') != null;
 		// A text box being edited, its handles and its bar keep the finger (select text, drag handles)
 		const onText = (e.target as HTMLElement | null)?.closest?.('.betternotebook-text-overlay') != null;
+		// Frames, boxes and handles the finger may drag. In stylus-only mode it may not: there it scrolls
+		const onHandle = !this.stylusOnlyMode && (e.target as HTMLElement | null)?.closest?.(DRAGGED_BY_FINGER) != null;
 		this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, onPage });
 
 		if (this.fingers.size === 2) {
 			this.panPointerId = null;
 			this.startPinch();
-		} else if (!onText && (this.stylusOnlyMode || !onPage)) {
+		} else if (!onText && !onHandle && (this.stylusOnlyMode || !onPage)) {
 			// One finger scrolls where it does not draw
 			this.panPointerId = e.pointerId;
 			this.lastMidX = e.clientX;

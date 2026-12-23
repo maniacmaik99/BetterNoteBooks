@@ -1,7 +1,7 @@
 import { setIcon } from 'obsidian';
 import type { BoundingBox, NotebookPage, PageClip, PageDimensions, PageImage, PageText, Stroke } from '../types';
 import type { Layout } from '../text/text-layout';
-import { ClipCorner, createClip, fitClip, itemsInClip, resizeClip } from '../clips/page-clips';
+import { ClipCorner, createClip, cutClip, fitClip, itemsInClip, resizeClip } from '../clips/page-clips';
 import { cloneImage, cloneStroke } from '../utils/clone';
 import { computeCombinedBoundingBox, translateSelectedItems, translateTextBox } from '../utils/lasso-geometry';
 import { shareLayout } from '../text/layout-cache';
@@ -94,10 +94,10 @@ export class ClipLayer {
 
 	/** Frames an area and copies its link; an identical frame is used again. */
 	public createFrom(rect: BoundingBox): void {
-		const wanted = fitClip(
-			createClip(this.nextName(), { x: rect.minX, y: rect.minY, width: rect.maxX - rect.minX, height: rect.maxY - rect.minY }),
-			this.host.dims(),
-		);
+		const dims = this.host.dims();
+		const whole = createClip(this.nextName(), { x: rect.minX, y: rect.minY, width: rect.maxX - rect.minX, height: rect.maxY - rect.minY });
+		// Contents may hang over the edge: frame what is on the page
+		const wanted = fitClip(cutClip(whole, dims) ?? whole, dims);
 		const same = (a: number, b: number) => Math.abs(a - b) < 0.5;
 		let clip = this.clips().find(
 			(c) => same(c.x, wanted.x) && same(c.y, wanted.y) && same(c.width, wanted.width) && same(c.height, wanted.height),
@@ -138,13 +138,18 @@ export class ClipLayer {
 
 	/** Rebuilds the frames from the page (after an edit, undo or redo). */
 	public render(): void {
+		// The elements that hold the pointer go away: a gesture must not stay open
+		this.finishGesture();
 		this.rootEl.empty();
 		this.frames.clear();
 		this.handles.clear();
 		this.barEl = null;
 		if (this.selectedId !== null && !this.current(this.selectedId)) this.selectedId = null;
 
+		const dims = this.host.dims();
+		if (this.selectedId !== null && !cutClip(this.current(this.selectedId)!, dims)) this.selectedId = null;
 		for (const clip of this.clips()) {
+			if (!cutClip(clip, dims)) continue;
 			const frame = this.rootEl.createDiv({ cls: 'betternotebook-clip-frame' });
 			frame.toggleClass('is-selected', clip.id === this.selectedId);
 			const label = this.rootEl.createDiv({ cls: 'betternotebook-clip-label' });
@@ -172,6 +177,16 @@ export class ClipLayer {
 		return this.clips().find((c) => c.id === id);
 	}
 
+	/** The visible part of a clip. */
+	private onPage(id: string): PageClip | null {
+		const clip = this.current(id);
+		return clip ? cutClip(clip, this.host.dims()) : null;
+	}
+
+	private busy(): boolean {
+		return this.drag !== null || this.resizing !== null;
+	}
+
 	private replace(clip: PageClip): void {
 		this.page.clips = this.clips().map((c) => (c.id === clip.id ? clip : c));
 	}
@@ -196,11 +211,13 @@ export class ClipLayer {
 	private attachLabel(label: HTMLElement, id: string): void {
 		this.onPress(label, {
 			down: (at) => {
-				const clip = this.current(id);
-				if (clip) this.drag = { id, from: at, clip: fitClip(clip, this.host.dims()), moved: { x: 0, y: 0 } };
+				const clip = this.busy() ? null : this.onPage(id);
+				if (clip) this.drag = { id, from: at, clip, moved: { x: 0, y: 0 } };
 			},
 			move: (at) => this.dragTo(at),
-			up: () => this.select(id),
+			up: () => {
+				if (this.drag?.id === id) this.select(id);
+			},
 		});
 	}
 
@@ -257,7 +274,7 @@ export class ClipLayer {
 	}
 
 	/** Ends a drag or resize, wherever it was interrupted, as one undo step. */
-	private finishGesture(): void {
+	public finishGesture(): void {
 		const open = this.drag?.items !== undefined || this.resizing !== null;
 		this.drag = null;
 		this.resizing = null;
@@ -272,16 +289,19 @@ export class ClipLayer {
 		const el = this.rootEl.createDiv({ cls: `betternotebook-lasso-handle role-${corner}` });
 		this.onPress(el, {
 			down: () => {
+				if (this.busy()) return;
 				this.host.beginEdit();
 				this.resizing = id;
 			},
 			move: (at) => {
-				const clip = this.resizing === id ? this.current(id) : undefined;
+				const clip = this.resizing === id ? this.onPage(id) : null;
 				if (!clip) return;
-				this.replace(resizeClip(fitClip(clip, this.host.dims()), corner, at.x, at.y, this.host.dims()));
+				this.replace(resizeClip(clip, corner, at.x, at.y, this.host.dims()));
 				this.place();
 			},
-			up: () => this.finishGesture(),
+			up: () => {
+				if (this.resizing === id) this.finishGesture();
+			},
 		});
 		return el;
 	}
@@ -337,7 +357,7 @@ export class ClipLayer {
 		for (const raw of this.clips()) {
 			const els = this.frames.get(raw.id);
 			if (!els) continue;
-			const c = fitClip(raw, dims);
+			const c = cutClip(raw, dims) ?? raw;
 			put(els.frame, c.x, c.y);
 			els.frame.style.width = `${c.width}px`;
 			els.frame.style.height = `${c.height}px`;

@@ -49,7 +49,20 @@ export function copyClips(clips: PageClip[]): PageClip[] {
 
 const between = (v: number, min: number, max: number) => Math.min(Math.max(v, min), Math.max(min, max));
 
-/** The clip cut and moved so that it lies on the page. */
+/**
+ * The part of the clip that is on the page, or null if none is. A page can
+ * become smaller after the clip was made: moving the clip instead would show
+ * other content.
+ */
+export function cutClip(clip: PageClip, dims: PageDimensions): PageClip | null {
+	const x = Math.max(0, clip.x);
+	const y = Math.max(0, clip.y);
+	const width = Math.min(dims.width, clip.x + clip.width) - x;
+	const height = Math.min(dims.height, clip.y + clip.height) - y;
+	return width >= 1 && height >= 1 ? { ...clip, x, y, width, height } : null;
+}
+
+/** The clip pushed back onto the page (while it is dragged) and at least MIN_CLIP large. */
 export function fitClip(clip: PageClip, dims: PageDimensions): PageClip {
 	const width = between(clip.width, MIN_CLIP, dims.width);
 	const height = between(clip.height, MIN_CLIP, dims.height);

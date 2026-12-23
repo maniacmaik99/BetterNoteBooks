@@ -633,6 +633,8 @@ export class PageCanvas {
 
 	/** Ends text editing on this page (tool change, undo). */
 	public commitText(): void {
+		// Undo, redo and closing also end a frame that is being dragged
+		this.clipLayer.finishGesture();
 		this.textController.commit();
 	}
 
@@ -1497,6 +1499,8 @@ export class PageCanvas {
 	};
 
 	public cancelCurrentStroke(): void {
+		// A pinch that began on a frame: keep what was moved so far as one step
+		this.clipLayer.finishGesture();
 		// A pinch or pan that began with a finger on the page is no text-tool tap
 		this.textController.cancelGesture();
 		this.clearLassoHoldTimer();

@@ -1676,7 +1676,7 @@ export class DrawingView extends TextFileView {
 		this.pendingSubpath = null;
 		// Wait one frame so the page layout exists before measuring
 		window.requestAnimationFrame(() => {
-			this.scrollToPage(page.id, clip?.y);
+			this.scrollToPage(page.id, clip);
 			if (clip) this.pageCanvases.get(page.id)?.flashClip(clip.id);
 		});
 	}
@@ -1697,8 +1697,8 @@ export class DrawingView extends TextFileView {
 		);
 	}
 
-	/** `y`: a place on the page (page px) to bring into view instead of its top. */
-	public scrollToPage(pageId: string, y = 0): void {
+	/** `at`: a place on the page (page px) to bring into view instead of its top. */
+	public scrollToPage(pageId: string, at?: { x: number; y: number }): void {
 		const pc = this.pageCanvases.get(pageId);
 		if (pc && this.scrollContainerEl) {
 			this.activePageId = pageId;
@@ -1709,10 +1709,11 @@ export class DrawingView extends TextFileView {
 			const pageRect = pc.pageEl.getBoundingClientRect();
 			const zoom = pageRect.height / (pc.cssHeight || pageRect.height || 1);
 			const offsetTop =
-				pageRect.top - containerRect.top + this.scrollContainerEl.scrollTop - 20 + (y > 0 ? y * zoom - 60 : 0);
+				pageRect.top - containerRect.top + this.scrollContainerEl.scrollTop - 20 + (at ? Math.max(0, at.y * zoom - 60) : 0);
 
 			this.scrollContainerEl.scrollTo({
 				top: Math.max(0, offsetTop),
+				...(at ? { left: Math.max(0, pageRect.left - containerRect.left + this.scrollContainerEl.scrollLeft + at.x * zoom - 60) } : {}),
 				behavior: 'smooth',
 			});
 		}

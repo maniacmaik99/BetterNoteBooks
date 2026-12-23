@@ -122,6 +122,31 @@ export default async function run(ctx) {
 		}
 	});
 
+	await step('a finger moves an excerpt frame without scrolling', async () => {
+		const n = await ev(`__fc.count().strokes`);
+		try {
+			const bad = await make();
+			if (bad) return bad;
+			await sleep(1500); // right after the pen, fingers count as a resting hand
+			const [c0] = await clips();
+			const zoom = await ev(`__fc.v().zoomController.zoom`);
+			const scroll = `__fc.v().scrollContainerEl.scrollTop`;
+			const top = await ev(scroll);
+			const at = await centre('.betternotebook-clip-label');
+			const touch = (type, p) => s.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1, radiusX: 10, radiusY: 10 }] : [] });
+			await touch('touchStart', at);
+			for (let k = 1; k <= 6; k++) await touch('touchMove', { x: at.x + 10 * k, y: at.y - 5 * k });
+			await touch('touchEnd');
+			await sleep(300);
+			const [c1] = await clips();
+			if ((await ev(scroll)) !== top) return 'the page scrolled under the finger';
+			if (Math.abs(c1.x - c0.x - 60 / zoom) > 3) return `the frame moved by ${c1.x - c0.x}, expected ${60 / zoom}`;
+			return null;
+		} finally {
+			await clean(n);
+		}
+	});
+
 	await step('the lasso menu hides the excerpt frames', async () => {
 		const n = await ev(`__fc.count().strokes`);
 		const seen = `(()=>{ const f=document.querySelector('.betternotebook-clip-frame'); return !!f && f.getAnimations().length===0 && parseFloat(getComputedStyle(f).opacity)>0.1 })()`;
