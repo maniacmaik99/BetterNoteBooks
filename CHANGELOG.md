@@ -7,6 +7,7 @@ All notable changes to BetterNoteBooks. Releases: https://github.com/maniacmaik9
 - **Excerpts in notes** – circle a part of a page with the lasso and choose "Embed in note": the link shows just that part in a Markdown note, without the paper's lines. A frame on the page shows what the note displays; it moves together with its contents, can be resized, renamed and removed, and the lasso menu can hide the frames while you write. Links stay valid when you reorder pages.
 - **PDF export of notes** – embedded pages further down in a note were blank in Obsidian's PDF export. They are now always drawn, and a page is no longer cut across two sheets.
 - **Lasso** – lines, triangles and very short strokes are selected when most of them is inside the loop; before, every end or corner had to be inside.
+- **Tablets** – dragging a selection box, a handle or an excerpt frame to the right with a finger no longer opens Obsidian's sidebar. Swiping beside the page still does.
 - **Action bars in narrow panes** – the lasso's action bar stays inside the visible page and wraps into rows; next to a note in split view its buttons were cut off. With "stylus only" off, a finger drags the selection box instead of scrolling.
 
 ## 1.9.1

@@ -271,7 +271,9 @@ export class PageCanvas {
 
 		this.pageEl = parentContainer.createDiv({
 			cls: 'betternotebook-page',
-			attr: { 'data-page-id': page.id },
+			// Obsidian mobile opens its sidebar on a swipe; it leaves out canvases, but not the frames,
+			// boxes and handles on top of them
+			attr: { 'data-page-id': page.id, 'data-ignore-swipe': 'true' },
 		});
 
 		const pageHeader = this.pageEl.createDiv({ cls: 'betternotebook-page-header' });

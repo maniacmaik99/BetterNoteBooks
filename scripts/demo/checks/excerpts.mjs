@@ -142,8 +142,14 @@ export default async function run(ctx) {
 			await touch('touchStart', at);
 			for (let k = 1; k <= 6; k++) await touch('touchMove', { x: at.x + 10 * k, y: at.y - 5 * k });
 			await touch('touchEnd');
-			await sleep(300);
+			await sleep(600);
 			const [c1] = await clips();
+			// On mobile, Obsidian opens its sidebar on a swipe to the right
+			if (await ev(`!!document.querySelector('.workspace-drawer-backdrop')?.isShown()`)) {
+				await ev(`app.workspace.leftSplit.collapse(); app.workspace.rightSplit.collapse(); true`);
+				await sleep(600);
+				return 'the drag opened the sidebar of Obsidian';
+			}
 			if ((await ev(scroll)) !== top) return 'the page scrolled under the finger';
 			if (Math.abs(c1.x - c0.x - 60 / zoom) > 3) return `the frame moved by ${c1.x - c0.x}, expected ${60 / zoom}`;
 			return null;
