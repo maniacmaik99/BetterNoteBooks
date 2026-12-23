@@ -393,6 +393,15 @@ export interface TranslationDict {
 	embed_link_copied: string;
 	embed_page_not_found: string;
 	embed_unreadable: string;
+	lasso_embed_note: string;
+	clip_name: string;
+	clip_copy_link: string;
+	clip_rename: string;
+	clip_remove: string;
+	clip_removed: string;
+	clip_always_show: string;
+	clip_link_copied: string;
+	clip_not_found: string;
 	background_cornell: string;
 	background_music: string;
 	background_weekly: string;

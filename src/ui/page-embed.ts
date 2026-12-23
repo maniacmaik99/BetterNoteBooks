@@ -4,6 +4,7 @@ import { drawWholePage } from '../engine/page-thumbnail';
 import { ImageFiles } from '../storage/image-files';
 import { NotebookDocument, NotebookPage, PageImage } from '../types';
 import { pageDimensions } from '../utils/geometry';
+import { findClip, isClipRef } from '../clips/page-clips';
 import { t } from '../i18n';
 import { pdfSourceFor } from '../pdf/pdf-source';
 
@@ -25,6 +26,8 @@ export interface EmbedContext {
 export function findEmbeddedPage(doc: NotebookDocument, subpath: string): NotebookPage | null {
 	const ref = decodeURIComponent(subpath.replace(/^#/, '')).trim();
 	if (!ref) return doc.pages[0] ?? null;
+	// Before page numbers: `clip-12` is not page 12
+	if (isClipRef(ref)) return findClip(doc, ref)?.page ?? null;
 	const byTitle = doc.pages.find((p) => (p.title ?? '').trim().toLowerCase() === ref.toLowerCase());
 	if (byTitle) return byTitle;
 	const num = /^(?:\D*?)(\d+)$/.exec(ref);
