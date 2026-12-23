@@ -63,6 +63,8 @@ export interface LassoManagerCallbacks {
 	getCanvasPoint: (e: PointerEvent) => { x: number; y: number };
 	/** Layout of a text box with the page's measure and font stack. */
 	textLayout?: (t: PageText) => Layout;
+	/** Frames the selected area as an excerpt for a note. */
+	embedSelection?: (area: BoundingBox) => void;
 }
 
 export interface ActiveLassoSelection {
@@ -969,6 +971,22 @@ export class LassoManager {
 			e.stopPropagation();
 			this.copySelectionToClipboard();
 		});
+
+		// Before "Paste", which comes and goes: this button keeps its place
+		if (this.callbacks.embedSelection) {
+			const embedBtn = this.floatingBarEl.createEl('button', {
+				cls: 'betternotebook-lasso-action-btn',
+				title: t('lasso_embed_note'),
+			});
+			setIcon(embedBtn, 'link');
+			embedBtn.createSpan({ text: t('lasso_embed_note') });
+			embedBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+			embedBtn.addEventListener('click', (e) => {
+				e.stopPropagation();
+				const area = this.activeSelection?.bbox;
+				if (area) this.callbacks.embedSelection?.({ ...area });
+			});
+		}
 
 		// 3b. Paste Button (if clipboard has items)
 		if (LassoManager.clipboard) {

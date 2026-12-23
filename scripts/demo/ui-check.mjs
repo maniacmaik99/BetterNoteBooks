@@ -218,6 +218,36 @@ async function checkLassoBar(mode) {
 	await ev(`__demo.view().selectTool('pen'); true`);
 }
 
+async function checkClipFrame(mode) {
+	// The frame of an excerpt: label, handles and action bar, and the switch in the lasso menu
+	await ev(`(()=>{ navigator.clipboard.writeText = async () => {}; __demo.view().selectTool('lasso'); __demo.pc().clipLayer.createFrom({minX:120,minY:260,maxX:420,maxY:380}); return true })()`);
+	await sleep(300);
+	const r = await ev(`(()=>{
+		const box = (e) => { const b=e.getBoundingClientRect(); return { l:b.left, t:b.top, r:b.right, b:b.bottom, h:b.height, w:b.width } };
+		const bar = document.querySelector('.betternotebook-clip-bar'), label = document.querySelector('.betternotebook-clip-label');
+		if (!bar || !label) return null;
+		return { bar: box(bar), label: box(label), frame: box(document.querySelector('.betternotebook-clip-frame')), handles: document.querySelectorAll('.betternotebook-clip-overlay .betternotebook-lasso-handle').length,
+			buttons: [...bar.querySelectorAll('button')].map((e) => ({ h: box(e).h, p: parseFloat(getComputedStyle(e).paddingLeft), icon: box(e.querySelector('svg')).w, cut: e.scrollWidth > e.clientWidth + 1 })) };
+	})()`);
+	if (!r) fail(mode, 'excerpt frame has no label or action bar');
+	else {
+		if (r.handles !== 4) fail(mode, `excerpt frame has ${r.handles} handles`);
+		if (r.label.h < 14 || r.label.h > 26) fail(mode, `excerpt label is ${Math.round(r.label.h)}px tall`);
+		if (Math.abs(r.label.l - r.frame.l) > 2 || Math.abs(r.label.b - r.frame.t) > 2) fail(mode, 'excerpt label does not sit on the top left corner');
+		if (r.bar.b > r.label.t + 1 && r.bar.t < r.label.b) fail(mode, 'excerpt action bar covers the label');
+		if (r.buttons.length !== 3) fail(mode, `excerpt action bar has ${r.buttons.length} buttons`);
+		for (const b of r.buttons) if (b.h > 34 || b.p > 10 || b.icon < 8 || b.cut) fail(mode, `excerpt action button ${Math.round(b.h)}px tall, ${b.p}px padding, icon ${Math.round(b.icon)}px${b.cut ? ', text cut off' : ''}`);
+	}
+	await ev(`document.querySelector('.betternotebook-tool-dropdown-wrapper.is-active .betternotebook-tool-caret-btn')?.click(); true`);
+	await sleep(300);
+	const sw = await ev(`(()=>{ const row=document.querySelector('.is-clip-switch'); if(!row) return null; const p=row.closest('.betternotebook-lasso-popover').getBoundingClientRect(), t=row.querySelector('.betternotebook-lasso-filter-label'), k=row.querySelector('.betternotebook-switch').getBoundingClientRect(); return { inside: k.right<=p.right && k.left>t.getBoundingClientRect().right-1 && p.bottom<=innerHeight, w:k.width } })()`);
+	if (!sw) fail(mode, 'lasso menu has no switch for excerpt frames');
+	else if (!sw.inside || sw.w < 20) fail(mode, 'the switch for excerpt frames does not fit the lasso menu');
+	await esc();
+	await ev(`(()=>{ delete navigator.clipboard.writeText; const v=__demo.view(); v.historyStep(false); const p=__demo.pc().page; if (!p.clips?.length) delete p.clips; v.selectTool('pen'); return true })()`);
+	if (await ev(`!!__demo.pc().page.clips`)) fail(mode, 'undo left the excerpt frame on the page');
+}
+
 async function checkLongPress(mode) {
 	// A finger held still opens the radial menu, every time: the finger is lifted over the menu,
 	// and a touch end the page never heard once blocked every later long press
@@ -267,6 +297,7 @@ try {
 		await checkToolPopovers(mode);
 		await checkTextMenus(mode);
 		await checkLassoBar(mode);
+		await checkClipFrame(mode);
 		await checkRightClick(mode);
 		await checkLongPress(mode);
 		// The check only looks: it must not leave strokes, text boxes or shapes behind on the demo page

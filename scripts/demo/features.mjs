@@ -31,6 +31,7 @@ export const FEATURES = [
 	// ---------------------------------------------------------------- lasso
 	{ id: 'lasso', sources: ['button:lasso_duplicate', 'button:lasso_delete', 'menu:lasso_duplicate', 'menu:lasso_delete'], checks: ['fc:lasso selects, duplicates and deletes', 'ui:checkLassoBar', 'unit:tests/regression-lasso.test.ts'] },
 	{ id: 'lasso copy paste', sources: ['button:lasso_copy', 'button:lasso_paste', 'menu:lasso_copy'], checks: ['fc:lasso copies and pastes'] },
+	{ id: 'excerpts', sources: ['button:lasso_embed_note', 'button:clip_copy_link', 'button:clip_rename', 'button:clip_remove'], checks: ['fc:an excerpt from the lasso shows in a note', 'fc:an excerpt frame moves, resizes, renames and goes', 'fc:the lasso menu hides the excerpt frames', 'ui:checkClipFrame', 'unit:tests/clip-layer.test.ts', 'unit:tests/page-embed-clip.test.ts'] },
 	{ id: 'lasso colour', sources: ['button:lasso_change_color'], checks: ['fc:lasso recolours the selection'] },
 	{ id: 'lasso select all', sources: ['button:lasso_select_all'], checks: ['fc:lasso selects everything'] },
 	{ id: 'rotate', sources: ['button:rotate_tip'], checks: ['fc:lasso rotates the selection', 'unit:tests/rotation.test.ts'] },

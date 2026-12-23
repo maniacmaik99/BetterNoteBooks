@@ -1858,6 +1858,75 @@ input.betternotebook-hidden-input,
 	background-color: rgba(var(--interactive-accent-rgb, 60, 130, 246), 0.14);
 }
 
+/* Frames of excerpts shown in notes. Only the lasso can touch them. */
+.betternotebook-clip-overlay {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	z-index: 11;
+}
+.betternotebook-clip-frame {
+	position: absolute;
+	box-sizing: border-box;
+	border: 1.5px dashed var(--interactive-accent, #3b82f6);
+	border-radius: 4px;
+	opacity: 0;
+	transition: opacity 0.15s ease;
+}
+.betternotebook-clip-label {
+	position: absolute;
+	display: none;
+	align-items: center;
+	gap: 4px;
+	max-width: 220px;
+	height: 20px;
+	padding: 0 7px;
+	border-radius: 6px 6px 6px 0;
+	background-color: var(--interactive-accent, #3b82f6);
+	color: var(--text-on-accent, #ffffff);
+	font-size: 11px;
+	font-weight: 500;
+	line-height: 20px;
+	white-space: nowrap;
+	transform-origin: 0 0;
+	transform: scale(var(--bnb-ui-scale, 1)) translateY(-100%);
+	touch-action: none;
+	user-select: none;
+}
+.betternotebook-clip-label.is-inside {
+	border-radius: 0 0 6px 0;
+	transform: scale(var(--bnb-ui-scale, 1));
+}
+.betternotebook-clip-label-text {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.betternotebook-clip-label-icon svg {
+	display: block;
+	width: 11px;
+	height: 11px;
+}
+.betternotebook-clip-overlay.is-shown .betternotebook-clip-frame {
+	opacity: 0.55;
+}
+.betternotebook-clip-overlay.is-shown .betternotebook-clip-label {
+	display: inline-flex;
+	opacity: 0.6;
+}
+.betternotebook-clip-overlay.is-interactive .betternotebook-clip-label {
+	opacity: 1;
+	pointer-events: auto;
+	cursor: grab;
+}
+.betternotebook-clip-overlay .betternotebook-clip-frame.is-selected {
+	border-style: solid;
+	opacity: 1;
+}
+.betternotebook-clip-overlay .betternotebook-clip-frame.is-flashing {
+	opacity: 1;
+	background-color: rgba(var(--interactive-accent-rgb, 60, 130, 246), 0.14);
+}
+
 .betternotebook-lasso-handle {
 	position: absolute;
 	transform: scale(var(--bnb-ui-scale, 1));
@@ -2644,6 +2713,29 @@ input.betternotebook-hidden-input,
 	text-align: center;
 	font-size: var(--font-ui-smaller);
 	color: var(--text-muted);
+}
+/* An excerpt reads like part of the note: no caption, no paper shadow */
+.betternotebook-embed.is-clip .betternotebook-embed-caption {
+	display: none;
+}
+.betternotebook-embed.is-clip .betternotebook-embed-canvas {
+	box-shadow: none;
+}
+.betternotebook-embed.is-clip:hover .betternotebook-embed-canvas {
+	box-shadow: 0 0 0 2px var(--interactive-accent);
+}
+/* PDF export of a note: a page or excerpt is never cut across two sheets */
+.print .betternotebook-embed {
+	break-inside: avoid;
+}
+.print .betternotebook-embed .betternotebook-embed-canvas {
+	width: auto;
+	height: auto;
+	max-height: 90vh;
+	box-shadow: none;
+}
+.print .betternotebook-embed:not(.is-clip) .betternotebook-embed-canvas {
+	border: 1px solid #d4d4d4;
 }
 .betternotebook-embed.is-error .betternotebook-embed-frame {
 	display: none;
