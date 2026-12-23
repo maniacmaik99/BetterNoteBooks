@@ -1,4 +1,5 @@
 import {
+	GeometricShape,
 	Stroke,
 	PageImage,
 	PageText,
@@ -12,6 +13,7 @@ import {
 	isPointInPolygon,
 	computeBoundingBox,
 	computeShapeBoundingBox,
+	lineShapePoints,
 } from './geometry';
 import {
 	imageBounds,
@@ -65,8 +67,61 @@ export function doesImageMatchFilter(
 	return !!filter.images;
 }
 
+/** Share of a stroke or shape that has to lie inside the lasso. */
+export const LASSO_MIN_SHARE = 0.6;
+
+type Pt = { x: number; y: number };
+
+/** The line a shape is drawn along; empty if the shape is incomplete. */
+function shapeOutline(shape: GeometricShape): Pt[] {
+	if (shape.type === 'circle' && shape.center) {
+		const c = shape.center;
+		const rx = shape.radiusX ?? 30;
+		const ry = shape.radiusY ?? rx;
+		return Array.from({ length: 33 }, (_, i) => {
+			const a = (i * Math.PI) / 16;
+			return rotatePoint({ x: c.x + rx * Math.cos(a), y: c.y + ry * Math.sin(a) }, c, shape.rotation ?? 0);
+		});
+	}
+	if (shape.type === 'line' || shape.type === 'arc') {
+		const at = (role: string) => shape.handles.find((h) => h.role === role);
+		const start = at('start');
+		const end = at('end');
+		return start && end ? lineShapePoints(start, at('mid'), end) : [];
+	}
+	const corners = shape.handles.filter((h) => h.role === 'corner');
+	return corners.length > 0 ? [...corners, corners[0]!] : [];
+}
+
+/** Share of a polyline's length that is inside, from evenly spaced samples. */
+function shareInside(pts: Pt[], inside: (p: Pt) => boolean): number {
+	if (pts.length === 0) return 0;
+	let total = 0;
+	for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y);
+	if (total === 0) return inside(pts[0]!) ? 1 : 0;
+
+	const samples = 40;
+	const gap = total / samples;
+	let hits = 0;
+	let next = gap / 2;
+	let walked = 0;
+	for (let i = 1; i < pts.length; i++) {
+		const a = pts[i - 1]!;
+		const b = pts[i]!;
+		const len = Math.hypot(b.x - a.x, b.y - a.y);
+		while (len > 0 && next <= walked + len && next < total) {
+			const f = (next - walked) / len;
+			if (inside({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f })) hits++;
+			next += gap;
+		}
+		walked += len;
+	}
+	return hits / samples;
+}
+
 /**
- * Checks if a stroke is selected by the lasso selection.
+ * Checks if a stroke is selected by the lasso: at least LASSO_MIN_SHARE of
+ * what is drawn has to lie inside.
  */
 export function isStrokeSelectedByLasso(
 	stroke: Stroke,
@@ -74,217 +129,46 @@ export function isStrokeSelectedByLasso(
 	mode: LassoSelectionMode,
 	rectBounds?: BoundingBox,
 ): boolean {
-	if (stroke.isLocked || stroke.shape?.isLocked) {
-		return false;
-	}
+	if (stroke.isLocked || stroke.shape?.isLocked) return false;
+	if (mode === 'rectangle' ? !rectBounds : lassoPoints.length < 3) return false;
 
-	if (mode === 'rectangle') {
-		if (!rectBounds) return false;
-		const rMinX = Math.min(rectBounds.minX, rectBounds.maxX);
-		const rMaxX = Math.max(rectBounds.minX, rectBounds.maxX);
-		const rMinY = Math.min(rectBounds.minY, rectBounds.maxY);
-		const rMaxY = Math.max(rectBounds.minY, rectBounds.maxY);
-
-		// Geometric Shape hit-test in rectangle mode
-		if (stroke.shape) {
-			const shape = stroke.shape;
-			if (shape.type === 'circle' && shape.center) {
-				const rx = shape.radiusX ?? 30;
-				const ry = shape.radiusY ?? rx;
-				// Check 8 circumference points
-				let circInside = 0;
-				for (let i = 0; i < 8; i++) {
-					const angle = (i * Math.PI) / 4;
-					const { x: px, y: py } = rotatePoint(
-						{ x: shape.center.x + rx * Math.cos(angle), y: shape.center.y + ry * Math.sin(angle) },
-						shape.center,
-						shape.rotation ?? 0,
-					);
-					if (px >= rMinX && px <= rMaxX && py >= rMinY && py <= rMaxY) {
-						circInside++;
-					}
-				}
-				return circInside >= 5;
+	const area = rectBounds
+		? {
+				minX: Math.min(rectBounds.minX, rectBounds.maxX),
+				maxX: Math.max(rectBounds.minX, rectBounds.maxX),
+				minY: Math.min(rectBounds.minY, rectBounds.maxY),
+				maxY: Math.max(rectBounds.minY, rectBounds.maxY),
 			}
+		: computeBoundingBox(lassoPoints.map((p) => ({ ...p, pressure: 0, time: 0 })), 0);
 
-			if (shape.type === 'line') {
-				const start = shape.handles.find((h) => h.role === 'start');
-				const end = shape.handles.find((h) => h.role === 'end');
-				if (start && end) {
-					const startIn = start.x >= rMinX && start.x <= rMaxX && start.y >= rMinY && start.y <= rMaxY;
-					const endIn = end.x >= rMinX && end.x <= rMaxX && end.y >= rMinY && end.y <= rMaxY;
-					return startIn && endIn;
-				}
-				return false;
-			}
-
-			// Closed shapes: require at least 70% of corners to be inside the rectangle
-			const corners = shape.handles.filter((h) => h.role === 'corner');
-			if (corners.length > 0) {
-				let cornersIn = 0;
-				for (const c of corners) {
-					if (c.x >= rMinX && c.x <= rMaxX && c.y >= rMinY && c.y <= rMaxY) {
-						cornersIn++;
-					}
-				}
-				return cornersIn / corners.length >= 0.7;
-			}
-			return false;
-		}
-
-		// Raw vector stroke hit-test in rectangle
-		const pts = stroke.points;
-		if (pts.length === 0) return false;
-
-		// Fast AABB check
-		const sBbox = stroke.bbox || computeBoundingBox(pts, stroke.style.width);
-		if (
-			sBbox.maxX < rMinX ||
-			sBbox.minX > rMaxX ||
-			sBbox.maxY < rMinY ||
-			sBbox.minY > rMaxY
-		) {
-			return false;
-		}
-
-		if (pts.length <= 3) {
-			return pts.every((p) => p.x >= rMinX && p.x <= rMaxX && p.y >= rMinY && p.y <= rMaxY);
-		}
-
-		// Require at least 60% of sampled points to be inside the rectangle
-		const sampleCount = Math.min(25, pts.length);
-		const sampleStep = Math.max(1, Math.floor(pts.length / sampleCount));
-		let insideCount = 0;
-		let totalSampled = 0;
-
-		for (let i = 0; i < pts.length; i += sampleStep) {
-			const p = pts[i];
-			if (p) {
-				totalSampled++;
-				if (p.x >= rMinX && p.x <= rMaxX && p.y >= rMinY && p.y <= rMaxY) {
-					insideCount++;
-				}
-			}
-		}
-
-		return totalSampled > 0 && insideCount / totalSampled >= 0.6;
-	}
-
-	// Freehand mode (polygon ray-casting)
-	if (lassoPoints.length < 3) return false;
-
-	// Ultra-fast AABB spatial rejection before expensive polygon raycasting
-	let lMinX = rectBounds ? Math.min(rectBounds.minX, rectBounds.maxX) : Infinity;
-	let lMaxX = rectBounds ? Math.max(rectBounds.minX, rectBounds.maxX) : -Infinity;
-	let lMinY = rectBounds ? Math.min(rectBounds.minY, rectBounds.maxY) : Infinity;
-	let lMaxY = rectBounds ? Math.max(rectBounds.minY, rectBounds.maxY) : -Infinity;
-
-	if (!rectBounds) {
-		for (let i = 0; i < lassoPoints.length; i++) {
-			const lp = lassoPoints[i]!;
-			if (lp.x < lMinX) lMinX = lp.x;
-			if (lp.x > lMaxX) lMaxX = lp.x;
-			if (lp.y < lMinY) lMinY = lp.y;
-			if (lp.y > lMaxY) lMaxY = lp.y;
-		}
-	}
-
-	const sBbox =
+	// Cheap rejection before the point-in-polygon tests
+	const box =
 		stroke.bbox ||
 		(stroke.shape
 			? computeShapeBoundingBox(stroke.shape, stroke.style.width)
 			: computeBoundingBox(stroke.points, stroke.style.width));
+	if (box.maxX < area.minX || box.minX > area.maxX || box.maxY < area.minY || box.minY > area.maxY) return false;
 
-	if (
-		sBbox.maxX < lMinX ||
-		sBbox.minX > lMaxX ||
-		sBbox.maxY < lMinY ||
-		sBbox.minY > lMaxY
-	) {
-		return false;
-	}
+	const inside = (p: Pt): boolean =>
+		mode === 'rectangle'
+			? p.x >= area.minX && p.x <= area.maxX && p.y >= area.minY && p.y <= area.maxY
+			: isPointInPolygon(lassoPoints, p.x, p.y);
 
 	if (stroke.shape) {
-		const shape = stroke.shape;
-		if (shape.type === 'circle' && shape.center) {
-			const rx = shape.radiusX ?? 30;
-			const ry = shape.radiusY ?? rx;
-			let circInside = 0;
-			for (let i = 0; i < 8; i++) {
-				const angle = (i * Math.PI) / 4;
-				const { x: px, y: py } = rotatePoint(
-					{ x: shape.center.x + rx * Math.cos(angle), y: shape.center.y + ry * Math.sin(angle) },
-					shape.center,
-					shape.rotation ?? 0,
-				);
-				if (isPointInPolygon(lassoPoints, px, py)) {
-					circInside++;
-				}
-			}
-			return circInside >= 5;
-		}
-
-		if (shape.type === 'line') {
-			const start = shape.handles.find((h) => h.role === 'start');
-			const end = shape.handles.find((h) => h.role === 'end');
-			if (start && end) {
-				const startIn = isPointInPolygon(lassoPoints, start.x, start.y);
-				const endIn = isPointInPolygon(lassoPoints, end.x, end.y);
-				return startIn && endIn;
-			}
-			return false;
-		}
-
-		// Closed shapes: require at least 70% of corners to be enclosed
-		const corners = shape.handles.filter((h) => h.role === 'corner');
-		if (corners.length > 0) {
-			let cornersIn = 0;
-			for (const c of corners) {
-				if (isPointInPolygon(lassoPoints, c.x, c.y)) {
-					cornersIn++;
-				}
-			}
-			return cornersIn / corners.length >= 0.7;
-		}
-
-		return false;
+		if (shareInside(shapeOutline(stroke.shape), inside) >= LASSO_MIN_SHARE) return true;
+		// A shape also counts when most of its corners are inside
+		const corners = stroke.shape.handles.filter((h) => h.role === 'corner');
+		return stroke.shape.type !== 'circle' && corners.length > 0 && corners.filter(inside).length / corners.length >= 0.7;
 	}
 
-	// Raw vector stroke freehand hit-test
 	const pts = stroke.points;
 	if (pts.length === 0) return false;
-
-	if (pts.length <= 3) {
-		return pts.every((p) => isPointInPolygon(lassoPoints, p.x, p.y));
-	}
-
-	// Sample up to 30 points
-	const sampleCount = Math.min(30, pts.length);
-	const step = Math.max(1, Math.floor(pts.length / sampleCount));
-	let insideCount = 0;
-	let sampledTotal = 0;
-
-	for (let i = 0; i < pts.length; i += step) {
-		const p = pts[i];
-		if (p) {
-			sampledTotal++;
-			if (isPointInPolygon(lassoPoints, p.x, p.y)) {
-				insideCount++;
-			}
-		}
-	}
-
-	// Check last point
-	const lastPoint = pts[pts.length - 1];
-	if (lastPoint && pts.length % step !== 0) {
-		sampledTotal++;
-		if (isPointInPolygon(lassoPoints, lastPoint.x, lastPoint.y)) {
-			insideCount++;
-		}
-	}
-
-	// Must have at least 60% of sampled points inside
-	return sampledTotal > 0 && insideCount / sampledTotal >= 0.6;
+	if (shareInside(pts, inside) >= LASSO_MIN_SHARE) return true;
+	if (pts.length <= 3) return false;
+	// Slowly written parts have more points: they count as well
+	const step = Math.max(1, Math.floor(pts.length / 30));
+	const sampled = pts.filter((_, i) => i % step === 0);
+	return sampled.filter(inside).length / sampled.length >= LASSO_MIN_SHARE;
 }
 
 /**
