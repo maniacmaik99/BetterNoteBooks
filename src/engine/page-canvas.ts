@@ -314,6 +314,7 @@ export class PageCanvas {
 			getColors: () => this.events.getCustomColors?.() ?? [],
 			getCanvasPoint: (e) => this.getCanvasPoint(e),
 			textLayout: (t) => boxLayout(t, this.measureText(), this.textStack()),
+			visibleArea: () => this.visiblePageArea(),
 			embedSelection: (area) => this.clipLayer.createFrom(area),
 		});
 
@@ -321,6 +322,7 @@ export class PageCanvas {
 			dims: () => ({ width: this.cssWidth, height: this.cssHeight }),
 			beginEdit: () => this.beginEdit(),
 			endEdit: () => this.endEdit(),
+			visibleArea: () => this.visiblePageArea(),
 			toPage: (e) => this.getCanvasPoint(e),
 			requestRedraw: (rect) => this.requestRedraw(rect),
 			renderImages: () => this.renderImages(),
@@ -2487,6 +2489,8 @@ export class PageCanvas {
 	public refreshFloatingBars(): void {
 		this.updateFloatingBarPosition();
 		this.updateImageBarPosition();
+		this.lassoManager.refreshBar();
+		this.clipLayer.refreshBar();
 		this.textController.refreshChrome();
 	}
 

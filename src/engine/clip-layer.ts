@@ -6,6 +6,7 @@ import { cloneImage, cloneStroke } from '../utils/clone';
 import { computeCombinedBoundingBox, translateSelectedItems, translateTextBox } from '../utils/lasso-geometry';
 import { shareLayout } from '../text/layout-cache';
 import { textBoxBounds } from '../text/text-render';
+import { placeBarElement } from '../utils/floating-bar';
 import { t } from '../i18n';
 import { invalidateStrokeCache, unionRect } from './stroke-renderer';
 
@@ -20,6 +21,8 @@ export interface ClipLayerHost {
 	/** Open/close an undo step. */
 	beginEdit(): void;
 	endEdit(): void;
+	/** The part of the page that is on screen, page px. */
+	visibleArea(): BoundingBox;
 	toPage(e: { clientX: number; clientY: number }): Pt;
 	requestRedraw(rect?: BoundingBox): void;
 	renderImages(): void;
@@ -346,6 +349,11 @@ export class ClipLayer {
 		this.rootEl.toggleClass('is-interactive', this.lassoActive);
 	}
 
+	/** Keeps the bar in view, e.g. after the notebook scrolled. */
+	public refreshBar(): void {
+		if (this.barEl) this.place();
+	}
+
 	/** Labels, handles and bar keep their size on screen: their page px shrink with the zoom. */
 	private place(): void {
 		const ui = 1 / this.zoom;
@@ -370,11 +378,10 @@ export class ClipLayer {
 				put(el, (corner.endsWith('l') ? c.x : c.x + c.width) - 7, (corner.startsWith('t') ? c.y : c.y + c.height) - 7);
 			}
 			if (this.barEl) {
-				const above = c.y >= 84 * ui;
-				const top = above ? c.y - 34 * ui : Math.min(c.y + c.height + 14 * ui, dims.height - 48 * ui);
-				const half = Math.min(170 * ui, dims.width / 2);
-				put(this.barEl, Math.min(Math.max(c.x + c.width / 2, half), dims.width - half), top);
-				this.barEl.toggleClass('is-above', above);
+				// Above the label, or below the frame
+				const box = { minX: c.x, minY: c.y - 20 * ui, maxX: c.x + c.width, maxY: c.y + c.height };
+				const p = placeBarElement(this.barEl, { box, visible: this.host.visibleArea(), zoom: this.zoom, gap: 14 });
+				this.barEl.toggleClass('is-above', !p.below);
 			}
 		}
 	}

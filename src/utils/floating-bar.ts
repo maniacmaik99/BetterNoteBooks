@@ -41,6 +41,30 @@ export function placeFloatingBar(o: {
 	return { x, y: v.minY + margin, below: true };
 }
 
+/** Space (screen px) between a bar and the edge of the view. */
+const EDGE = 8;
+
+/**
+ * Puts a bar element next to `box`, inside the visible part of the page. A bar
+ * wider than the view wraps into rows. Bars keep their size on screen, so
+ * their page px shrink as the zoom grows.
+ */
+export function placeBarElement(bar: HTMLElement, o: { box: Box; visible: Box; zoom: number; gap: number }): BarPlacement {
+	const ui = 1 / Math.max(0.1, o.zoom);
+	bar.style.maxWidth = `${Math.max(0, Math.round((o.visible.maxX - o.visible.minX) / ui) - 2 * EDGE)}px`;
+	const p = placeFloatingBar({
+		box: o.box,
+		barWidth: (bar.offsetWidth || 270) * ui,
+		barHeight: (bar.offsetHeight || 34) * ui,
+		visible: o.visible,
+		margin: EDGE * ui,
+		gap: o.gap * ui,
+	});
+	bar.style.left = `${p.x}px`;
+	bar.style.top = `${p.y}px`;
+	return p;
+}
+
 /**
  * The part of the page a scroll container shows, in page px. The container's
  * client box leaves out its scrollbars and borders.

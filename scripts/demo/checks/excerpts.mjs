@@ -24,6 +24,8 @@ export default async function run(ctx) {
 	};
 	const centre = (sel) => ev(`(()=>{ const e=document.querySelector(${js(sel)}); if(!e) return null; const r=e.getBoundingClientRect(); return { x: r.left+r.width/2, y: r.top+r.height/2 } })()`);
 	const clickButton = async (sel, title) => {
+		// The checks run so fast that notices pile up over the page
+		await ev(`document.querySelectorAll('.notice').forEach(n=>n.remove()); true`);
 		const at = await ev(`(()=>{ const b=[...document.querySelectorAll(${js(sel)})].find(b=>b.title===${js(title)}); if(!b) return null; const r=b.getBoundingClientRect(); return { x: r.left+r.width/2, y: r.top+r.height/2 } })()`);
 		if (at) await mouse([at]);
 		return !!at;
@@ -63,8 +65,8 @@ export default async function run(ctx) {
 			const link = await until(`window.__fcClip`);
 			const [clip] = await clips();
 			if (!link?.startsWith('![[') || !link.includes(`.bnp#clip-${clip.id}`)) return `the copied link is "${link}"`;
-			await ev(`__fc.click('Save now')`);
-			await sleep(700);
+			// Nobody presses "save" before pasting: copying the link must have written the excerpt (autosave takes 2 s)
+			if (!(await until(`app.vault.adapter.read(__fc.v().file.path).then(t => t.includes(${js(clip.id)}))`, 700))) return 'the notebook was not saved when the link was copied';
 			await ev(`(async()=>{ const o=app.vault.getAbstractFileByPath(${js(NOTE)}); if(o) await app.vault.delete(o); await app.vault.create(${js(NOTE)}, ${js(`# Handout\n\n${link}\n`)}); return true })()`);
 			await ev(`__demo.show(null, { type: 'markdown', state: { file: ${js(NOTE)}, mode: 'preview' } })`);
 			if (!((await until(redIn)) > 100)) return 'the handwriting is not visible in the note';
@@ -124,7 +126,10 @@ export default async function run(ctx) {
 
 	await step('a finger moves an excerpt frame without scrolling', async () => {
 		const n = await ev(`__fc.count().strokes`);
+		const stylusOnly = await ev(`__fc.v().stylusOnlyMode`);
 		try {
+			// With "stylus only" a finger scrolls, also over a frame
+			await ev(`__fc.v().setStylusOnlyMode(false); true`);
 			const bad = await make();
 			if (bad) return bad;
 			await sleep(1500); // right after the pen, fingers count as a resting hand
@@ -143,6 +148,7 @@ export default async function run(ctx) {
 			if (Math.abs(c1.x - c0.x - 60 / zoom) > 3) return `the frame moved by ${c1.x - c0.x}, expected ${60 / zoom}`;
 			return null;
 		} finally {
+			await ev(`__fc.v().setStylusOnlyMode(${stylusOnly}); true`);
 			await clean(n);
 		}
 	});

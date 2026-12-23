@@ -1691,6 +1691,10 @@ export class DrawingView extends TextFileView {
 	private copyLink(subpath: string, message: string): void {
 		if (!this.file) return;
 		const link = this.app.fileManager.generateMarkdownLink(this.file, '', subpath);
+		// The note reads the file: a new excerpt must be in it before the link is pasted
+		if (this.hasUnsavedChanges) {
+			void this.save().catch((err) => new Notice(`${t('notice_save_error')} ${String(err)}`));
+		}
 		void navigator.clipboard.writeText(`!${link}`).then(
 			() => new Notice(message),
 			() => new Notice(`!${link}`),

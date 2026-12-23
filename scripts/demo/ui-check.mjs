@@ -198,6 +198,18 @@ async function checkTextMenus(mode) {
 	await ev(`__demo.view().selectTool('pen'); true`);
 }
 
+/** In a narrow pane (split view) every button of a bar must stay in view. */
+async function checkBarInNarrowPane(mode, sel, what) {
+	const cut = await ev(`(async()=>{
+		const v=__demo.view(), c=v.scrollContainerEl, old=c.style.cssText;
+		c.style.width='330px'; c.style.flex='none';
+		__demo.pc().refreshFloatingBars(); await new Promise(r=>setTimeout(r,150)); __demo.pc().refreshFloatingBars();
+		const p=c.getBoundingClientRect();
+		const out=[...document.querySelectorAll('${sel} button')].filter(b=>{ const r=b.getBoundingClientRect(); return r.left<p.left-1 || r.right>p.right+1 }).map(b=>b.title);
+		c.style.cssText=old; __demo.pc().refreshFloatingBars(); return out })()`);
+	if (cut.length) fail(mode, `${what} in a narrow pane: cut off ${cut.join(', ')}`);
+}
+
 async function checkLassoBar(mode) {
 	// Select everything on the page with a lasso loop, then measure the action bar
 	await ev(`__demo.view().selectTool('lasso'); true`);
@@ -214,6 +226,7 @@ async function checkLassoBar(mode) {
 		return [...b.querySelectorAll('button')].map(e=>{const cs=getComputedStyle(e); return {h:e.getBoundingClientRect().height, p:parseFloat(cs.paddingLeft)}}) })()`);
 	if (!bar) fail(mode, 'lasso action bar did not open');
 	else for (const b of bar) if (b.h > 34 || b.p > 10) fail(mode, `lasso action button ${Math.round(b.h)}px tall, ${b.p}px side padding`);
+	if (bar) await checkBarInNarrowPane(mode, '.betternotebook-lasso-floating-bar', 'lasso bar');
 	await esc();
 	await ev(`__demo.view().selectTool('pen'); true`);
 }
@@ -238,6 +251,7 @@ async function checkClipFrame(mode) {
 		if (r.buttons.length !== 3) fail(mode, `excerpt action bar has ${r.buttons.length} buttons`);
 		for (const b of r.buttons) if (b.h > 34 || b.p > 10 || b.icon < 8 || b.cut) fail(mode, `excerpt action button ${Math.round(b.h)}px tall, ${b.p}px padding, icon ${Math.round(b.icon)}px${b.cut ? ', text cut off' : ''}`);
 	}
+	await checkBarInNarrowPane(mode, '.betternotebook-clip-bar', 'excerpt bar');
 	await ev(`document.querySelector('.betternotebook-tool-dropdown-wrapper.is-active .betternotebook-tool-caret-btn')?.click(); true`);
 	await sleep(300);
 	const sw = await ev(`(()=>{ const row=document.querySelector('.is-clip-switch'); if(!row) return null; const p=row.closest('.betternotebook-lasso-popover').getBoundingClientRect(), t=row.querySelector('.betternotebook-lasso-filter-label'), k=row.querySelector('.betternotebook-switch').getBoundingClientRect(); return { inside: k.right<=p.right && k.left>t.getBoundingClientRect().right-1 && p.bottom<=innerHeight, w:k.width } })()`);
@@ -288,7 +302,10 @@ try {
 		await ev(`app.emulateMobile(${mode === 'tablet'}); true`);
 		await sleep(2500);
 		if (mode === 'tablet') await ev(`document.body.classList.add('is-tablet'); document.body.classList.remove('is-phone'); true`);
-		await ev(`(async()=>{ const f=app.vault.getFiles().find(f=>/Geometry\\.bnp$/.test(f.path)); await app.workspace.getLeaf(false).openFile(f); return true })()`);
+		await ev(`(async()=>{ const f=app.vault.getFiles().find(f=>/Geometry\\.bnp$/.test(f.path)); const leaf=app.workspace.getLeaf(false); await leaf.openFile(f);
+			// A recording can leave a split view behind, too narrow for these checks: keep one pane
+			const rest=[]; app.workspace.iterateAllLeaves(l=>{ if (l!==leaf && l.getRoot()===app.workspace.rootSplit) rest.push(l) }); rest.forEach(l=>l.detach());
+			return app.workspace.rootSplit.children.length })()`);
 		await sleep(1500);
 		await install(s);
 		await ev(HELPERS);

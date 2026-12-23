@@ -18,6 +18,7 @@ function rig(always = true) {
 	page.strokes = [stroke('in', 120, 150), stroke('locked', 120, 170, { isLocked: true }), stroke('out', 500, 500)];
 	const root = new FakeElement();
 	const links: PageClip[] = [];
+	let visible = { minX: 0, minY: 0, maxX: 794, maxY: 1123 };
 	let depth = 0;
 	let snap: ReturnType<NotebookEngine['snapshotPage']> = null;
 	const layer = new ClipLayer(root as unknown as HTMLElement, page, {
@@ -31,6 +32,7 @@ function rig(always = true) {
 		copyLink: (c) => links.push(c),
 		rename: (_c, done) => done('Trick'),
 		onSelect: () => {},
+		visibleArea: () => visible,
 	});
 	layer.setAlwaysShown(always);
 	layer.setLassoActive(true);
@@ -39,7 +41,7 @@ function rig(always = true) {
 	const one = (cls: string) => root.findAll(cls)[0]!;
 	const bar = (icon: string) => root.findAll('betternotebook-lasso-action-btn').find((b) => b.dataset.action === icon)!;
 	const undoSteps = () => { let n = 0; while (engine.undo()) n++; return n; };
-	return { engine, page, root, layer, links, fire, one, bar, undoSteps, open: () => depth, points: (id: string) => page.strokes.find((s) => s.id === id)!.points[0]! };
+	return { view: (v: typeof visible) => { visible = v; }, engine, page, root, layer, links, fire, one, bar, undoSteps, open: () => depth, points: (id: string) => page.strokes.find((s) => s.id === id)!.points[0]! };
 }
 const RECT = { minX: 100, minY: 100, maxX: 300, maxY: 200 };
 
@@ -206,6 +208,21 @@ describe('excerpt frames', () => {
 		r.layer.createFrom({ minX: 700, minY: 100, maxX: 1100, maxY: 200 });
 		const c = r.page.clips[1]!;
 		assert.deepEqual([c.x, c.width], [700, 94]);
+	});
+
+	it('keeps the bar inside the visible part of the page and lets it wrap', () => {
+		const r = rig();
+		r.view({ minX: 0, minY: 0, maxX: 90, maxY: 1000 });
+		r.layer.setZoom(0.5);
+		r.layer.createFrom(RECT);
+		const bar = r.one('betternotebook-clip-bar');
+		assert.equal(bar.style.maxWidth, '29px', '90 page px at 50 % are 45 px on screen, less the margins');
+		r.view({ minX: 0, minY: 0, maxX: 794, maxY: 1123 });
+		r.layer.setZoom(1);
+		// 100 px wide in the fake DOM: next to the left edge it stops at margin + half its width
+		r.page.clips = [{ ...r.page.clips![0]!, x: 0, width: 30 }];
+		r.layer.refreshBar();
+		assert.equal(bar.style.left, '58px');
 	});
 
 	it('shows frames always, or only with the lasso', () => {

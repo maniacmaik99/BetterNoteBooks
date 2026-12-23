@@ -1968,6 +1968,10 @@ input.betternotebook-hidden-input,
 }
 
 .betternotebook-lasso-floating-bar {
+	/* Not the room right of `left`: placement sets max-width, then the buttons wrap */
+	width: max-content;
+	flex-wrap: wrap;
+	justify-content: center;
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
@@ -1983,6 +1987,10 @@ input.betternotebook-hidden-input,
 }
 
 :is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-lasso-action-btn {
+	/* A label longer than a very narrow view is cut inside its button, not at the edge of the view */
+	max-width: 100%;
+	min-width: 0;
+	overflow: hidden;
 	background: transparent;
 	border: none;
 	cursor: pointer;

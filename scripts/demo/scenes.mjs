@@ -360,7 +360,7 @@ export const scenes = {
 		s.viewport = { width: 1180, height: 700 };
 		const press = (el) => s.evaluate(`(() => { const el = ${el}; const r = el.getBoundingClientRect(); __demo.cursor(r.left + r.width / 2, r.top + r.height / 2, 'press'); el.click(); return true; })()`);
 		/** Types text at the end of the note, or pastes the copied link. */
-		const append = (js) => s.evaluate(`(() => { const e = app.workspace.getLeavesOfType('markdown')[0].view.editor; e.setCursor(e.lastLine(), 1e6); e.replaceSelection(${js}); e.setCursor(e.lastLine(), 1e6); return true; })()`);
+		const append = (js) => s.evaluate(`(() => { const e = app.workspace.getLeavesOfType('markdown')[0].view.editor; const end = () => e.setCursor(e.lastLine(), e.getLine(e.lastLine()).length); end(); e.replaceSelection(${js}); end(); return true; })()`);
 		const keys = (k) => s.evaluate(`(() => { const r = app.workspace.getLeavesOfType('markdown')[0].view.contentEl.getBoundingClientRect(); __demo.keys(${JSON.stringify(k)}, r.left + 60, r.top + r.height * 0.45); return true; })()`);
 		try {
 			await notebook(s, 'Mathematics/Linear Algebra', { sidebar: false, zoom: 0.85 });
@@ -393,12 +393,25 @@ export const scenes = {
 			await frame(6);
 			await press(embed);
 			await sleep(300);
-			await frame(14);
+			await frame(10);
 			await keys('Ctrl + V');
+			await frame(6);
 			await append(`require('electron').clipboard.readText()`);
 			await sleep(900);
 			await frame(12);
 			await keys('');
+			// Drag a corner: the note shows more of the page
+			const corner = await pageOf(s, '.betternotebook-clip-overlay .role-br');
+			await s.evaluate(`(() => { const h = document.querySelector('.betternotebook-clip-overlay .role-br'); window.__grab = (type, p) => { const c = __demo.toClient(p); __demo.cursor(c.x, c.y, 'pen'); h.dispatchEvent(new PointerEvent(type, { pointerId: 77, pointerType: 'pen', button: 0, buttons: 1, clientX: c.x, clientY: c.y, bubbles: true, cancelable: true })); return true; }; return __grab('pointerdown', ${JSON.stringify(corner)}); })()`);
+			for (let k = 1; k <= 10; k++) {
+				await s.evaluate(`__grab('pointermove', ${JSON.stringify({ x: corner.x + 4 * k, y: corner.y + 5.5 * k })})`);
+				await frame();
+			}
+			await s.evaluate(`__grab('pointerup', ${JSON.stringify({ x: corner.x + 40, y: corner.y + 55 })})`);
+			await s.evaluate(`__demo.btn('Save now')?.click(); true`);
+			await sleep(900);
+			await frame(12);
+			await s.evaluate(`__demo.view().selectTool('pen'); true`);
 			// The whole page works the same way
 			await append(`'\\n\\nThe whole page:\\n\\n'`);
 			await frameView(s, { sidebar: true, zoom: 0.7 });
@@ -419,7 +432,7 @@ export const scenes = {
 			// Keep writing inside the frame: both follow once the notebook saves
 			await frameView(s, { sidebar: false, zoom: 0.85 });
 			await s.evaluate(`__demo.view().selectTool('pen'); __demo.view().selectColor('#1a56db'); true`);
-			await write(s, frame, 'k = 1, k = 3', 270, 270, { seed: 6, size: 22, perFrame: 14 });
+			await write(s, frame, 'k = 1,  k = 3', 90, 368, { seed: 6, perFrame: 14 });
 			await s.evaluate(`__demo.cursor(-50, -50, 'hide'); true`);
 			for (let k = 0; k < 40; k++) await frame();
 			await frame(12);
