@@ -209,3 +209,54 @@ describe('Lasso Geometry Utils', () => {
 		});
 	});
 });
+
+describe('lasso takes what is mostly inside', () => {
+	const box = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
+	const loop = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
+	const both = (s: Stroke) => [
+		isStrokeSelectedByLasso(s, [], 'rectangle', box),
+		isStrokeSelectedByLasso(s, loop, 'freehand', box),
+	];
+	const pen = { color: '#000', width: 2, tool: 'pen' as const, smoothing: 0 };
+	const line = (x0: number, x1: number): Stroke => ({
+		id: 'l', points: [], style: pen,
+		shape: { type: 'line', isClosed: false, handles: [{ id: 'a', x: x0, y: 50, role: 'start' }, { id: 'b', x: x1, y: 50, role: 'end' }] },
+	});
+	const poly = (type: 'triangle' | 'rectangle', pts: [number, number][]): Stroke => ({
+		id: 'p', points: [], style: pen,
+		shape: { type, isClosed: true, handles: pts.map(([x, y], i) => ({ id: `h${i}`, x, y, role: 'corner' as const })) },
+	});
+	const raw = (pts: [number, number][]): Stroke => ({
+		id: 'r', style: pen, points: pts.map(([x, y], i) => ({ x, y, pressure: 0.5, time: i })),
+	});
+
+	it('takes a line that is 65 % inside, not one that is half inside', () => {
+		assert.deepEqual(both(line(35, 135)), [true, true]);
+		assert.deepEqual(both(line(50, 150)), [false, false]);
+	});
+
+	it('takes a triangle whose tip sticks out', () => {
+		assert.deepEqual(both(poly('triangle', [[10, 90], [90, 90], [50, -10]])), [true, true]);
+	});
+
+	it('takes a short stroke with two of three points inside', () => {
+		assert.deepEqual(both(raw([[40, 50], [90, 50], [115, 50]])), [true, true]);
+		assert.deepEqual(both(raw([[90, 50], [150, 50], [190, 50]])), [false, false]);
+	});
+
+	it('still takes a square with three corners inside', () => {
+		const cut = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 0, y: 100 }];
+		const square = poly('rectangle', [[5, 5], [90, 5], [90, 90], [5, 90]]);
+		assert.equal(isStrokeSelectedByLasso(square, cut, 'freehand', box), true);
+	});
+
+	it('still takes a circle that is half inside', () => {
+		const circle: Stroke = { id: 'c', points: [], style: pen, shape: { type: 'circle', isClosed: true, handles: [], center: { x: 96, y: 50 }, radiusX: 40, radiusY: 40 } };
+		assert.deepEqual(both(circle), [true, true]);
+	});
+
+	it('takes a dot only when it is inside', () => {
+		assert.deepEqual(both(raw([[50, 50]])), [true, true]);
+		assert.deepEqual(both(raw([[150, 50]])), [false, false]);
+	});
+});

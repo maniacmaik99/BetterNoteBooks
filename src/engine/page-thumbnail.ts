@@ -198,6 +198,8 @@ export function drawWholePage(
 	thin: boolean,
 	/** Rendered PDF page for background 'pdf' (null: not rendered yet). */
 	pdf: CanvasImageSource | null = null,
+	/** Shows the page from this point on (an excerpt); the canvas size decides how much. */
+	view?: { x: number; y: number; hidePattern: boolean },
 ): void {
 	const dims = pageDimensions(page);
 	ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -205,9 +207,9 @@ export function drawWholePage(
 	ctx.globalCompositeOperation = 'source-over';
 	ctx.fillStyle = '#ffffff';
 	ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-	ctx.setTransform(scale, 0, 0, scale, 0, 0);
+	ctx.setTransform(scale, 0, 0, scale, -(view?.x ?? 0) * scale || 0, -(view?.y ?? 0) * scale || 0);
 	const all = { minX: 0, minY: 0, maxX: dims.width, maxY: dims.height };
-	drawBackgroundPattern(ctx, page.background, dims.width, dims.height, all);
+	if (!view?.hidePattern) drawBackgroundPattern(ctx, page.background, dims.width, dims.height, all);
 	if (page.background === 'pdf' && pdf) ctx.drawImage(pdf, 0, 0, dims.width, dims.height);
 
 	if (page.background === 'image' && page.backgroundImage) {

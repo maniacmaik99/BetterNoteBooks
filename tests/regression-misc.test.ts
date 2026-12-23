@@ -79,6 +79,7 @@ describe('regression: settings defaults and loading', () => {
 			mouseRightAction: 'radial',
 			toolbarHidden: false,
 			showPageThumbnails: true,
+			showClips: true,
 			storeImagesAsFiles: true,
 			textDefaults: { font: 'default', size: 12, preset: 'plain' },
 		});

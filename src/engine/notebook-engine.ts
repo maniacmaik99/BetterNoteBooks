@@ -4,6 +4,7 @@ import {
 	Stroke,
 	PageImage,
 	PageText,
+	PageClip,
 	PageFormat,
 	PageOrientation,
 	PageBackground,
@@ -12,6 +13,7 @@ import {
 } from '../types';
 import { t } from '../i18n';
 import { closestFormat } from '../utils/geometry';
+import { copyClips, sanitizeClips } from '../clips/page-clips';
 import { sanitizeTexts } from '../text/text-sanitize';
 
 export function getPageDisplayName(page: NotebookPage): string {
@@ -39,6 +41,7 @@ export interface PageSnapshot {
 	strokes: Stroke[];
 	images: PageImage[];
 	texts: PageText[];
+	clips: PageClip[];
 }
 
 export type NotebookAction =
@@ -206,6 +209,7 @@ export class NotebookEngine {
 				...structuredClone(t),
 				id: `text_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
 			})),
+			...(page.clips ? { clips: copyClips(page.clips) } : {}),
 			...(page.pdf ? { pdf: { ...page.pdf } } : {}),
 			...(page.size ? { size: { ...page.size } } : {}),
 			id: `page_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -280,6 +284,7 @@ export class NotebookEngine {
 			strokes: page.strokes.slice(),
 			images: page.images.slice(),
 			texts: (page.texts ?? []).slice(),
+			clips: (page.clips ?? []).slice(),
 		};
 	}
 
@@ -290,7 +295,8 @@ export class NotebookEngine {
 		if (
 			sameItems(before.strokes, after.strokes) &&
 			sameItems(before.images, after.images) &&
-			sameItems(before.texts, after.texts)
+			sameItems(before.texts, after.texts) &&
+			sameItems(before.clips, after.clips)
 		) {
 			return false;
 		}
@@ -321,6 +327,7 @@ export class NotebookEngine {
 		page.strokes = snap.strokes.slice();
 		page.images = snap.images.slice();
 		page.texts = snap.texts.slice();
+		if (page.clips || snap.clips.length > 0) page.clips = snap.clips.slice();
 	}
 
 	// ----------------------------------------------------
@@ -476,6 +483,7 @@ export class NotebookEngine {
 			if (p.backgroundImage && typeof p.backgroundImage.src !== 'string') p.backgroundImage.src = '';
 			// A crafted or damaged box must not break rendering or the export
 			if (p.texts !== undefined) p.texts = sanitizeTexts(p.texts);
+			if (p.clips !== undefined) p.clips = sanitizeClips(p.clips);
 			if (!p.pageNumber) p.pageNumber = i + 1;
 		}
 		return parsed;

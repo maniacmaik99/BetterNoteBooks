@@ -198,6 +198,18 @@ async function checkTextMenus(mode) {
 	await ev(`__demo.view().selectTool('pen'); true`);
 }
 
+/** In a narrow pane (split view) every button of a bar must stay in view. */
+async function checkBarInNarrowPane(mode, sel, what) {
+	const cut = await ev(`(async()=>{
+		const v=__demo.view(), c=v.scrollContainerEl, old=c.style.cssText;
+		c.style.width='330px'; c.style.flex='none';
+		__demo.pc().refreshFloatingBars(); await new Promise(r=>setTimeout(r,150)); __demo.pc().refreshFloatingBars();
+		const p=c.getBoundingClientRect();
+		const out=[...document.querySelectorAll('${sel} button')].filter(b=>{ const r=b.getBoundingClientRect(); return r.left<p.left-1 || r.right>p.right+1 }).map(b=>b.title);
+		c.style.cssText=old; __demo.pc().refreshFloatingBars(); return out })()`);
+	if (cut.length) fail(mode, `${what} in a narrow pane: cut off ${cut.join(', ')}`);
+}
+
 async function checkLassoBar(mode) {
 	// Select everything on the page with a lasso loop, then measure the action bar
 	await ev(`__demo.view().selectTool('lasso'); true`);
@@ -214,8 +226,40 @@ async function checkLassoBar(mode) {
 		return [...b.querySelectorAll('button')].map(e=>{const cs=getComputedStyle(e); return {h:e.getBoundingClientRect().height, p:parseFloat(cs.paddingLeft)}}) })()`);
 	if (!bar) fail(mode, 'lasso action bar did not open');
 	else for (const b of bar) if (b.h > 34 || b.p > 10) fail(mode, `lasso action button ${Math.round(b.h)}px tall, ${b.p}px side padding`);
+	if (bar) await checkBarInNarrowPane(mode, '.betternotebook-lasso-floating-bar', 'lasso bar');
 	await esc();
 	await ev(`__demo.view().selectTool('pen'); true`);
+}
+
+async function checkClipFrame(mode) {
+	// The frame of an excerpt: label, handles and action bar, and the switch in the lasso menu
+	await ev(`(()=>{ navigator.clipboard.writeText = async () => {}; __demo.view().selectTool('lasso'); __demo.pc().clipLayer.createFrom({minX:120,minY:260,maxX:420,maxY:380}); return true })()`);
+	await sleep(300);
+	const r = await ev(`(()=>{
+		const box = (e) => { const b=e.getBoundingClientRect(); return { l:b.left, t:b.top, r:b.right, b:b.bottom, h:b.height, w:b.width } };
+		const bar = document.querySelector('.betternotebook-clip-bar'), label = document.querySelector('.betternotebook-clip-label');
+		if (!bar || !label) return null;
+		return { bar: box(bar), label: box(label), frame: box(document.querySelector('.betternotebook-clip-frame')), handles: document.querySelectorAll('.betternotebook-clip-overlay .betternotebook-lasso-handle').length,
+			buttons: [...bar.querySelectorAll('button')].map((e) => ({ h: box(e).h, p: parseFloat(getComputedStyle(e).paddingLeft), icon: box(e.querySelector('svg')).w, cut: e.scrollWidth > e.clientWidth + 1 })) };
+	})()`);
+	if (!r) fail(mode, 'excerpt frame has no label or action bar');
+	else {
+		if (r.handles !== 4) fail(mode, `excerpt frame has ${r.handles} handles`);
+		if (r.label.h < 14 || r.label.h > 26) fail(mode, `excerpt label is ${Math.round(r.label.h)}px tall`);
+		if (Math.abs(r.label.l - r.frame.l) > 2 || Math.abs(r.label.b - r.frame.t) > 2) fail(mode, 'excerpt label does not sit on the top left corner');
+		if (r.bar.b > r.label.t + 1 && r.bar.t < r.label.b) fail(mode, 'excerpt action bar covers the label');
+		if (r.buttons.length !== 3) fail(mode, `excerpt action bar has ${r.buttons.length} buttons`);
+		for (const b of r.buttons) if (b.h > 34 || b.p > 10 || b.icon < 8 || b.cut) fail(mode, `excerpt action button ${Math.round(b.h)}px tall, ${b.p}px padding, icon ${Math.round(b.icon)}px${b.cut ? ', text cut off' : ''}`);
+	}
+	await checkBarInNarrowPane(mode, '.betternotebook-clip-bar', 'excerpt bar');
+	await ev(`document.querySelector('.betternotebook-tool-dropdown-wrapper.is-active .betternotebook-tool-caret-btn')?.click(); true`);
+	await sleep(300);
+	const sw = await ev(`(()=>{ const row=document.querySelector('.is-clip-switch'); if(!row) return null; const p=row.closest('.betternotebook-lasso-popover').getBoundingClientRect(), t=row.querySelector('.betternotebook-lasso-filter-label'), k=row.querySelector('.betternotebook-switch').getBoundingClientRect(); return { inside: k.right<=p.right && k.left>t.getBoundingClientRect().right-1 && p.bottom<=innerHeight, w:k.width } })()`);
+	if (!sw) fail(mode, 'lasso menu has no switch for excerpt frames');
+	else if (!sw.inside || sw.w < 20) fail(mode, 'the switch for excerpt frames does not fit the lasso menu');
+	await esc();
+	await ev(`(()=>{ delete navigator.clipboard.writeText; const v=__demo.view(); v.historyStep(false); const p=__demo.pc().page; if (!p.clips?.length) delete p.clips; v.selectTool('pen'); return true })()`);
+	if (await ev(`!!__demo.pc().page.clips`)) fail(mode, 'undo left the excerpt frame on the page');
 }
 
 async function checkLongPress(mode) {
@@ -258,7 +302,10 @@ try {
 		await ev(`app.emulateMobile(${mode === 'tablet'}); true`);
 		await sleep(2500);
 		if (mode === 'tablet') await ev(`document.body.classList.add('is-tablet'); document.body.classList.remove('is-phone'); true`);
-		await ev(`(async()=>{ const f=app.vault.getFiles().find(f=>/Geometry\\.bnp$/.test(f.path)); await app.workspace.getLeaf(false).openFile(f); return true })()`);
+		await ev(`(async()=>{ const f=app.vault.getFiles().find(f=>/Geometry\\.bnp$/.test(f.path)); const leaf=app.workspace.getLeaf(false); await leaf.openFile(f);
+			// A recording can leave a split view behind, too narrow for these checks: keep one pane
+			const rest=[]; app.workspace.iterateAllLeaves(l=>{ if (l!==leaf && l.getRoot()===app.workspace.rootSplit) rest.push(l) }); rest.forEach(l=>l.detach());
+			return app.workspace.rootSplit.children.length })()`);
 		await sleep(1500);
 		await install(s);
 		await ev(HELPERS);
@@ -267,6 +314,7 @@ try {
 		await checkToolPopovers(mode);
 		await checkTextMenus(mode);
 		await checkLassoBar(mode);
+		await checkClipFrame(mode);
 		await checkRightClick(mode);
 		await checkLongPress(mode);
 		// The check only looks: it must not leave strokes, text boxes or shapes behind on the demo page

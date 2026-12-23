@@ -520,7 +520,7 @@ async function run() {
 
 	// Groups drafted per area (scripts/demo/checks/)
 	const ctx = { ev, s, sleep, esc, key, chord, command, step, selectToolByButton, openToolMenu, install, HELPERS, PATH, NAME };
-	for (const group of ['lasso-text', 'images-input', 'pages-files']) {
+	for (const group of ['lasso-text', 'excerpts', 'images-input', 'pages-files']) {
 		const mod = await import(`./checks/${group}.mjs`);
 		await mod.default(ctx);
 	}

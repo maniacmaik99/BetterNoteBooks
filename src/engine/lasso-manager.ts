@@ -36,6 +36,7 @@ import { createRotateButton, placeRotateButton, ROTATE_BUTTON_OFFSET } from './r
 import { invalidateStrokeCache, unionRect } from './stroke-renderer';
 import { cloneStroke, cloneImage } from '../utils/clone';
 import { hitTestBox, Layout, layoutText, Measure } from '../text/text-layout';
+import { placeBarElement } from '../utils/floating-bar';
 import { shareLayout } from '../text/layout-cache';
 import { textBoxBounds } from '../text/text-render';
 
@@ -63,6 +64,10 @@ export interface LassoManagerCallbacks {
 	getCanvasPoint: (e: PointerEvent) => { x: number; y: number };
 	/** Layout of a text box with the page's measure and font stack. */
 	textLayout?: (t: PageText) => Layout;
+	/** The part of the page that is on screen, page px. */
+	visibleArea?: () => BoundingBox;
+	/** Frames the selected area as an excerpt for a note. */
+	embedSelection?: (area: BoundingBox) => void;
 }
 
 export interface ActiveLassoSelection {
@@ -911,17 +916,17 @@ export class LassoManager {
 			placeRotateButton(this.rotateButtonEl, { x: (b.minX + b.maxX) / 2, y: b.minY - ROTATE_BUTTON_OFFSET * ui }, 0);
 		}
 		if (this.floatingBarEl) {
-			const barHeight = 36 * ui;
-			// Room for the rotate button between box and bar
-			const gap = (this.rotateButtonEl ? 12 + 36 : 12) * ui;
-			const isAbove = b.minY - barHeight - gap >= 10 * ui;
-			const barTop = isAbove ? b.minY - gap : b.maxY + 12 * ui;
-			const barLeft = Math.max(10 * ui, b.minX + width / 2);
-
-			this.floatingBarEl.style.top = `${barTop}px`;
-			this.floatingBarEl.style.left = `${barLeft}px`;
-			this.floatingBarEl.toggleClass('is-above', isAbove);
+			// The rotate button sits between box and bar
+			const box = { ...b, minY: b.minY - (this.rotateButtonEl ? 36 : 0) * ui };
+			const visible = this.callbacks.visibleArea?.() ?? { minX: 0, minY: 0, maxX: Infinity, maxY: Infinity };
+			const p = placeBarElement(this.floatingBarEl, { box, visible, zoom: this.zoom, gap: 12 });
+			this.floatingBarEl.toggleClass('is-above', !p.below);
 		}
+	}
+
+	/** Keeps the bar in view, e.g. after the notebook scrolled. */
+	public refreshBar(): void {
+		if (this.floatingBarEl) this.updateSelectionBoxPosition();
 	}
 
 	private renderFloatingBar(): void {
@@ -969,6 +974,22 @@ export class LassoManager {
 			e.stopPropagation();
 			this.copySelectionToClipboard();
 		});
+
+		// Before "Paste", which comes and goes: this button keeps its place
+		if (this.callbacks.embedSelection) {
+			const embedBtn = this.floatingBarEl.createEl('button', {
+				cls: 'betternotebook-lasso-action-btn',
+				title: t('lasso_embed_note'),
+			});
+			setIcon(embedBtn, 'link');
+			embedBtn.createSpan({ text: t('lasso_embed_note') });
+			embedBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+			embedBtn.addEventListener('click', (e) => {
+				e.stopPropagation();
+				const area = this.activeSelection?.bbox;
+				if (area) this.callbacks.embedSelection?.({ ...area });
+			});
+		}
 
 		// 3b. Paste Button (if clipboard has items)
 		if (LassoManager.clipboard) {

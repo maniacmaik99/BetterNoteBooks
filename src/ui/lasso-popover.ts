@@ -13,6 +13,9 @@ export interface LassoPopoverOptions {
 	currentStyle: StrokeStyle;
 	onModeChange: (mode: LassoSelectionMode) => void;
 	onFilterChange: (filter: LassoFilterSettings) => void;
+	/** Whether the frames of excerpts show with every tool. */
+	clipsShown: boolean;
+	onClipsShownChange: (shown: boolean) => void;
 	onPaste: () => void;
 	onClose: () => void;
 }
@@ -248,6 +251,23 @@ export class LassoPopover {
 				this.render();
 			});
 		}
+
+		// Frames of excerpts: always, or only with the lasso
+		this.popoverEl.createDiv({ cls: 'betternotebook-lasso-popover-divider' });
+		const shown = this.options.clipsShown;
+		const clipRow = this.popoverEl.createDiv({ cls: 'betternotebook-lasso-filter-row is-clip-switch' });
+		const clipLeft = clipRow.createDiv({ cls: 'betternotebook-lasso-filter-row-left' });
+		setIcon(clipLeft.createSpan({ cls: 'betternotebook-lasso-filter-icon' }), 'link');
+		clipLeft.createSpan({ cls: 'betternotebook-lasso-filter-label', text: t('clip_always_show') });
+		clipRow
+			.createDiv({ cls: `betternotebook-switch ${shown ? 'is-checked' : ''}` })
+			.createDiv({ cls: 'betternotebook-switch-thumb' });
+		clipRow.addEventListener('click', (e) => {
+			e.stopPropagation();
+			this.options.clipsShown = !shown;
+			this.options.onClipsShownChange(!shown);
+			this.render();
+		});
 
 		// 3. Clipboard Paste Action (if clipboard has items)
 		if (LassoManager.hasClipboardContent()) {

@@ -95,10 +95,15 @@ A sidebar shows every page as a thumbnail. You can group pages into topics and s
 
 ### Your handwriting in Markdown notes
 
-Put any notebook page into a normal Markdown note. Long-press or right-click the page in the sidebar, choose **Copy embed link** and paste it into the note. There is no syntax to remember. The page in the note updates as you keep writing in the notebook, and selecting it opens the notebook at that page.
+Writing a handout and want your handwritten explanation right between the typed text? Put a part of a page, or the whole page, into any Markdown note:
+
+- **A part of a page**: circle it with the lasso, choose **Embed in note** and paste the link into your note. A frame on the page shows exactly what the note displays. Drag the frame's label to move it together with its contents, or drag a corner to change the area. The lasso menu can hide the frames while you write.
+- **A whole page**: long-press or right-click the page in the sidebar, choose **Copy embed link** and paste it into your note.
+
+There is no syntax to remember. The note updates as you keep writing in the notebook, selecting the handwriting opens the notebook at that place, and everything is included when you export the note to PDF.
 
 <p align="center">
-  <img src="docs/media/embed.gif" alt="Copying a page's embed link from the sidebar, pasting it into a note, then writing more on the page while the note updates" width="800">
+  <img src="docs/media/embed.gif" alt="Typing an ordinary Obsidian note, circling a formula in the notebook next to it, pasting it between the typed text, and the note updating as more is written" width="800">
 </p>
 
 ### Your language
@@ -143,7 +148,7 @@ BetterNoteBooks works entirely offline. Notebooks (`.bnp`) and the images you ad
 
 ## Roadmap
 
-- **Links from notebook pages to notes**: link handwriting on a page to a Markdown note and jump between them.
+- **Study tape**: cover parts of a page with a strip of tape and tap it to reveal what is underneath.
 
 Ideas and bug reports are welcome in the [issues](https://github.com/maniacmaik99/BetterNoteBooks/issues).
 

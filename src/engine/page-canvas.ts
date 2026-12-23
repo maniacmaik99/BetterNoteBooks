@@ -40,6 +40,7 @@ import {
 	RenderQuality,
 	DrawingTool,
 	PenButtonAction,
+	PageClip,
 	PageText,
 	TextDefaults,
 	DEFAULT_TEXT_DEFAULTS,
@@ -69,6 +70,7 @@ import {
 	strokeBoundsPadding,
 	invalidateStrokeCache,
 } from './stroke-renderer';
+import { ClipLayer } from './clip-layer';
 import { notePenActivity } from './palm-rejection';
 import { cloneStroke, cloneImage } from '../utils/clone';
 import { t } from '../i18n';
@@ -114,6 +116,9 @@ export interface PageCanvasEvents {
 	getInkSettings?: () => InkSettings;
 	/** Font, size and design for new text boxes (Text tool options). */
 	getTextDefaults?: () => TextDefaults;
+	/** Copies the link that shows an excerpt in a note. */
+	onCopyClipLink?: (clip: PageClip) => void;
+	onRenameClip?: (clip: PageClip, done: (name: string) => void) => void;
 }
 
 /**
@@ -153,6 +158,7 @@ export class PageCanvas {
 	private shapeOverlayEl: HTMLElement;
 	private shapeLockOverlayEl: HTMLElement;
 	private lassoManager: LassoManager;
+	private clipLayer: ClipLayer;
 	private events: PageCanvasEvents;
 	private app?: App;
 
@@ -265,7 +271,9 @@ export class PageCanvas {
 
 		this.pageEl = parentContainer.createDiv({
 			cls: 'betternotebook-page',
-			attr: { 'data-page-id': page.id },
+			// Obsidian mobile opens its sidebar on a swipe; it leaves out canvases, but not the frames,
+			// boxes and handles on top of them
+			attr: { 'data-page-id': page.id, 'data-ignore-swipe': 'true' },
 		});
 
 		const pageHeader = this.pageEl.createDiv({ cls: 'betternotebook-page-header' });
@@ -308,7 +316,31 @@ export class PageCanvas {
 			getColors: () => this.events.getCustomColors?.() ?? [],
 			getCanvasPoint: (e) => this.getCanvasPoint(e),
 			textLayout: (t) => boxLayout(t, this.measureText(), this.textStack()),
+			visibleArea: () => this.visiblePageArea(),
+			embedSelection: (area) => this.clipLayer.createFrom(area),
 		});
+
+		this.clipLayer = new ClipLayer(this.pageEl, this.page, {
+			dims: () => ({ width: this.cssWidth, height: this.cssHeight }),
+			beginEdit: () => this.beginEdit(),
+			endEdit: () => this.endEdit(),
+			visibleArea: () => this.visiblePageArea(),
+			toPage: (e) => this.getCanvasPoint(e),
+			requestRedraw: (rect) => this.requestRedraw(rect),
+			renderImages: () => this.renderImages(),
+			layoutOf: (x) => boxLayout(x, this.measureText(), this.textStack()),
+			copyLink: (clip) => this.events.onCopyClipLink?.(clip),
+			rename: (clip, done) => this.events.onRenameClip?.(clip, done),
+			onSelect: () => {
+				this.lassoManager.clearSelection();
+				this.deselectAllImages();
+				if (this.activeShapeStroke) this.clearActiveShape();
+			},
+			onRemoved: () => new Notice(t('clip_removed'), 5000),
+			ignores: (e) =>
+				e.pointerType === 'touch' && (this.stylusOnlyMode || (this.events.isTouchIgnored?.(e.pointerId) ?? false)),
+		});
+		this.clipLayer.setLassoActive(initialStyle.tool === 'lasso');
 
 		this.textController = new TextBoxController({
 			page: () => this.page,
@@ -391,6 +423,7 @@ export class PageCanvas {
 			this.lassoManager.clearSelection();
 		}
 		if (style.tool) {
+			this.clipLayer.setLassoActive(style.tool === 'lasso');
 			this.pageEl.toggleClass('is-text-tool', style.tool === 'text');
 			if (style.tool !== 'text') this.textController.commit();
 		}
@@ -401,6 +434,7 @@ export class PageCanvas {
 		if (this.floatingBarEl) this.updateFloatingBarPosition();
 		this.updateImageBarPosition();
 		this.lassoManager.setZoom(this.currentZoom);
+		this.clipLayer.setZoom(this.currentZoom);
 		this.textController.refreshChrome();
 		if (!this.events.isGestureActive?.()) {
 			this.updateResolution();
@@ -409,6 +443,15 @@ export class PageCanvas {
 
 	public setZoomAdaptive(enabled: boolean): void {
 		this.zoomAdaptive = enabled;
+	}
+
+	/** Frames of excerpts: with every tool, or only with the lasso. */
+	public setClipsShown(always: boolean): void {
+		this.clipLayer.setAlwaysShown(always);
+	}
+
+	public flashClip(id: string): void {
+		this.clipLayer.flash(id);
 	}
 
 	public setStylusOnlyMode(enabled: boolean): void {
@@ -429,6 +472,7 @@ export class PageCanvas {
 		this.pageEl.style.height = `${this.cssHeight}px`;
 		this.applyCssSize(this.canvas);
 		if (this.liveCanvas) this.applyCssSize(this.liveCanvas);
+		this.clipLayer.render();
 		this.needsFullRedraw = true;
 		this.updateResolution(true);
 	}
@@ -593,6 +637,8 @@ export class PageCanvas {
 
 	/** Ends text editing on this page (tool change, undo). */
 	public commitText(): void {
+		// Undo, redo and closing also end a frame that is being dragged
+		this.clipLayer.finishGesture();
 		this.textController.commit();
 	}
 
@@ -649,6 +695,7 @@ export class PageCanvas {
 		this.textController.commit();
 		this.clearActiveShape();
 		this.lassoManager.clearSelection();
+		this.clipLayer.render();
 		this.renderImages();
 		this.renderShapeLockBadges();
 		this.requestRedraw(null);
@@ -925,6 +972,7 @@ export class PageCanvas {
 		// Commit an open text box first; the redraw it requests is cancelled below
 		this.textController.destroy();
 		this.clearLongPress();
+		this.clipLayer.destroy();
 		this.stopTouchEnds?.();
 		this.stopTouchEnds = null;
 		this.clearHoldTimer();
@@ -1057,6 +1105,7 @@ export class PageCanvas {
 
 		const { x, y } = this.getCanvasPoint(e);
 		this.lastMovePoint = { x, y };
+		if (this.clipLayer.hasSelection()) this.clipLayer.select(null);
 
 		// Any other tool ends text editing
 		if (this.currentStyle.tool !== 'text' && this.textController.isEditing()) this.textController.commit();
@@ -1454,6 +1503,8 @@ export class PageCanvas {
 	};
 
 	public cancelCurrentStroke(): void {
+		// A pinch that began on a frame: keep what was moved so far as one step
+		this.clipLayer.finishGesture();
 		// A pinch or pan that began with a finger on the page is no text-tool tap
 		this.textController.cancelGesture();
 		this.clearLassoHoldTimer();
@@ -2440,6 +2491,8 @@ export class PageCanvas {
 	public refreshFloatingBars(): void {
 		this.updateFloatingBarPosition();
 		this.updateImageBarPosition();
+		this.lassoManager.refreshBar();
+		this.clipLayer.refreshBar();
 		this.textController.refreshChrome();
 	}
 

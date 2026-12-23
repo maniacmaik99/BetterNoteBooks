@@ -37,6 +37,7 @@ import { ExportModal } from './export-modal';
 import { patternLabel } from './page-patterns';
 import { VaultImageModal } from './vault-image-modal';
 import { findEmbeddedPage } from './page-embed';
+import { clipSubpath, findClip } from '../clips/page-clips';
 import { ImageFiles, downscaleImage, mimeForExtension } from '../storage/image-files';
 import { ZoomController } from './zoom-controller';
 import { PromptModal } from './prompt-modal';
@@ -1468,6 +1469,8 @@ export class DrawingView extends TextFileView {
 				},
 				getInkSettings: () => this.getInkSettings(),
 				getTextDefaults: () => textDefaultsOf(this.plugin.settings),
+				onCopyClipLink: (clip) => this.copyLink(clipSubpath(clip.id), t('clip_link_copied')),
+				onRenameClip: (clip, done) => new PromptModal(this.app, t('clip_rename'), clip.name, t('clip_name'), done).open(),
 				onOpenRadialMenu: (x, y, pointerId) => this.openRadialMenu(x, y, pointerId),
 			},
 			this.app,
@@ -1476,6 +1479,7 @@ export class DrawingView extends TextFileView {
 		pc.setZoom(this.zoomController?.zoom ?? 1.0);
 		pc.setZoomAdaptive(this.plugin.settings?.zoomAdaptiveStrokeWidth ?? true);
 		pc.setStylusOnlyMode(this.stylusOnlyMode);
+		pc.setClipsShown(this.plugin.settings?.showClips ?? true);
 
 		this.pageCanvases.set(page.id, pc);
 		if (this.intersectionObserver) {
@@ -1667,24 +1671,38 @@ export class DrawingView extends TextFileView {
 	private applyPendingSubpath(): void {
 		if (!this.pendingSubpath) return;
 		const page = findEmbeddedPage(this.engine.getDocument(), this.pendingSubpath);
+		const clip = findClip(this.engine.getDocument(), this.pendingSubpath)?.clip;
 		if (!page || !this.pageCanvases.has(page.id)) return;
 		this.pendingSubpath = null;
 		// Wait one frame so the page layout exists before measuring
-		window.requestAnimationFrame(() => this.scrollToPage(page.id));
+		window.requestAnimationFrame(() => {
+			this.scrollToPage(page.id, clip);
+			if (clip) this.pageCanvases.get(page.id)?.flashClip(clip.id);
+		});
 	}
 
 	/** Copies `![[Notebook.bnp#3]]` for embedding a page in a note. */
 	private copyEmbedLink(pageId: string): void {
 		const page = this.engine.getPage(pageId);
-		if (!page || !this.file) return;
-		const link = this.app.fileManager.generateMarkdownLink(this.file, '', `#${page.pageNumber}`);
+		if (page) this.copyLink(`#${page.pageNumber}`, t('embed_link_copied'));
+	}
+
+	/** Copies the link that shows a part of this notebook in a note. */
+	private copyLink(subpath: string, message: string): void {
+		if (!this.file) return;
+		const link = this.app.fileManager.generateMarkdownLink(this.file, '', subpath);
+		// The note reads the file: a new excerpt must be in it before the link is pasted
+		if (this.hasUnsavedChanges) {
+			void this.save().catch((err) => new Notice(`${t('notice_save_error')} ${String(err)}`));
+		}
 		void navigator.clipboard.writeText(`!${link}`).then(
-			() => new Notice(t('embed_link_copied')),
+			() => new Notice(message),
 			() => new Notice(`!${link}`),
 		);
 	}
 
-	public scrollToPage(pageId: string): void {
+	/** `at`: a place on the page (page px) to bring into view instead of its top. */
+	public scrollToPage(pageId: string, at?: { x: number; y: number }): void {
 		const pc = this.pageCanvases.get(pageId);
 		if (pc && this.scrollContainerEl) {
 			this.activePageId = pageId;
@@ -1693,11 +1711,13 @@ export class DrawingView extends TextFileView {
 
 			const containerRect = this.scrollContainerEl.getBoundingClientRect();
 			const pageRect = pc.pageEl.getBoundingClientRect();
+			const zoom = pageRect.height / (pc.cssHeight || pageRect.height || 1);
 			const offsetTop =
-				pageRect.top - containerRect.top + this.scrollContainerEl.scrollTop - 20;
+				pageRect.top - containerRect.top + this.scrollContainerEl.scrollTop - 20 + (at ? Math.max(0, at.y * zoom - 60) : 0);
 
 			this.scrollContainerEl.scrollTo({
 				top: Math.max(0, offsetTop),
+				...(at ? { left: Math.max(0, pageRect.left - containerRect.left + this.scrollContainerEl.scrollLeft + at.x * zoom - 60) } : {}),
 				behavior: 'smooth',
 			});
 		}
@@ -1825,7 +1845,10 @@ export class DrawingView extends TextFileView {
 			this.pageCanvases.forEach((pc) => pc.setStylusOnlyMode(st.stylusOnlyMode));
 			this.renderToolbar();
 		}
-		this.pageCanvases.forEach((pc) => pc.setZoomAdaptive(st.zoomAdaptiveStrokeWidth ?? true));
+		this.pageCanvases.forEach((pc) => {
+			pc.setZoomAdaptive(st.zoomAdaptiveStrokeWidth ?? true);
+			pc.setClipsShown(st.showClips ?? true);
+		});
 	}
 
 	public toggleStylusOnlyMode(): void {
@@ -2164,6 +2187,12 @@ export class DrawingView extends TextFileView {
 			onFilterChange: (filter) => {
 				this.currentStyle.lassoFilter = filter;
 				this.pageCanvases.forEach((pc) => pc.setStyle({ lassoFilter: filter }));
+			},
+			clipsShown: this.plugin.settings.showClips ?? true,
+			onClipsShownChange: (shown) => {
+				this.plugin.settings.showClips = shown;
+				void this.plugin.saveSettings();
+				this.plugin.applyLiveSettings();
 			},
 			onPaste: () => {
 				this.pasteLassoClipboard();

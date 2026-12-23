@@ -222,6 +222,16 @@ export interface PageText {
 	isLocked?: boolean;
 }
 
+/** An excerpt of a page that a note can show on its own. Page px. */
+export interface PageClip {
+	id: string;
+	name: string;
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+}
+
 export interface NotebookPage {
 	id: string;
 	pageNumber: number;
@@ -240,6 +250,8 @@ export interface NotebookPage {
 	images: PageImage[];
 	/** Missing = no text boxes. */
 	texts?: PageText[];
+	/** Missing = no excerpts. */
+	clips?: PageClip[];
 }
 
 export interface NotebookDocument {
@@ -291,6 +303,8 @@ export interface BetterNotebookSettings {
 	toolbarHidden: boolean;
 	showPageThumbnails: boolean;
 	storeImagesAsFiles: boolean;
+	/** Show the frames of excerpts with every tool, not only with the lasso. */
+	showClips: boolean;
 	/** Defaults for new text boxes (Text tool options). */
 	textDefaults: TextDefaults;
 }
@@ -353,5 +367,6 @@ export const DEFAULT_SETTINGS: BetterNotebookSettings = {
 	toolbarHidden: false,
 	showPageThumbnails: true,
 	storeImagesAsFiles: true,
+	showClips: true,
 	textDefaults: { ...DEFAULT_TEXT_DEFAULTS },
 };

@@ -81,6 +81,14 @@ export class FakeElement {
 	setAttribute(k: string, v: string): void {
 		this.attrs.set(k, v);
 	}
+	getAttribute(k: string): string | null {
+		return this.attrs.get(k) ?? null;
+	}
+	/** Only `.class` selectors. */
+	closest(sel: string): FakeElement | null {
+		if (this.classes.has(sel.slice(1))) return this;
+		return this.parent?.closest(sel) ?? null;
+	}
 	setText(t: string): void {
 		this.textContent = t;
 	}

@@ -2,13 +2,25 @@ import { App, Component, Keymap, TFile, debounce } from 'obsidian';
 import { NotebookEngine } from '../engine/notebook-engine';
 import { drawWholePage } from '../engine/page-thumbnail';
 import { ImageFiles } from '../storage/image-files';
-import { NotebookDocument, NotebookPage, PageImage } from '../types';
+import { NotebookDocument, NotebookPage, PageClip, PageDimensions, PageImage, PdfPageRef } from '../types';
 import { pageDimensions } from '../utils/geometry';
+import { cutClip, findClip, isClipRef } from '../clips/page-clips';
 import { t } from '../i18n';
 import { pdfSourceFor } from '../pdf/pdf-source';
 
 /** Never render an embed wider than this (device px): plenty for reading, cheap on CPU. */
 const MAX_RENDER_WIDTH = 1600;
+/** Device px per page px on paper. */
+const PRINT_SCALE = 2;
+
+/** An enlarged excerpt would need the whole PDF page at a huge size: iPads stop at about 16 megapixels. */
+const MAX_PDF_PIXELS = 12_000_000;
+
+/** Scale (in steps of 1/8) at which the PDF page under an embed is rendered. */
+export function pdfRenderScale(scale: number, dims: PageDimensions): number {
+	const max = Math.floor(Math.sqrt(MAX_PDF_PIXELS / (dims.width * dims.height)) * 8) / 8;
+	return Math.max(0.125, Math.min(Math.ceil(scale * 8) / 8, max));
+}
 
 /** What Obsidian hands to an embed creator. */
 export interface EmbedContext {
@@ -25,8 +37,12 @@ export interface EmbedContext {
 export function findEmbeddedPage(doc: NotebookDocument, subpath: string): NotebookPage | null {
 	const ref = decodeURIComponent(subpath.replace(/^#/, '')).trim();
 	if (!ref) return doc.pages[0] ?? null;
+	// Before page numbers: `clip-12` is not page 12
+	const clip = findClip(doc, ref);
+	if (clip) return clip.page;
 	const byTitle = doc.pages.find((p) => (p.title ?? '').trim().toLowerCase() === ref.toLowerCase());
 	if (byTitle) return byTitle;
+	if (isClipRef(ref)) return null;
 	const num = /^(?:\D*?)(\d+)$/.exec(ref);
 	if (num) {
 		const n = Number(num[1]);
@@ -36,7 +52,8 @@ export function findEmbeddedPage(doc: NotebookDocument, subpath: string): Notebo
 }
 
 /**
- * Shows one notebook page inside a Markdown note (`![[Notebook.bnp#2]]`).
+ * Shows one notebook page (`![[Notebook.bnp#2]]`) or an excerpt of it
+ * (`![[Notebook.bnp#clip-<id>]]`) inside a Markdown note.
  * Renders only while visible, follows edits to the notebook and opens the
  * notebook at that page on click.
  */
@@ -46,6 +63,8 @@ export class NotebookPageEmbed extends Component {
 	private canvas: HTMLCanvasElement | null = null;
 	private captionEl: HTMLElement | null = null;
 	private page: NotebookPage | null = null;
+	/** Set when the link shows an excerpt instead of the whole page. */
+	private clip: PageClip | null = null;
 	private imageFiles: ImageFiles;
 	private imageEls = new Map<string, HTMLImageElement>();
 	private visible = false;
@@ -127,21 +146,57 @@ export class NotebookPageEmbed extends Component {
 			return;
 		}
 		const page = findEmbeddedPage(doc, this.subpath);
-		if (!page) {
-			this.showError(t('embed_page_not_found'));
+		const found = findClip(doc, this.subpath)?.clip;
+		const clip = page && found ? cutClip(found, pageDimensions(page)) : null;
+		if (!page || (found && !clip)) {
+			this.showError(t(isClipRef(this.subpath) ? 'clip_not_found' : 'embed_page_not_found'));
 			return;
 		}
 		await this.imageFiles.loadDocument(doc, this.file.path);
 		await this.loadImages(page);
 		this.page = page;
+		this.clip = clip;
 		this.containerEl.removeClass('is-error');
-		this.captionEl?.setText(`${this.file.basename} · ${t('sidebar_page')} ${page.pageNumber}`);
+		this.containerEl.toggleClass('is-clip', this.clip !== null);
+		if (this.clip) {
+			// In a handout only the handwriting should show: the names go into the tooltip
+			this.captionEl?.setText('');
+			this.containerEl.setAttribute('title', `${this.file.basename} · ${this.clip.name}`);
+		} else {
+			this.captionEl?.setText(`${this.file.basename} · ${t('sidebar_page')} ${page.pageNumber}`);
+		}
+		await this.prepareForPrint(page);
 		this.renderedWidth = 0; // content changed: force a redraw
 		this.render();
 	}
 
+	private isPrinting(): boolean {
+		return this.containerEl.closest('.print') !== null;
+	}
+
+	/**
+	 * Obsidian exports a note to PDF from a hidden copy (`.print`) that nobody
+	 * scrolls: draw without waiting to become visible, PDF pages included.
+	 */
+	private async prepareForPrint(page: NotebookPage): Promise<void> {
+		if (!this.isPrinting()) return;
+		this.visible = true;
+		if (page.background !== 'pdf' || !page.pdf) return;
+		const scale = pdfRenderScale(PRINT_SCALE, pageDimensions(page));
+		const canvas = await pdfSourceFor(this.app)
+			.render(page.pdf, scale, { cache: false })
+			.catch(() => null);
+		this.pdfRender = { key: this.pdfKey(page.pdf, scale), canvas };
+	}
+
+	private pdfKey(ref: PdfPageRef, scale: number): string {
+		return `${ref.path}#${ref.page}@${scale}`;
+	}
+
 	private showError(message: string): void {
 		this.page = null;
+		this.clip = null;
+		this.containerEl.removeClass('is-clip');
 		this.containerEl.addClass('is-error');
 		this.captionEl?.setText(`${this.file.basename}${this.subpath}: ${message}`);
 	}
@@ -168,22 +223,29 @@ export class NotebookPageEmbed extends Component {
 		const page = this.page;
 		const canvas = this.canvas;
 		if (!page || !canvas || !this.visible) return;
-		const dims = pageDimensions(page);
+		const clip = this.clip;
+		const dims = clip ?? pageDimensions(page);
+		const printing = this.isPrinting();
 
 		const requested = Number(this.containerEl.getAttribute('width')) || 0;
 		const available = this.containerEl.clientWidth || dims.width;
-		const cssW = Math.max(1, Math.min(requested || available, available, dims.width));
+		const cssW = Math.max(1, Math.min(requested || dims.width, available, clip && requested ? requested : dims.width));
 		if (Math.abs(cssW - this.renderedWidth) < 1) return;
 		this.renderedWidth = cssW;
 
 		const cssH = (cssW * dims.height) / dims.width;
-		const dpr = Math.min(2, canvas.ownerDocument.defaultView?.devicePixelRatio ?? 1);
+		const dpr = printing ? PRINT_SCALE : Math.min(2, canvas.ownerDocument.defaultView?.devicePixelRatio ?? 1);
 		const w = Math.min(MAX_RENDER_WIDTH, Math.round(cssW * dpr));
 		const h = Math.round((w * dims.height) / dims.width);
 		canvas.width = w;
 		canvas.height = h;
-		canvas.style.width = `${cssW}px`;
-		canvas.style.height = `${cssH}px`;
+		if (printing) {
+			// Paper: the style sheet also limits the height, so both sides stay free
+			canvas.style.maxWidth = `min(100%, ${cssW}px)`;
+		} else {
+			canvas.style.width = `${cssW}px`;
+			canvas.style.height = `${cssH}px`;
+		}
 		const ctx = canvas.getContext('2d');
 		if (!ctx) return;
 		drawWholePage(
@@ -193,6 +255,7 @@ export class NotebookPageEmbed extends Component {
 			(img: PageImage) => this.imageEls.get(img.id) ?? null,
 			false,
 			this.pdfFor(page, w / dims.width),
+			clip ? { x: clip.x, y: clip.y, hidePattern: true } : undefined,
 		);
 	}
 
@@ -200,8 +263,8 @@ export class NotebookPageEmbed extends Component {
 	private pdfFor(page: NotebookPage, scale: number): HTMLCanvasElement | null {
 		const ref = page.background === 'pdf' ? page.pdf : undefined;
 		if (!ref) return null;
-		const rounded = Math.ceil(scale * 8) / 8;
-		const key = `${ref.path}#${ref.page}@${rounded}`;
+		const rounded = pdfRenderScale(this.isPrinting() ? PRINT_SCALE : scale, pageDimensions(page));
+		const key = this.pdfKey(ref, rounded);
 		if (this.pdfRender?.key === key) return this.pdfRender.canvas;
 		this.pdfRender = { key, canvas: null };
 		pdfSourceFor(this.app)
