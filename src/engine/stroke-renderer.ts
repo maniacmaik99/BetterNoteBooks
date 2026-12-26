@@ -305,7 +305,7 @@ export function applyStrokeStyle(
 	const opacity = shape?.opacity ?? style.opacity ?? 1.0;
 	if (style.tool === 'highlighter') {
 		ctx.globalCompositeOperation = forLiveLayer ? 'source-over' : 'multiply';
-		ctx.globalAlpha = HIGHLIGHTER_ALPHA * opacity;
+		ctx.globalAlpha = HIGHLIGHTER_ALPHA * Math.max(0, Math.min(1, opacity));
 	} else {
 		ctx.globalCompositeOperation = 'source-over';
 		ctx.globalAlpha = Math.max(0.05, Math.min(1.0, opacity));
@@ -328,7 +328,7 @@ export function drawFreehandStroke(
 	if (pts.length === 1) {
 		const p = pts[0]!;
 		ctx.beginPath();
-		ctx.arc(p.x, p.y, stroke.style.width / 2, 0, Math.PI * 2);
+		ctx.arc(p.x, p.y, Math.max(0, stroke.style.width / 2), 0, Math.PI * 2);
 		ctx.fill();
 		ctx.restore();
 		return;

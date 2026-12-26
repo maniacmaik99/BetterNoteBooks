@@ -105,6 +105,9 @@ export function tapeAt(tapes: Tapes, open: OpenTapes, x: number, y: number): Pag
 	return coveredTapeAt(tapes, open, x, y) ?? topmost(tapes, x, y, () => true);
 }
 
+/** Samples 2 px apart; no page needs more than the limit, and a crafted jump of millions of px must not freeze the app. */
+const stepsAlong = (a: Pt, b: Pt) => Math.min(4000, Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2)));
+
 /** Calls `visit` along a line, close enough together not to skip a strip. */
 function walk(points: Pt[], visit: (p: Pt) => void): void {
 	const first = points[0];
@@ -113,7 +116,7 @@ function walk(points: Pt[], visit: (p: Pt) => void): void {
 	for (let i = 1; i < points.length; i++) {
 		const a = points[i - 1]!;
 		const b = points[i]!;
-		const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2));
+		const n = stepsAlong(a, b);
 		for (let k = 1; k <= n; k++) visit({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n });
 	}
 }
@@ -142,7 +145,7 @@ function splitByLayer(stroke: Stroke, layerAt: (p: Pt) => PageTape | null): { la
 	for (let i = 1; i < pts.length; i++) {
 		const a = pts[i - 1]!;
 		const b = pts[i]!;
-		const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2));
+		const n = stepsAlong(a, b);
 		for (let k = 1; k <= n; k++) {
 			const cur = pieces[pieces.length - 1]!;
 			const next = layerAt(mix(a, b, k / n));

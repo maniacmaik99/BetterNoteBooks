@@ -152,6 +152,13 @@ function extractPolygonCorners(points: Point[], diag: number): Point[] {
 	return merged;
 }
 
+/** Whether opposite sides of a four-cornered shape cut each other. */
+function sidesCross([a, b, c, d]: Point[]): boolean {
+	const side = (p: Point, q: Point, r: Point) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
+	const cut = (p: Point, q: Point, r: Point, s: Point) => side(p, q, r) !== side(p, q, s) && side(r, s, p) !== side(r, s, q);
+	return !!a && !!b && !!c && !!d && (cut(a, b, c, d) || cut(b, c, d, a));
+}
+
 /** Drawn ellipses closer than this to round become perfect circles. */
 const ROUND_RATIO = 0.1;
 
@@ -314,8 +321,8 @@ export function recognizeShape(points: Point[]): GeometricShape | null {
 		};
 	}
 
-	// 3.2 Rectangle / Quad / Trapezoid (4 corners)
-	if (corners.length === 4) {
+	// 3.2 Rectangle / Quad / Trapezoid (4 corners); a zigzag has four corners too, but its sides cross
+	if (corners.length === 4 && !sidesCross(corners)) {
 		// Check if corners are roughly orthogonal (approx 90 deg)
 		let isRoughlyOrthogonal = true;
 		for (let i = 0; i < 4; i++) {
