@@ -1,7 +1,7 @@
 import type { PenButtonAction } from '../types';
 
 /** What lies under the mouse when the right button goes down. */
-export type RightClickTarget = 'image' | 'shape' | 'selection' | null;
+export type RightClickTarget = 'tape' | 'image' | 'shape' | 'selection' | null;
 
 export type RightClickOutcome =
 	| { kind: 'context-menu' }
@@ -10,7 +10,7 @@ export type RightClickOutcome =
 
 /**
  * The right mouse button works like the pen's side button: the radial menu, a tool used while it is
- * held, or nothing (the context menu as before). Images, shapes and a lasso selection keep their own
+ * held, or nothing (the context menu as before). Images, shapes, study tape and a lasso selection keep their own
  * context menu: it is the only mouse way to lock, edit or copy them.
  */
 export function mouseRightClick(action: PenButtonAction | undefined, target: RightClickTarget): RightClickOutcome {

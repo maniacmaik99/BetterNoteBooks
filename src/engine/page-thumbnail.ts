@@ -2,6 +2,7 @@ import { splitImageLayers } from '../utils/image-layers';
 import { drawPlacedImage } from '../utils/rotation';
 import type { App } from 'obsidian';
 import { NotebookPage, PageImage, Stroke } from '../types';
+import { tapeStrokes } from '../tape/page-tapes';
 import { pageDimensions } from '../utils/geometry';
 import { pdfSourceFor } from '../pdf/pdf-source';
 import { canvasMeasure, defaultFontStack, drawTextLayer } from '../text/text-render';
@@ -166,7 +167,7 @@ export class PageThumbnails {
 		const ctx = canvas.getContext('2d');
 		if (!ctx) return;
 		const scale = w / dims.width;
-		drawWholePage(ctx, page, scale, (img) => this.image(img, pageId), true, this.pdfThumb(page, Math.ceil(scale * 8) / 8));
+		drawWholePage(ctx, page, scale, (img) => this.image(img, pageId), true, this.pdfThumb(page, Math.ceil(scale * 8) / 8), undefined, true);
 	}
 
 	/** Image elements shared across thumbnails; a late load redraws the page. */
@@ -200,6 +201,8 @@ export function drawWholePage(
 	pdf: CanvasImageSource | null = null,
 	/** Shows the page from this point on (an excerpt); the canvas size decides how much. */
 	view?: { x: number; y: number; hidePattern: boolean },
+	/** Study tape, always covered. Off by default: notes and exports show what is under it. */
+	withTapes = false,
 ): void {
 	const dims = pageDimensions(page);
 	ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -246,6 +249,15 @@ export function drawWholePage(
 	}
 	drawImages(layers.front);
 	if (measure) drawTextLayer(ctx, texts, 'front', measure, stack);
+	if (withTapes) {
+		for (const tape of page.tapes ?? []) {
+			tapeStrokes(tape).forEach((st, i) => {
+				// The strip keeps its exact shape in small previews too, so nothing peeks out
+				if (thin && i > 0) drawThumbStroke(ctx, st, minWidth);
+				else drawStroke(ctx, st);
+			});
+		}
+	}
 	ctx.setTransform(1, 0, 0, 1, 0, 0);
 	ctx.globalAlpha = 1;
 	ctx.globalCompositeOperation = 'source-over';

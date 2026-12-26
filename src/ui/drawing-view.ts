@@ -43,6 +43,7 @@ import { ZoomController } from './zoom-controller';
 import { PromptModal } from './prompt-modal';
 import { LassoPopover } from './lasso-popover';
 import { textDefaultsOf, textEditorShortcut } from '../text/text-controller';
+import { addTapeColor, removeTapeColor, selectTapeColor, setTapeWidth, tapeColorsOf, tapeDotSize, tapeStyleOf, tapeWidthsOf } from '../tape/tape-settings';
 import { mergeOpenTexts } from '../text/text-session';
 import {
 	PenPopover,
@@ -135,6 +136,8 @@ export class DrawingView extends TextFileView {
 	private colorPrevBtn: HTMLButtonElement | null = null;
 	private colorNextBtn: HTMLButtonElement | null = null;
 	private isColorDragging = false;
+	/** Uncovered study tapes. Only here, never saved: opening a notebook covers them all. */
+	private readonly openTapes = new Set<string>();
 
 	constructor(leaf: WorkspaceLeaf, plugin: BetterNotebookPlugin) {
 		super(leaf);
@@ -265,6 +268,8 @@ export class DrawingView extends TextFileView {
 		});
 		// Before the engine is replaced: the open box belongs to the old notebook
 		this.commitOpenText();
+		// Another file is opened; a reload of the same one keeps what is uncovered
+		if (clear) this.openTapes.clear();
 		const oldEngine = this.engine;
 		if (data && data.trim()) {
 			try {
@@ -312,6 +317,7 @@ export class DrawingView extends TextFileView {
 
 	public clear(): void {
 		this.commitOpenText();
+		this.openTapes.clear();
 		this.engine = new NotebookEngine(
 			undefined,
 			this.plugin.settings?.defaultPageFormat || 'a4',
@@ -599,21 +605,23 @@ export class DrawingView extends TextFileView {
 			tool: DrawingTool;
 			wrapper: HTMLElement;
 			btn: HTMLElement;
-			caret: HTMLElement;
+			/** Missing for a tool without options. */
+			caret: HTMLElement | null;
 		}
 
 		const createToolItem = (
 			tool: DrawingTool,
 			iconName: string,
 			tooltip: string,
-		): ToolItem => {
+			hasOptions = true,
+		) => {
 			const isActive = this.currentStyle.tool === tool;
 			const wrapper = toolsGroup.createDiv({
 				cls: `betternotebook-tool-dropdown-wrapper ${isActive ? 'is-active' : ''}`,
 			});
 			const btn = wrapper.createEl('button', {
 				cls: `betternotebook-tool-btn ${isActive ? 'is-active' : ''} ${tool === 'pen' && this.stylusOnlyMode ? 'has-stylus-mode' : ''}`,
-				title: `${tooltip} (${t('toolbar_tool_hint')})`,
+				title: hasOptions ? `${tooltip} (${t('toolbar_tool_hint')})` : tooltip,
 			});
 			btn.type = 'button';
 			try {
@@ -655,15 +663,22 @@ export class DrawingView extends TextFileView {
 			`${t('toolbar_lasso')} (${(this.currentStyle.lassoMode ?? 'freehand') === 'rectangle' ? t('lasso_rectangle') : t('lasso_freehand')})`,
 		);
 
-		const allToolItems = [penItem, highlighterItem, eraserItem, shapeItem, textItem, lassoItem];
+		const tapeItem = createToolItem('tape', 'sticky-note', t('toolbar_tape'), false);
+		tapeItem.caret.remove();
+		tapeItem.btn.addEventListener('click', () => {
+			if (this.currentStyle.tool !== 'tape') updateToolState('tape');
+		});
+
+		const allToolItems: ToolItem[] = [penItem, highlighterItem, eraserItem, shapeItem, textItem, lassoItem, { ...tapeItem, caret: null }];
 
 		const updateToolState = (tool: DrawingTool) => {
+			const paletteChanges = (this.currentStyle.tool === 'tape') !== (tool === 'tape');
 			this.currentStyle.tool = tool;
 			for (const item of allToolItems) {
 				const active = item.tool === tool;
 				item.wrapper.toggleClass('is-active', active);
 				item.btn.toggleClass('is-active', active);
-				item.caret.toggleClass('is-active', active);
+				item.caret?.toggleClass('is-active', active);
 			}
 
 			// Tool-specific dash style separation (default: solid)
@@ -703,6 +718,7 @@ export class DrawingView extends TextFileView {
 			}
 
 			this.renderSizeSlots();
+			if (paletteChanges) this.renderColorPalette();
 
 			if (tool === 'shape') {
 				new Notice(
@@ -716,6 +732,8 @@ export class DrawingView extends TextFileView {
 				);
 			} else if (tool === 'text') {
 				new Notice(t('toolbar_text_banner'), 2500);
+			} else if (tool === 'tape') {
+				new Notice(t('toolbar_tape_banner'), 4000);
 			}
 		};
 
@@ -1161,7 +1179,19 @@ export class DrawingView extends TextFileView {
 		if (this.selectToolFn) this.selectToolFn(tool);
 	}
 
+	/** With the study tape selected, colours and sizes mean the tape's own ones. */
+	private isTapeTool(): boolean {
+		return this.currentStyle.tool === 'tape';
+	}
+
 	public selectColor(hex: string): void {
+		if (this.isTapeTool()) {
+			selectTapeColor(this.plugin.settings, hex);
+			void this.plugin.saveSettings();
+			this.renderColorPalette();
+			this.renderSizeSlots();
+			return;
+		}
 		this.currentStyle.color = hex;
 		this.pageCanvases.forEach((pc) => {
 			pc.setStyle({ color: hex });
@@ -1192,8 +1222,8 @@ export class DrawingView extends TextFileView {
 				{ tool: 'lasso', icon: 'lasso-select', label: t('radial_lasso') },
 			],
 			activeTool: this.currentStyle.tool,
-			colors: this.plugin.settings?.customColors ?? DEFAULT_PALETTE_COLORS,
-			activeColor: this.currentStyle.color,
+			colors: this.isTapeTool() ? tapeColorsOf(this.plugin.settings) : (this.plugin.settings?.customColors ?? DEFAULT_PALETTE_COLORS),
+			activeColor: this.isTapeTool() ? tapeStyleOf(this.plugin.settings).color : this.currentStyle.color,
 			labels: { undo: t('toolbar_undo'), redo: t('toolbar_redo'), close: t('btn_close') },
 			canUndo: () => this.engine.canUndo(),
 			canRedo: () => this.engine.canRedo(),
@@ -1326,11 +1356,20 @@ export class DrawingView extends TextFileView {
 	}
 
 	private openColorPickerModal(): void {
+		const forTape = this.isTapeTool();
 		new ColorPickerModal(
 			this.plugin.app,
-			this.currentStyle.color,
+			forTape ? tapeStyleOf(this.plugin.settings).color : this.currentStyle.color,
 			(selectedHex: string) => {
 				void (async () => {
+					if (forTape) {
+						addTapeColor(this.plugin.settings, selectedHex);
+						await this.plugin.saveSettings();
+						this.renderColorPalette();
+						this.renderSizeSlots();
+						new Notice(`${t('notice_color_added')}: ${selectedHex}`);
+						return;
+					}
 					this.currentStyle.color = selectedHex;
 					this.pageCanvases.forEach((pc) => {
 						pc.setStyle({ color: selectedHex });
@@ -1357,10 +1396,12 @@ export class DrawingView extends TextFileView {
 		if (!this.colorButtonsContainerEl) return;
 		this.colorButtonsContainerEl.empty();
 
-		const palette = this.plugin.settings.customColors || [];
+		const forTape = this.isTapeTool();
+		const palette = forTape ? tapeColorsOf(this.plugin.settings) : this.plugin.settings.customColors || [];
+		const activeColor = forTape ? tapeStyleOf(this.plugin.settings).color : this.currentStyle.color;
 
 		palette.forEach((hex) => {
-			const isActive = this.currentStyle.color.toLowerCase() === hex.toLowerCase();
+			const isActive = activeColor.toLowerCase() === hex.toLowerCase();
 			const colorBtn = this.colorButtonsContainerEl!.createEl('button', {
 				cls: `betternotebook-color-btn ${isActive ? 'is-active' : ''}`,
 				title: `${hex} (${t('color_remove_hint')})`,
@@ -1382,9 +1423,14 @@ export class DrawingView extends TextFileView {
 						.setTitle(`${t('color_remove')} ${hex}`)
 						.setIcon('trash')
 						.onClick(async () => {
-							this.plugin.settings.customColors = this.plugin.settings.customColors.filter(
-								(c) => c.toLowerCase() !== hex.toLowerCase(),
-							);
+							if (forTape) {
+								removeTapeColor(this.plugin.settings, hex);
+								this.renderSizeSlots();
+							} else {
+								this.plugin.settings.customColors = this.plugin.settings.customColors.filter(
+									(c) => c.toLowerCase() !== hex.toLowerCase(),
+								);
+							}
 							await this.plugin.saveSettings();
 							this.renderColorPalette();
 						}),
@@ -1467,6 +1513,9 @@ export class DrawingView extends TextFileView {
 				getCustomColors: () => {
 					return this.plugin.settings?.customColors ?? DEFAULT_PALETTE_COLORS;
 				},
+				getTapeStyle: () => tapeStyleOf(this.plugin.settings),
+				getTapeColors: () => tapeColorsOf(this.plugin.settings),
+				openTapes: this.openTapes,
 				getInkSettings: () => this.getInkSettings(),
 				getTextDefaults: () => textDefaultsOf(this.plugin.settings),
 				onCopyClipLink: (clip) => this.copyLink(clipSubpath(clip.id), t('clip_link_copied')),
@@ -1911,6 +1960,34 @@ export class DrawingView extends TextFileView {
 					this.openSizeAdjustmentPopover(btn, 'eraser', idx, radius);
 				});
 			});
+		} else if (this.isTapeTool()) {
+			const { color } = tapeStyleOf(this.plugin.settings);
+			const activeIdx = this.plugin.settings.tapeActiveSlotIndex;
+			tapeWidthsOf(this.plugin.settings).forEach((width, idx) => {
+				const btn = this.sizeSlotsGroupEl!.createEl('button', {
+					cls: `betternotebook-width-btn ${activeIdx === idx ? 'is-active' : ''}`,
+					title: `${t('tape_width')} ${idx + 1}: ${Math.round(width)}px`,
+				});
+				const dot = btn.createDiv({ cls: 'betternotebook-width-dot' });
+				dot.style.backgroundColor = color;
+				dot.style.width = dot.style.height = `${tapeDotSize(width)}px`;
+
+				btn.addEventListener('click', (e) => {
+					e.stopPropagation();
+					if (activeIdx !== idx) {
+						this.plugin.settings.tapeActiveSlotIndex = idx;
+						void this.plugin.saveSettings();
+						this.renderSizeSlots();
+					} else {
+						this.openSizeAdjustmentPopover(btn, 'tape', idx, width);
+					}
+				});
+				btn.addEventListener('contextmenu', (e) => {
+					e.preventDefault();
+					e.stopPropagation();
+					this.openSizeAdjustmentPopover(btn, 'tape', idx, width);
+				});
+			});
 		} else {
 			// Stroke width (Pen, Highlighter, Shape)
 			const slots = this.plugin.settings?.penWidthSlots || [1.8, 4.0];
@@ -1957,7 +2034,7 @@ export class DrawingView extends TextFileView {
 
 	private openSizeAdjustmentPopover(
 		buttonEl: HTMLElement,
-		mode: 'stroke' | 'eraser',
+		mode: 'stroke' | 'eraser' | 'tape',
 		slotIndex: number,
 		currentValue: number,
 	): void {
@@ -1972,7 +2049,7 @@ export class DrawingView extends TextFileView {
 			anchorEl: buttonEl,
 			mode,
 			currentValue,
-			color: this.currentStyle.color,
+			color: mode === 'tape' ? tapeStyleOf(this.plugin.settings).color : this.currentStyle.color,
 			slotLabel: String(slotIndex + 1),
 			onChange: (newVal) => {
 				if (mode === 'eraser') {
@@ -1982,6 +2059,8 @@ export class DrawingView extends TextFileView {
 					this.plugin.settings.eraserRadiusSlots[slotIndex] = newVal;
 					this.currentStyle.eraserRadius = newVal;
 					this.pageCanvases.forEach((pc) => pc.setStyle({ eraserRadius: newVal }));
+				} else if (mode === 'tape') {
+					setTapeWidth(this.plugin.settings, slotIndex, newVal);
 				} else {
 					if (!this.plugin.settings.penWidthSlots) {
 						this.plugin.settings.penWidthSlots = [1.8, 4.0];
@@ -2313,6 +2392,8 @@ export class DrawingView extends TextFileView {
 			current.highlighter = true;
 			current.shapes = true;
 			current.images = true;
+			current.texts = true;
+			current.tapes = true;
 		}
 		this.currentStyle.lassoFilter = current;
 		this.pageCanvases.forEach((pc) => pc.setStyle({ lassoFilter: current }));

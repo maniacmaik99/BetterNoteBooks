@@ -12,6 +12,8 @@ export class ExportModal extends Modal {
 	private format: ExportFormat = 'pdf';
 	private range = '';
 	private withPattern = true;
+	/** Never remembered: an export must not hide something by surprise. */
+	private withTapes = false;
 
 	constructor(
 		app: App,
@@ -68,6 +70,15 @@ export class ExportModal extends Modal {
 				}),
 			);
 
+		new Setting(contentEl)
+			.setName(t('export_tape'))
+			.setDesc(t('export_tape_desc'))
+			.addToggle((toggle) =>
+				toggle.setValue(this.withTapes).onChange((value) => {
+					this.withTapes = value;
+				}),
+			);
+
 		const footer = contentEl.createDiv({ cls: 'betternotebook-modal-footer' });
 		footer.createEl('button', { cls: 'mod-cta', text: t('export_button') }).addEventListener('click', () => {
 			const pages = this.selectedPages();
@@ -98,6 +109,7 @@ export class ExportModal extends Modal {
 			pages,
 			wholeNotebook: pages.length === this.pages.length,
 			withPattern: this.withPattern,
+			withTapes: this.withTapes,
 			onProgress: (done, total) => progress?.setMessage(`${t('export_running')} ${done}/${total}`),
 		};
 		try {

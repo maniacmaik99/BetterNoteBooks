@@ -1,7 +1,8 @@
 import { setIcon } from 'obsidian';
-import type { BoundingBox, NotebookPage, PageClip, PageDimensions, PageImage, PageText, Stroke } from '../types';
+import type { BoundingBox, NotebookPage, PageClip, PageDimensions, PageImage, PageTape, PageText, Stroke } from '../types';
 import type { Layout } from '../text/text-layout';
 import { ClipCorner, createClip, cutClip, fitClip, itemsInClip, resizeClip } from '../clips/page-clips';
+import { moveTape, tapeBox } from '../tape/page-tapes';
 import { cloneImage, cloneStroke } from '../utils/clone';
 import { computeCombinedBoundingBox, translateSelectedItems, translateTextBox } from '../utils/lasso-geometry';
 import { shareLayout } from '../text/layout-cache';
@@ -26,6 +27,8 @@ export interface ClipLayerHost {
 	toPage(e: { clientX: number; clientY: number }): Pt;
 	requestRedraw(rect?: BoundingBox): void;
 	renderImages(): void;
+	/** Show the page's study tape again after it changed. */
+	renderTapes?(): void;
 	layoutOf(t: PageText): Layout;
 	copyLink(clip: PageClip): void;
 	/** Asks for a new name and hands it to `done`. */
@@ -43,7 +46,7 @@ interface Drag {
 	from: Pt;
 	clip: PageClip;
 	/** Missing until the pointer really moved. */
-	items?: { strokes: Stroke[]; images: PageImage[]; texts: PageText[] };
+	items?: { strokes: Stroke[]; images: PageImage[]; texts: PageText[]; tapes: PageTape[] };
 	moved: Pt;
 }
 
@@ -251,15 +254,23 @@ export class ClipLayer {
 			if (at >= 0) this.page.texts![at] = moved;
 			return moved;
 		});
+		items.tapes = items.tapes.map((old) => {
+			const moved = moveTape(old, dx, dy);
+			const at = this.page.tapes?.indexOf(old) ?? -1;
+			if (at >= 0) this.page.tapes![at] = moved;
+			return moved;
+		});
 		this.replace(next);
 		this.place();
 		const after = this.boundsOf(items);
 		if (before && after) this.host.requestRedraw(unionRect(before, after));
 		if (items.images.length > 0) this.host.renderImages();
+		if (items.tapes.length > 0) this.host.renderTapes?.();
 	}
 
 	private boundsOf(items: NonNullable<Drag['items']>): BoundingBox | null {
-		return computeCombinedBoundingBox(items.strokes, items.images, 8, items.texts.map((x) => textBoxBounds(x, this.host.layoutOf(x))));
+		const extra = [...items.texts.map((x) => textBoxBounds(x, this.host.layoutOf(x))), ...items.tapes.map(tapeBox)];
+		return computeCombinedBoundingBox(items.strokes, items.images, 8, extra);
 	}
 
 	/** Puts editable copies of the contents on the page: the undo history keeps the originals. */
@@ -273,6 +284,7 @@ export class ClipLayer {
 			strokes: items.strokes.map((s) => swap(this.page.strokes, s, cloneStroke(s))),
 			images: items.images.map((i) => swap(this.page.images, i, cloneImage(i))),
 			texts: items.texts,
+			tapes: items.tapes,
 		};
 	}
 

@@ -44,17 +44,18 @@ import {
 	PageText,
 	TextDefaults,
 	DEFAULT_TEXT_DEFAULTS,
+	DEFAULT_TAPE_COLORS,
+	PageTape,
 } from '../types';
 import {
 	computeBoundingBox,
 	computeShapeBoundingBox,
 	shapeOutlineBox,
-	isPointNearStroke,
 	isPointInsideOrNearShape,
 	pageDimensions,
 } from '../utils/geometry';
 import { recognizeShape } from '../utils/shape-recognizer';
-import { eraseFromStroke } from '../utils/eraser';
+import { coveredTapeAt, createTape, eraseOnLayers, tapeAt, tapesTouched, writeOnLayers } from '../tape/page-tapes';
 import { ShapeOptionsModal } from '../ui/shape-options-modal';
 import { ImageCropModal } from '../ui/image-crop-modal';
 import { LassoManager } from './lasso-manager';
@@ -71,6 +72,8 @@ import {
 	invalidateStrokeCache,
 } from './stroke-renderer';
 import { ClipLayer } from './clip-layer';
+import { TapeLayer } from './tape-layer';
+import { isWritingDot, MIN_STRIP, pathLength, straightStrip, TapeTap } from './tape-tap';
 import { notePenActivity } from './palm-rejection';
 import { cloneStroke, cloneImage } from '../utils/clone';
 import { t } from '../i18n';
@@ -119,6 +122,11 @@ export interface PageCanvasEvents {
 	/** Copies the link that shows an excerpt in a note. */
 	onCopyClipLink?: (clip: PageClip) => void;
 	onRenameClip?: (clip: PageClip, done: (name: string) => void) => void;
+	/** Colour and width (page px at zoom 1) of new study tape. */
+	getTapeStyle?: () => { color: string; width: number };
+	getTapeColors?: () => string[];
+	/** Ids of uncovered strips. The view owns it, so it outlives this page object. */
+	openTapes?: Set<string>;
 }
 
 /**
@@ -159,6 +167,14 @@ export class PageCanvas {
 	private shapeLockOverlayEl: HTMLElement;
 	private lassoManager: LassoManager;
 	private clipLayer: ClipLayer;
+	private tapeLayer: TapeLayer;
+	private readonly openTapes: Set<string>;
+	private tapeTap = new TapeTap();
+	/** The strips the last pen stroke touched: a short press right after it sets a dot. */
+	private lastTapeInk: { ids: string[]; time: number } | null = null;
+	/** The page before the eraser touched it, for a press that turns out to be a tap. */
+	private beforeErase: { strokes: Stroke[]; tapes: PageTape[] | undefined } | null = null;
+	private tapeFrame: number | null = null;
 	private events: PageCanvasEvents;
 	private app?: App;
 
@@ -267,6 +283,7 @@ export class PageCanvas {
 		this.eraserMode = initialStyle.eraserMode || 'precision';
 		this.eraserRadius = initialStyle.eraserRadius || 16;
 		this.events = events;
+		this.openTapes = events.openTapes ?? new Set();
 		this.app = app;
 
 		this.pageEl = parentContainer.createDiv({
@@ -304,6 +321,22 @@ export class PageCanvas {
 		this.shapeLockOverlayEl = this.pageEl.createDiv({ cls: 'betternotebook-shape-lock-overlay' });
 		this.eraserCursorEl = this.pageEl.createDiv({ cls: 'betternotebook-eraser-cursor' });
 
+		this.tapeLayer = new TapeLayer(this.pageEl, this.page, {
+			dims: () => ({ width: this.cssWidth, height: this.cssHeight }),
+			scale: () => (this.isVisible ? this.scale : 0),
+			open: this.openTapes,
+			colors: () => this.events.getTapeColors?.() ?? DEFAULT_TAPE_COLORS,
+			visibleArea: () => this.visiblePageArea(),
+			edit: (change) => {
+				this.beginEdit();
+				this.page.tapes = change(this.page.tapes ?? []);
+				this.endEdit();
+				this.tapeLayer.render();
+			},
+			onCovered: () => this.releaseCovered(),
+		});
+		this.tapeLayer.render();
+
 		this.attachEvents();
 		this.renderImages();
 		this.renderShapeLockBadges();
@@ -314,6 +347,8 @@ export class PageCanvas {
 			beginEdit: () => this.beginEdit(),
 			endEdit: () => this.endEdit(),
 			getColors: () => this.events.getCustomColors?.() ?? [],
+			getTapeColors: () => this.events.getTapeColors?.() ?? DEFAULT_TAPE_COLORS,
+			renderTapes: () => this.tapeLayer.render(),
 			getCanvasPoint: (e) => this.getCanvasPoint(e),
 			textLayout: (t) => boxLayout(t, this.measureText(), this.textStack()),
 			visibleArea: () => this.visiblePageArea(),
@@ -328,6 +363,7 @@ export class PageCanvas {
 			toPage: (e) => this.getCanvasPoint(e),
 			requestRedraw: (rect) => this.requestRedraw(rect),
 			renderImages: () => this.renderImages(),
+			renderTapes: () => this.tapeLayer.render(),
 			layoutOf: (x) => boxLayout(x, this.measureText(), this.textStack()),
 			copyLink: (clip) => this.events.onCopyClipLink?.(clip),
 			rename: (clip, done) => this.events.onRenameClip?.(clip, done),
@@ -423,6 +459,7 @@ export class PageCanvas {
 			this.lassoManager.clearSelection();
 		}
 		if (style.tool) {
+			this.tapeLayer.hideBar();
 			this.clipLayer.setLassoActive(style.tool === 'lasso');
 			this.pageEl.toggleClass('is-text-tool', style.tool === 'text');
 			if (style.tool !== 'text') this.textController.commit();
@@ -435,6 +472,7 @@ export class PageCanvas {
 		this.updateImageBarPosition();
 		this.lassoManager.setZoom(this.currentZoom);
 		this.clipLayer.setZoom(this.currentZoom);
+		this.tapeLayer.setZoom(this.currentZoom);
 		this.textController.refreshChrome();
 		if (!this.events.isGestureActive?.()) {
 			this.updateResolution();
@@ -515,6 +553,7 @@ export class PageCanvas {
 		this.canvas.width = 0;
 		this.canvas.height = 0;
 		this.pdfSlot.release();
+		this.tapeLayer.render();
 		if (this.liveCanvas && !this.isDrawing) {
 			this.liveCanvas.remove();
 			this.liveCanvas = null;
@@ -541,6 +580,7 @@ export class PageCanvas {
 			}
 			this.needsFullRedraw = true;
 		}
+		this.tapeLayer.render();
 		this.ensurePdfPage();
 		if (this.needsFullRedraw || force) {
 			this.redrawNow(null);
@@ -696,6 +736,7 @@ export class PageCanvas {
 		this.clearActiveShape();
 		this.lassoManager.clearSelection();
 		this.clipLayer.render();
+		this.tapeLayer.render();
 		this.renderImages();
 		this.renderShapeLockBadges();
 		this.requestRedraw(null);
@@ -873,6 +914,8 @@ export class PageCanvas {
 		if (!ctx) return;
 		this.clearLiveLayer();
 		this.liveCanvas?.toggleClass('is-highlighter', stroke.style.tool === 'highlighter');
+		// What is being drawn may lie on a strip: show it above
+		this.liveCanvas?.toggleClass('is-over-tape', !!this.page.tapes?.length);
 
 		ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
 		if (this.snappedShape) {
@@ -960,6 +1003,10 @@ export class PageCanvas {
 		this.canvas.addEventListener('lostpointercapture', this.onPointerUp);
 		this.canvas.addEventListener('pointerleave', this.onPointerLeave);
 		this.canvas.addEventListener('contextmenu', this.onContextMenu);
+		// Images have elements of their own above the canvas, but tape covers them too
+		this.pageEl.addEventListener('pointerdown', this.onPressOverImage, true);
+		this.pageEl.addEventListener('click', this.onClickOverImage, true);
+		this.pageEl.addEventListener('contextmenu', this.onMenuOverImage, true);
 		this.win().addEventListener('blur', this.onWindowBlur);
 		// Pen buttons reported via the emulated mouse may be released anywhere
 		this.win().addEventListener('pointerup', this.onMouseButtonUp, true);
@@ -973,6 +1020,8 @@ export class PageCanvas {
 		this.textController.destroy();
 		this.clearLongPress();
 		this.clipLayer.destroy();
+		this.tapeTap.cancel();
+		if (this.tapeFrame !== null) this.win().cancelAnimationFrame(this.tapeFrame);
 		this.stopTouchEnds?.();
 		this.stopTouchEnds = null;
 		this.clearHoldTimer();
@@ -986,6 +1035,7 @@ export class PageCanvas {
 		this.canvas.ownerDocument?.fonts?.removeEventListener('loadingdone', this.onFontsLoaded);
 		if (this.cssChangeRef) this.app?.workspace.offref(this.cssChangeRef);
 		this.lassoManager.destroy();
+		this.tapeLayer.destroy();
 		this.canvas.removeEventListener('pointerdown', this.onPointerDown);
 		this.canvas.removeEventListener('pointermove', this.onPointerMove);
 		this.canvas.removeEventListener('pointerup', this.onPointerUp);
@@ -1035,8 +1085,115 @@ export class PageCanvas {
 		return this.zoomAdaptive ? Math.max(0.1, this.currentZoom) : 1.0;
 	}
 
+	// ----------------------------------------------------
+	// Study tape
+	// ----------------------------------------------------
+
+	/** Whether a covered strip hides this point. */
+	private isCovered(x: number, y: number): boolean {
+		return coveredTapeAt(this.page.tapes, this.openTapes, x, y) !== null;
+	}
+
+	/** Something was covered: whatever is selected or edited there is let go. */
+	private releaseCovered(): void {
+		this.textController.commit();
+		this.lassoManager.clearSelection();
+		this.clearActiveShape();
+		this.hideImageBar();
+		this.deselectAllImages();
+		this.hideAllLockBadges();
+	}
+
+	private scheduleTapes(): void {
+		this.tapeFrame ??= this.win().requestAnimationFrame(() => {
+			this.tapeFrame = null;
+			this.tapeLayer.render();
+		});
+	}
+
+	/** Watches a press on a strip; when it was a tap, what it began is dropped and the strip toggled. */
+	private watchTapeTap(e: PointerEvent): void {
+		if (e.button !== 0 || !this.page.tapes?.length) return;
+		// The mouse a pen emulates repeats the pen's press
+		if (e.pointerType === 'mouse' && this.isPenNearby(e)) return;
+		const { x, y } = this.getCanvasPoint(e);
+		const tape = tapeAt(this.page.tapes, this.openTapes, x, y);
+		if (!tape) return;
+		const lasso = this.lassoManager;
+		if (lasso.hasActiveSelection() && (lasso.hitTestCornerHandle(x, y, 16) || lasso.isPointInsideSelection(x, y))) return;
+		const tool = this.currentStyle.tool;
+		this.tapeTap.start(this.win(), e, () => {
+			if (isWritingDot({ pointerType: e.pointerType, tool, tapeId: tape.id, now: performance.now(), last: this.lastTapeInk })) return;
+			this.dropGesture();
+			this.tapeLayer.toggle(tape.id);
+		});
+	}
+
+	/** Ends the current gesture as if it had never begun. */
+	private dropGesture(): void {
+		const before = this.beforeErase;
+		if (this.isErasing && before && (before.strokes !== this.page.strokes || before.tapes !== this.page.tapes)) {
+			this.page.strokes = before.strokes;
+			if (before.tapes) this.page.tapes = before.tapes;
+			this.requestRedraw(null);
+			this.tapeLayer.render();
+		}
+		if (this.lassoManager.isLassoDrawing) this.lassoManager.cancelDrawing();
+		this.cancelCurrentStroke();
+	}
+
+	/** Lock badges and images that are not locked: elements that lie under the tape. */
+	private isUnderTape(target: EventTarget | null): boolean {
+		const node = target as Node | null;
+		return this.imageOverlayEl.contains(node) || this.shapeLockOverlayEl.contains(node);
+	}
+
+	private isHiddenPress(e: MouseEvent): boolean {
+		if (!this.page.tapes?.length || !this.isUnderTape(e.target)) return false;
+		const { x, y } = this.getCanvasPoint(e);
+		return this.isCovered(x, y);
+	}
+
+	private onPressOverImage = (e: PointerEvent): void => {
+		if (this.isHiddenPress(e)) {
+			// The page takes the press and everything that follows, as if the image were not there
+			e.stopPropagation();
+			try {
+				this.canvas.setPointerCapture(e.pointerId);
+			} catch {
+				// Unsupported pointer capture
+			}
+			this.onPointerDown(e);
+		} else if (
+			(e.target as HTMLElement | null)?.hasClass?.('betternotebook-image-wrapper') &&
+			!(e.pointerType === 'touch' && (this.events.isTouchIgnored?.(e.pointerId) ?? false))
+		) {
+			// On an open strip the image works as always, and a tap covers it again
+			this.watchTapeTap(e);
+		}
+	};
+
+	private onClickOverImage = (e: MouseEvent): void => {
+		if (!this.isHiddenPress(e)) return;
+		e.stopPropagation();
+		e.preventDefault();
+	};
+
+	private onMenuOverImage = (e: MouseEvent): void => {
+		if (!this.isHiddenPress(e)) return;
+		e.stopPropagation();
+		this.onContextMenu(e);
+	};
+
+	private openTapeBar(tape: PageTape): void {
+		this.clearActiveShape();
+		this.hideImageBar();
+		this.tapeLayer.openBar(tape.id);
+	}
+
 	private onPointerDown = (e: PointerEvent): void => {
 		this.hideImageBar();
+		this.tapeLayer.hideBar();
 		if (e.pointerType === 'pen') {
 			this.notePen(e);
 			this.clearLongPress(); // a finger held while the pen arrives is a resting hand
@@ -1048,13 +1205,16 @@ export class PageCanvas {
 			}
 			// A real right click: radial menu, a tool while held, or the context menu (src/engine/mouse-buttons.ts)
 			const at = this.getCanvasPoint(e);
-			const target = this.findImageAt(at.x, at.y)
-				? 'image'
-				: this.findShapeAt(at.x, at.y, true)
-					? 'shape'
-					: this.lassoManager.hasActiveSelection() && this.lassoManager.isPointInsideSelection(at.x, at.y)
-						? 'selection'
-						: null;
+			const onSelection = this.lassoManager.hasActiveSelection() && this.lassoManager.isPointInsideSelection(at.x, at.y);
+			const target = !onSelection && tapeAt(this.page.tapes, this.openTapes, at.x, at.y)
+				? 'tape'
+				: this.findImageAt(at.x, at.y)
+					? 'image'
+					: this.findShapeAt(at.x, at.y, true)
+						? 'shape'
+						: onSelection
+							? 'selection'
+							: null;
 			const outcome = mouseRightClick(this.ink().mouseRightAction, target);
 			if (outcome.kind === 'context-menu') return;
 			e.preventDefault();
@@ -1075,6 +1235,8 @@ export class PageCanvas {
 				return;
 			}
 			this.trackTouchDown(e);
+			// Before the check below: in stylus-only mode a single finger already steers the view
+			if (this.activeTouchIds.size === 1 && !this.isDrawing && !this.isErasing) this.watchTapeTap(e);
 		}
 		if (this.events.isGestureActive?.()) return;
 		if (this.isDrawing || this.isErasing) {
@@ -1100,6 +1262,7 @@ export class PageCanvas {
 				this.currentStyle = { ...this.currentStyle, tool: action };
 			}
 		}
+		if (e.pointerType !== 'touch' && this.toolOverrideRestore === null) this.watchTapeTap(e);
 
 		this.updateResolution();
 
@@ -1133,7 +1296,9 @@ export class PageCanvas {
 			if (e.pointerType === 'mouse' && this.isPenNearby(e)) return;
 			this.deselectAllImages();
 			if (this.activeShapeStroke) this.clearActiveShape();
-			this.textController.pointerDown(e, { x, y });
+			// Text boxes always lie under the tape: nothing to open or create on a covered strip
+			if (this.isCovered(x, y)) this.textController.commit();
+			else this.textController.pointerDown(e, { x, y });
 			return;
 		}
 
@@ -1193,13 +1358,18 @@ export class PageCanvas {
 		if (this.currentStyle.tool === 'eraser') {
 			this.isErasing = true;
 			this.beginEdit();
+			this.beforeErase = { strokes: this.page.strokes, tapes: this.page.tapes };
 			this.lastErasePoint = null;
 			this.eraseAlong(x, y);
 			return;
 		}
 
-		// Pen / highlighter / shape
+		// Pen / highlighter / shape / tape
 		this.isDrawing = true;
+		if (this.currentStyle.tool === 'tape') {
+			this.startStrip(e, x, y);
+			return;
+		}
 		const isHighlighter = this.currentStyle.tool === 'highlighter';
 		const zoom = this.zoomFactor();
 		const baseWidth =
@@ -1226,6 +1396,36 @@ export class PageCanvas {
 			this.startHoldTimer();
 		}
 	};
+
+	/** A new strip of tape: drawn like the highlighter, but opaque and in its own colour and width. */
+	private startStrip(e: PointerEvent, x: number, y: number): void {
+		const style = this.events.getTapeStyle?.() ?? { color: DEFAULT_TAPE_COLORS[0]!, width: 28 };
+		const ink = this.ink();
+		const first: Point = { x, y, pressure: e.pressure, time: e.timeStamp };
+		this.lastRawPoint = first;
+		this.currentStroke = {
+			id: 'tape',
+			points: [first],
+			style: { color: style.color, width: style.width / this.zoomFactor(), tool: 'tape', smoothing: ink.smoothing, opacity: 1, dashStyle: 'solid' },
+		};
+		this.renderLiveNow();
+		if (this.holdRecognitionEnabled(ink)) this.startHoldTimer();
+	}
+
+	private finishStrip(stroke: Stroke): void {
+		const shape = this.snappedShape;
+		this.snappedShape = null;
+		this.snapAnchor = null;
+		const ends = shape?.handles.filter((h) => h.role !== 'mid').map((h) => ({ x: h.x, y: h.y, pressure: 0.5, time: 0 }));
+		const points = ends ?? stroke.points;
+		if (pathLength(points) >= MIN_STRIP / this.zoomFactor()) {
+			this.beginEdit();
+			this.page.tapes = [...(this.page.tapes ?? []), createTape(points, stroke.style.width, stroke.style.color)];
+			this.endEdit();
+			this.tapeLayer.render();
+		}
+		this.clearLiveLayer();
+	}
 
 	/** Maps a pressed pen button to the configured action (null = normal drawing). */
 	private penButtonAction(e: PointerEvent): Exclude<PenButtonAction, 'none'> | null {
@@ -1297,15 +1497,27 @@ export class PageCanvas {
 		this.activeTouchIds.add(e.pointerId);
 		this.clearLongPress();
 		const ink = this.ink();
-		// Only a single resting finger; lasso keeps its own hold-to-paste gesture
-		if (ink.radialLongPress === false || this.activeTouchIds.size > 1 || this.currentStyle.tool === 'lasso') {
-			return;
-		}
+		const isLasso = this.currentStyle.tool === 'lasso';
+		const down = this.getCanvasPoint(e);
+		// On tape the finger opens the bar of the strip; the lasso keeps its own hold-to-paste gesture
+		const tape =
+			isLasso && LassoManager.hasClipboardContent() ? null : tapeAt(this.page.tapes, this.openTapes, down.x, down.y);
+		// Only a single resting finger
+		if (this.activeTouchIds.size > 1 || (!tape && (ink.radialLongPress === false || isLasso))) return;
 		this.longPressStart = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
 		const { clientX, clientY, pointerId } = e;
 		this.longPressTimer = this.win().setTimeout(() => {
 			this.longPressTimer = null;
 			if (!this.activeTouchIds.has(pointerId)) return;
+			if (tape) {
+				// A selection being held is about to be dragged
+				if (this.lassoManager.isDraggingSelection || this.lassoManager.isScalingSelection) return;
+				this.dropGesture();
+				// A touch long press can also send a contextmenu
+				this.suppressContextMenuUntil = performance.now() + 1000;
+				this.openTapeBar(tape);
+				return;
+			}
 			// A finger that was drawing only produced a dot so far: drop it
 			if (this.isDrawing || this.isErasing) this.cancelCurrentStroke();
 			this.textController.cancelGesture();
@@ -1375,6 +1587,10 @@ export class PageCanvas {
 		if (!this.isDrawing && !this.isErasing) {
 			const p = this.getCanvasPoint(e);
 			if (this.currentStyle.tool === 'eraser') this.updateEraserCursor(p.x, p.y, true);
+			if (this.isCovered(p.x, p.y)) {
+				this.hideAllLockBadges();
+				return;
+			}
 			this.updateLockedImageHover(p.x, p.y);
 			this.updateLockedShapeHover(p.x, p.y);
 			return;
@@ -1466,6 +1682,7 @@ export class PageCanvas {
 
 		if (this.isErasing) {
 			this.isErasing = false;
+			this.beforeErase = null;
 			this.activePointerId = null;
 			this.pointerRect = null;
 			if (e.pointerType !== 'mouse') this.updateEraserCursor(0, 0, false);
@@ -1503,6 +1720,7 @@ export class PageCanvas {
 	};
 
 	public cancelCurrentStroke(): void {
+		this.tapeTap.cancel();
 		// A pinch that began on a frame: keep what was moved so far as one step
 		this.clipLayer.finishGesture();
 		// A pinch or pan that began with a finger on the page is no text-tool tap
@@ -1512,6 +1730,7 @@ export class PageCanvas {
 		if (this.isErasing) {
 			// Keep what was erased so far as one undo step
 			this.isErasing = false;
+			this.beforeErase = null;
 			this.endEdit();
 		}
 		if (this.isDrawing) {
@@ -1546,6 +1765,11 @@ export class PageCanvas {
 		const raw = this.lastRawPoint;
 		if (completed && !this.snappedShape && raw && (raw.x !== last.x || raw.y !== last.y)) {
 			stroke.points.push({ ...raw, pressure: last.pressure });
+		}
+
+		if (stroke.style.tool === 'tape') {
+			this.finishStrip(stroke);
+			return;
 		}
 
 		// Shape tool snaps on release
@@ -1586,27 +1810,39 @@ export class PageCanvas {
 			stroke.bbox = computeBoundingBox(stroke.points, strokeBoundsPadding(stroke.style));
 		}
 
+		if (this.drawingPointerType === 'pen') {
+			const ids = tapesTouched(this.page.tapes, stroke.points);
+			if (ids.length > 0) this.lastTapeInk = { ids, time: performance.now() };
+		}
+
+		// What lies on a covered strip belongs to the strip, the rest to the page
+		const { page: written, tapes } = writeOnLayers(this.page.tapes, this.openTapes, stroke);
 		this.beginEdit();
-		this.page.strokes.push(stroke);
+		this.page.strokes.push(...written);
+		if (tapes) this.page.tapes = tapes;
 		this.endEdit();
 
 		// Paint the committed stroke before clearing the live layer, so nothing flickers.
 		// New pen strokes are on top of everything but images and text in front and can be drawn
 		// directly; highlighters, shapes and strokes under a front image need the region
 		// redrawn to keep the layering right.
+		if (tapes) this.tapeLayer.render();
 		const bbox = stroke.bbox;
 		const underImage = !!bbox && (frontImageOverlaps(bbox, this.page.images) || this.frontTextOverlaps(bbox));
-		if (!shape && !underImage && stroke.style.tool !== 'highlighter' && this.isVisible && this.canvas.width > 0) {
+		if (written.length === 0) {
+			// Nothing new on the page itself
+		} else if (!shape && !underImage && stroke.style.tool !== 'highlighter' && this.isVisible && this.canvas.width > 0) {
 			this.ctx.save();
 			this.ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
-			drawStroke(this.ctx, stroke);
+			for (const piece of written) drawStroke(this.ctx, piece);
 			this.ctx.restore();
 		} else {
 			this.redrawNow(stroke.bbox);
 		}
 		this.clearLiveLayer();
 
-		if (shape) this.showShapeHandles(stroke);
+		// A shape on a strip belongs to the strip and has no handles of its own
+		if (shape && !tapes) this.showShapeHandles(stroke);
 	}
 
 	// ----------------------------------------------------
@@ -1648,7 +1884,8 @@ export class PageCanvas {
 		if (!this.isDrawing || !stroke || stroke.points.length < 2) return;
 		const points = stroke.points;
 
-		let recognized = recognizeShape(points);
+		const isTape = stroke.style.tool === 'tape';
+		let recognized = isTape ? straightStrip(points) : recognizeShape(points);
 		const isHighlighter = this.currentStyle.tool === 'highlighter';
 
 		if (isHighlighter) {
@@ -1819,40 +2056,18 @@ export class PageCanvas {
 	 * Must run inside an edit session (see onPointerDown).
 	 */
 	private eraseAtPoint(x: number, y: number): void {
-		const strokes = this.page.strokes;
-		if (strokes.length === 0) return;
-
 		const mode = this.currentStyle.eraserMode || this.eraserMode || 'precision';
 		const radius = (this.currentStyle.eraserRadius || this.eraserRadius || 16) / this.zoomFactor();
-
-		let next: Stroke[] | null = null;
-		let dirty: Rect | null = null;
-
-		for (let i = 0; i < strokes.length; i++) {
-			const stroke = strokes[i]!;
-			let replacement: Stroke[] | null = null;
-
-			if (!(stroke.isLocked || stroke.shape?.isLocked)) {
-				if (mode === 'stroke' || stroke.shape) {
-					if (isPointNearStroke(stroke, x, y, radius)) replacement = [];
-				} else {
-					replacement = eraseFromStroke(stroke, x, y, radius);
-				}
-			}
-
-			if (replacement === null) {
-				next?.push(stroke);
-				continue;
-			}
-			if (!next) next = strokes.slice(0, i);
-			next.push(...replacement);
-			dirty = unionRect(dirty, this.strokeBounds(stroke));
-			if (this.activeShapeStroke === stroke) this.clearActiveShape();
+		const erased = eraseOnLayers(this.page, this.openTapes, x, y, radius, mode);
+		if (!erased) return;
+		if (erased.strokes) {
+			this.page.strokes = erased.strokes;
+			if (this.activeShapeStroke && !erased.strokes.includes(this.activeShapeStroke)) this.clearActiveShape();
+			this.requestRedraw(erased.dirty);
 		}
-
-		if (next && dirty) {
-			this.page.strokes = next;
-			this.requestRedraw(dirty);
+		if (erased.tapes) {
+			this.page.tapes = erased.tapes;
+			this.scheduleTapes();
 		}
 	}
 
@@ -1860,7 +2075,9 @@ export class PageCanvas {
 		this.clearActiveShape();
 		this.beginEdit();
 		this.page.strokes = [];
+		if (this.page.tapes) this.page.tapes = [];
 		this.endEdit();
+		this.tapeLayer.render();
 		this.requestRedraw(null);
 	}
 
@@ -1868,7 +2085,9 @@ export class PageCanvas {
 	// Context menus
 	// ----------------------------------------------------
 
+	/** Nothing is found under a covered strip of tape. */
 	private findShapeAt(x: number, y: number, includeLocked: boolean): Stroke | undefined {
+		if (this.isCovered(x, y)) return undefined;
 		for (let i = this.page.strokes.length - 1; i >= 0; i--) {
 			const s = this.page.strokes[i]!;
 			if (!s.shape) continue;
@@ -1879,6 +2098,7 @@ export class PageCanvas {
 	}
 
 	private findImageAt(x: number, y: number): PageImage | undefined {
+		if (this.isCovered(x, y)) return undefined;
 		for (let i = this.page.images.length - 1; i >= 0; i--) {
 			const img = this.page.images[i]!;
 			if (pointInImage(img, x, y)) return img;
@@ -1906,6 +2126,15 @@ export class PageCanvas {
 			return;
 		}
 		const { x, y } = this.getCanvasPoint(e);
+
+		const onSelection = this.lassoManager.hasActiveSelection() && this.lassoManager.isPointInsideSelection(x, y);
+		const tape = onSelection ? null : tapeAt(this.page.tapes, this.openTapes, x, y);
+		if (tape) {
+			e.preventDefault();
+			e.stopPropagation();
+			this.openTapeBar(tape);
+			return;
+		}
 
 		const hitImage = this.findImageAt(x, y);
 		if (hitImage) {
@@ -2493,6 +2722,7 @@ export class PageCanvas {
 		this.updateImageBarPosition();
 		this.lassoManager.refreshBar();
 		this.clipLayer.refreshBar();
+		this.tapeLayer.refreshBar();
 		this.textController.refreshChrome();
 	}
 

@@ -4,6 +4,7 @@ import {
 	Stroke,
 	PageImage,
 	PageText,
+	PageTape,
 	BoundingBox,
 	GeometricShape,
 	ShapeHandle,
@@ -39,6 +40,7 @@ import { hitTestBox, Layout, layoutText, Measure } from '../text/text-layout';
 import { placeBarElement } from '../utils/floating-bar';
 import { shareLayout } from '../text/layout-cache';
 import { textBoxBounds } from '../text/text-render';
+import { copyTapes, moveTape, recolorTape, rotateTape, scaleTape, tapeBody, tapeBox } from '../tape/page-tapes';
 
 /** Pointer travel (page px) up to which a lasso gesture counts as a tap. */
 const TAP_SLOP = 8;
@@ -51,16 +53,22 @@ export interface LassoClipboard {
 	images: PageImage[];
 	/** Missing in clipboards from before text boxes. */
 	texts?: PageText[];
+	/** Missing in clipboards from before study tape. */
+	tapes?: PageTape[];
 }
 
 export interface LassoManagerCallbacks {
 	/** Redraw a region (CSS px) of the page, or the whole page when omitted. */
 	requestRedraw: (rect?: BoundingBox) => void;
 	renderImages: () => void;
+	/** Show the page's study tape again after it changed. */
+	renderTapes?: () => void;
 	/** Open/close an undo step; nested calls are merged into one step. */
 	beginEdit: () => void;
 	endEdit: () => void;
 	getColors: () => string[];
+	/** Colours offered when only study tape is selected. */
+	getTapeColors?: () => string[];
 	getCanvasPoint: (e: PointerEvent) => { x: number; y: number };
 	/** Layout of a text box with the page's measure and font stack. */
 	textLayout?: (t: PageText) => Layout;
@@ -74,6 +82,7 @@ export interface ActiveLassoSelection {
 	strokes: Stroke[];
 	images: PageImage[];
 	texts: PageText[];
+	tapes: PageTape[];
 	bbox: BoundingBox;
 }
 
@@ -82,14 +91,13 @@ export class LassoManager {
 	public static clipboard: LassoClipboard | null = null;
 
 	public static hasClipboardContent(): boolean {
-		const clip = LassoManager.clipboard;
-		return !!clip && (clip.strokes.length > 0 || clip.images.length > 0 || (clip.texts?.length ?? 0) > 0);
+		return LassoManager.clipboardCount() > 0;
 	}
 
 	/** Number of items in the clipboard. */
 	public static clipboardCount(): number {
 		const clip = LassoManager.clipboard;
-		return clip ? clip.strokes.length + clip.images.length + (clip.texts?.length ?? 0) : 0;
+		return clip ? clip.strokes.length + clip.images.length + (clip.texts?.length ?? 0) + (clip.tapes?.length ?? 0) : 0;
 	}
 
 	private pageEl: HTMLElement;
@@ -119,6 +127,7 @@ export class LassoManager {
 		strokes: Stroke[];
 		images: PageImage[];
 		texts: PageText[];
+		tapes: PageTape[];
 	} | null = null;
 	private lassoPoints: { x: number; y: number }[] = [];
 	private activeSelection: ActiveLassoSelection | null = null;
@@ -143,6 +152,7 @@ export class LassoManager {
 		images: { x: number; y: number; width: number; height: number }[];
 		/** The boxes as they were (immutable, so no copies needed). */
 		texts: PageText[];
+		tapes: PageTape[];
 	} | null = null;
 
 	constructor(
@@ -189,14 +199,14 @@ export class LassoManager {
 		return this.callbacks.textLayout?.(t) ?? layoutText(t, approxMeasure, 'sans-serif');
 	}
 
-	/** Combined bounds of strokes, images and text boxes. */
-	private boundsOf(strokes: Stroke[], images: PageImage[], texts: PageText[], padding = 8): BoundingBox | null {
-		const extra = texts.map((t) => textBoxBounds(t, this.layoutOf(t)));
+	/** Combined bounds of strokes, images, text boxes and study tape. */
+	private boundsOf(strokes: Stroke[], images: PageImage[], texts: PageText[], tapes: PageTape[], padding = 8): BoundingBox | null {
+		const extra = [...texts.map((t) => textBoxBounds(t, this.layoutOf(t))), ...tapes.map(tapeBox)];
 		return computeCombinedBoundingBox(strokes, images, padding, extra);
 	}
 
 	private selectionBounds(sel: ActiveLassoSelection): BoundingBox | null {
-		return this.boundsOf(sel.strokes, sel.images, sel.texts, 8);
+		return this.boundsOf(sel.strokes, sel.images, sel.texts, sel.tapes, 8);
 	}
 
 	/**
@@ -214,14 +224,27 @@ export class LassoManager {
 		sel.texts = next;
 	}
 
+	/** The same for the selected study tape (immutable as well). */
+	private replaceSelectedTapes(next: PageTape[]): void {
+		const sel = this.activeSelection;
+		const tapes = this.page.tapes;
+		if (!sel || !tapes || sel.tapes.length === 0) return;
+		sel.tapes.forEach((old, i) => {
+			const idx = tapes.indexOf(old);
+			if (idx !== -1) tapes[idx] = next[i]!;
+		});
+		sel.tapes = next;
+		this.callbacks.renderTapes?.();
+	}
+
 	/** Selects the given items and shows the selection UI; false if there is nothing. */
-	private selectItems(strokes: Stroke[], images: PageImage[], texts: PageText[]): boolean {
-		const bbox = this.boundsOf(strokes, images, texts, 8);
+	private selectItems(strokes: Stroke[], images: PageImage[], texts: PageText[], tapes: PageTape[]): boolean {
+		const bbox = this.boundsOf(strokes, images, texts, tapes, 8);
 		if (!bbox) {
 			this.clearSelection();
 			return false;
 		}
-		this.activeSelection = { strokes, images, texts, bbox };
+		this.activeSelection = { strokes, images, texts, tapes, bbox };
 		this.renderSelectionUI();
 		return true;
 	}
@@ -342,7 +365,7 @@ export class LassoManager {
 			const hit = this.textAt(start.x, start.y);
 			if (hit) {
 				this.lassoPoints = [];
-				return this.selectItems([], [], [hit]);
+				return this.selectItems([], [], [hit], []);
 			}
 		}
 
@@ -416,14 +439,19 @@ export class LassoManager {
 				)
 			: [];
 
+		// A strip counts like a stroke; what is written on it comes along
+		const selectedTapes = filter.all || filter.tapes !== false
+			? (this.page.tapes ?? []).filter((t) => isStrokeSelectedByLasso(tapeBody(t), this.lassoPoints, mode, rectBounds))
+			: [];
+
 		this.lassoPoints = [];
 
-		if (selectedStrokes.length === 0 && selectedImages.length === 0 && selectedTexts.length === 0) {
+		if (selectedStrokes.length + selectedImages.length + selectedTexts.length + selectedTapes.length === 0) {
 			this.clearSelection();
 			return false;
 		}
 
-		return this.selectItems(selectedStrokes, selectedImages, selectedTexts);
+		return this.selectItems(selectedStrokes, selectedImages, selectedTexts, selectedTapes);
 	}
 
 	// ----------------------------------------------------
@@ -486,6 +514,7 @@ export class LassoManager {
 				return moved;
 			}),
 		);
+		this.replaceSelectedTapes(this.activeSelection.tapes.map((t) => moveTape(t, dx, dy)));
 
 		this.activeSelection.bbox.minX += dx;
 		this.activeSelection.bbox.maxX += dx;
@@ -564,6 +593,7 @@ export class LassoManager {
 				height: img.height,
 			})),
 			texts: this.activeSelection.texts.slice(),
+			tapes: this.activeSelection.tapes.slice(),
 		};
 	}
 
@@ -612,6 +642,7 @@ export class LassoManager {
 			sy,
 		);
 		this.replaceSelectedTexts(this.scaleSnapshot.texts.map((t) => scaleTextBox(t, sx, sy, anchor)));
+		this.replaceSelectedTapes(this.scaleSnapshot.tapes.map((t) => scaleTape(t, anchor, sx, sy)));
 
 		// Refresh bounding box
 		const newBbox = this.selectionBounds(this.activeSelection);
@@ -645,6 +676,7 @@ export class LassoManager {
 			strokes: this.activeSelection.strokes.map(cloneStroke),
 			images: this.activeSelection.images.map(cloneImage),
 			texts: this.activeSelection.texts.slice(),
+			tapes: this.activeSelection.tapes.slice(),
 		};
 		this.overlayEl.addClass('is-rotating-selection');
 		return true;
@@ -678,6 +710,7 @@ export class LassoManager {
 				return turned;
 			}),
 		);
+		this.replaceSelectedTapes(st.tapes.map((t) => rotateTape(t, st.center, delta)));
 		sel.strokes.forEach(invalidateStrokeCache);
 
 		const now = this.selectionBounds(sel) ?? st.lastBbox;
@@ -1028,7 +1061,7 @@ export class LassoManager {
 		if (!this.activeSelection) return;
 
 		// Create quick popup menu of palette colors
-		const colors = this.callbacks.getColors?.() || DEFAULT_PALETTE_COLORS;
+		const colors = (this.onlyTapes() ? this.callbacks.getTapeColors?.() : this.callbacks.getColors?.()) || DEFAULT_PALETTE_COLORS;
 		const popup = this.overlayEl.createDiv({
 			cls: 'betternotebook-lasso-color-popup',
 		});
@@ -1064,6 +1097,12 @@ export class LassoManager {
 		win.addEventListener('pointerdown', onOutside, true);
 	}
 
+	/** Whether the selection is study tape and nothing else. */
+	private onlyTapes(): boolean {
+		const sel = this.activeSelection;
+		return !!sel && sel.tapes.length > 0 && sel.strokes.length + sel.images.length + sel.texts.length === 0;
+	}
+
 	private applyColorToSelection(color: string): void {
 		if (!this.activeSelection) return;
 		this.callbacks.beginEdit();
@@ -1078,6 +1117,8 @@ export class LassoManager {
 			}
 		}
 		this.replaceSelectedTexts(this.activeSelection.texts.map((t) => recolorTextBox(t, color)));
+		// Together with other things the colour is a pen colour: strips keep their own
+		if (this.onlyTapes()) this.replaceSelectedTapes(this.activeSelection.tapes.map((t) => recolorTape(t, color)));
 
 		this.callbacks.requestRedraw(this.activeSelection.bbox);
 		this.callbacks.endEdit();
@@ -1094,17 +1135,20 @@ export class LassoManager {
 			30,
 		);
 		const duplicatedTexts = duplicateTextBoxes(this.activeSelection.texts, 30, 30);
+		const duplicatedTapes = copyTapes(this.activeSelection.tapes, 30, 30);
 
 		this.callbacks.beginEdit();
 		this.page.strokes.push(...duplicatedStrokes);
 		this.page.images.push(...duplicatedImages);
 		if (duplicatedTexts.length) (this.page.texts ??= []).push(...duplicatedTexts);
+		if (duplicatedTapes.length) (this.page.tapes ??= []).push(...duplicatedTapes);
 		this.callbacks.endEdit();
 
 		this.callbacks.renderImages();
+		if (duplicatedTapes.length) this.callbacks.renderTapes?.();
 
 		// Switch selection to new duplicates
-		if (this.selectItems(duplicatedStrokes, duplicatedImages, duplicatedTexts) && this.activeSelection) {
+		if (this.selectItems(duplicatedStrokes, duplicatedImages, duplicatedTexts, duplicatedTapes) && this.activeSelection) {
 			this.callbacks.requestRedraw(this.activeSelection.bbox);
 		}
 
@@ -1125,6 +1169,7 @@ export class LassoManager {
 			strokes: duplicatedStrokes,
 			images: duplicatedImages,
 			texts: duplicateTextBoxes(this.activeSelection.texts, 0, 0),
+			tapes: copyTapes(this.activeSelection.tapes),
 		};
 
 		const count = LassoManager.clipboardCount();
@@ -1148,6 +1193,7 @@ export class LassoManager {
 		const strokeIds = new Set(this.activeSelection.strokes.map((s) => s.id));
 		const imageIds = new Set(this.activeSelection.images.map((i) => i.id));
 		const textIds = new Set(this.activeSelection.texts.map((t) => t.id));
+		const tapeIds = new Set(this.activeSelection.tapes.map((t) => t.id));
 
 		const bounds = { ...this.activeSelection.bbox };
 
@@ -1155,10 +1201,12 @@ export class LassoManager {
 		this.page.strokes = this.page.strokes.filter((s) => !strokeIds.has(s.id));
 		this.page.images = this.page.images.filter((i) => !imageIds.has(i.id));
 		if (textIds.size && this.page.texts) this.page.texts = this.page.texts.filter((t) => !textIds.has(t.id));
+		if (tapeIds.size && this.page.tapes) this.page.tapes = this.page.tapes.filter((t) => !tapeIds.has(t.id));
 		this.callbacks.endEdit();
 
 		this.clearSelection();
 		this.callbacks.renderImages();
+		if (tapeIds.size) this.callbacks.renderTapes?.();
 		this.callbacks.requestRedraw(bounds);
 		new Notice(t('lasso_deleted_notice'), 1500);
 	}
@@ -1170,7 +1218,8 @@ export class LassoManager {
 
 		const clip = LassoManager.clipboard;
 		const clipTexts = clip.texts ?? [];
-		const clipBbox = this.boundsOf(clip.strokes, clip.images, clipTexts, 0);
+		const clipTapes = clip.tapes ?? [];
+		const clipBbox = this.boundsOf(clip.strokes, clip.images, clipTexts, clipTapes, 0);
 
 		let offsetX = 30;
 		let offsetY = 30;
@@ -1189,20 +1238,23 @@ export class LassoManager {
 			offsetY,
 		);
 		const duplicatedTexts = duplicateTextBoxes(clipTexts, offsetX, offsetY);
+		const duplicatedTapes = copyTapes(clipTapes, offsetX, offsetY);
 
 		this.callbacks.beginEdit();
 		this.page.strokes.push(...duplicatedStrokes);
 		this.page.images.push(...duplicatedImages);
 		if (duplicatedTexts.length) (this.page.texts ??= []).push(...duplicatedTexts);
+		if (duplicatedTapes.length) (this.page.tapes ??= []).push(...duplicatedTapes);
 		this.callbacks.endEdit();
 
 		this.callbacks.renderImages();
+		if (duplicatedTapes.length) this.callbacks.renderTapes?.();
 
-		if (this.selectItems(duplicatedStrokes, duplicatedImages, duplicatedTexts) && this.activeSelection) {
+		if (this.selectItems(duplicatedStrokes, duplicatedImages, duplicatedTexts, duplicatedTapes) && this.activeSelection) {
 			this.callbacks.requestRedraw(this.activeSelection.bbox);
 		}
 
-		const count = duplicatedStrokes.length + duplicatedImages.length + duplicatedTexts.length;
+		const count = duplicatedStrokes.length + duplicatedImages.length + duplicatedTexts.length + duplicatedTapes.length;
 		new Notice(`${count} ${t('lasso_pasted_notice')}`, 1500);
 		return true;
 	}

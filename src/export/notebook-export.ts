@@ -3,6 +3,7 @@ import { drawWholePage } from '../engine/page-thumbnail';
 import { drawBackgroundPattern, drawStroke, fitToPage } from '../engine/stroke-renderer';
 import { mimeForExtension } from '../storage/image-files';
 import { NotebookPage, PageImage, PageText } from '../types';
+import { tapeStrokes } from '../tape/page-tapes';
 import { boxLayout } from '../text/layout-cache';
 import { canvasMeasure, defaultFontStack, drawTextBox } from '../text/text-render';
 import { pageDimensions } from '../utils/geometry';
@@ -21,6 +22,8 @@ export interface ExportOptions {
 	wholeNotebook: boolean;
 	/** Include lines, grid or template; images used as paper are always included. */
 	withPattern: boolean;
+	/** Keep the places under study tape covered; without it the tape and what is written on it are left out. */
+	withTapes: boolean;
 	onProgress?: (done: number, total: number) => void;
 }
 
@@ -75,7 +78,7 @@ export async function exportPages(app: App, notebook: TFile, options: ExportOpti
 		}
 		let done = 0;
 		for (const page of options.pages) {
-			const data = await renderPng(app, page, images, options.withPattern);
+			const data = await renderPng(app, page, images, options);
 			await target.write(`${notebook.basename} - ${pageLabel([page])}.png`, data);
 			options.onProgress?.(++done, options.pages.length);
 			await nextTask();
@@ -118,7 +121,7 @@ async function buildPdf(
 			const image = await images.forPdf(at, at.width);
 			if (image) placed.push({ image, at });
 		}
-		drawPdfPage(out, page, placed, options.withPattern, await rasteriseTexts(page.texts ?? []));
+		drawPdfPage(out, page, placed, options.withPattern, await rasteriseTexts(page.texts ?? []), options.withTapes);
 		options.onProgress?.(++done, options.pages.length);
 		await nextTask();
 	}
@@ -134,7 +137,7 @@ export interface PdfTextBox {
 
 /**
  * Same layer order as on screen: paper, images behind, text behind,
- * highlighter, ink, images in front, text in front.
+ * highlighter, ink, images in front, text in front, study tape (if wanted).
  */
 export function drawPdfPage(
 	out: PdfPage,
@@ -142,6 +145,7 @@ export function drawPdfPage(
 	images: { image: PdfImage; at: PageImage }[],
 	withPattern: boolean,
 	texts: PdfTextBox[] = [],
+	withTapes = false,
 ): void {
 	const { width, height } = out;
 	if (withPattern) drawBackgroundPattern(out, page.background, width, height, { minX: 0, minY: 0, maxX: width, maxY: height });
@@ -161,6 +165,10 @@ export function drawPdfPage(
 	}
 	for (const { image, at } of front) out.drawImage(image, at.x, at.y, at.width, at.height, at.rotation ?? 0);
 	drawTexts(true);
+	if (!withTapes) return;
+	for (const tape of page.tapes ?? []) {
+		for (const stroke of tapeStrokes(tape)) drawStroke(out, stroke, false, false);
+	}
 }
 
 /**
@@ -207,7 +215,12 @@ async function rasteriseTexts(texts: PageText[]): Promise<PdfTextBox[]> {
 	return result;
 }
 
-async function renderPng(app: App, page: NotebookPage, images: ExportImages, withPattern: boolean): Promise<ArrayBuffer> {
+async function renderPng(
+	app: App,
+	page: NotebookPage,
+	images: ExportImages,
+	{ withPattern, withTapes }: Pick<ExportOptions, 'withPattern' | 'withTapes'>,
+): Promise<ArrayBuffer> {
 	const dims = pageDimensions(page);
 	const elements = new Map<string, HTMLImageElement>();
 	for (const img of [...page.images, ...(page.backgroundImage ? [page.backgroundImage] : [])]) {
@@ -223,7 +236,7 @@ async function renderPng(app: App, page: NotebookPage, images: ExportImages, wit
 		const keep = withPattern || page.background === 'image' || page.background === 'pdf';
 		const shown: NotebookPage = keep ? page : { ...page, background: 'blank' };
 		const pdf = page.background === 'pdf' && page.pdf ? await pdfSourceFor(app).render(page.pdf, PNG_SCALE, { cache: false }) : null;
-		drawWholePage(ctx, shown, PNG_SCALE, (img) => elements.get(img.id) ?? null, false, pdf);
+		drawWholePage(ctx, shown, PNG_SCALE, (img) => elements.get(img.id) ?? null, false, pdf, undefined, withTapes);
 		return await (await canvasBlob(canvas, 'image/png')).arrayBuffer();
 	} finally {
 		canvas.width = 0;

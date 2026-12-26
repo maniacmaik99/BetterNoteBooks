@@ -194,6 +194,7 @@ export class LassoPopover {
 				this.currentFilter.shapes = true;
 				this.currentFilter.images = true;
 				this.currentFilter.texts = true;
+				this.currentFilter.tapes = true;
 			}
 			this.options.onFilterChange({ ...this.currentFilter });
 			this.render();
@@ -205,7 +206,7 @@ export class LassoPopover {
 		});
 
 		const filters: {
-			key: 'handwriting' | 'highlighter' | 'shapes' | 'images' | 'texts';
+			key: 'handwriting' | 'highlighter' | 'shapes' | 'images' | 'texts' | 'tapes';
 			label: string;
 			icon: string;
 		}[] = [
@@ -214,6 +215,7 @@ export class LassoPopover {
 			{ key: 'shapes', label: t('lasso_filter_shapes'), icon: 'shapes' },
 			{ key: 'images', label: t('lasso_filter_images'), icon: 'image' },
 			{ key: 'texts', label: t('lasso_filter_texts'), icon: 'type' },
+			{ key: 'tapes', label: t('lasso_filter_tapes'), icon: 'sticky-note' },
 		];
 
 		for (const item of filters) {

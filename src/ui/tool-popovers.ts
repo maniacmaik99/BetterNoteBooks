@@ -664,7 +664,7 @@ export class ShapePopover extends BaseToolPopover {
 // ----------------------------------------------------
 export interface SizeAdjustmentPopoverOptions {
 	anchorEl: HTMLElement;
-	mode: 'stroke' | 'eraser';
+	mode: 'stroke' | 'eraser' | 'tape';
 	currentValue: number;
 	color?: string;
 	slotLabel: string;
@@ -693,10 +693,19 @@ export class SizeAdjustmentPopover extends BaseToolPopover {
 		this.popoverEl.empty();
 
 		const isEraser = this.options.mode === 'eraser';
-		const title = isEraser
-			? `${t('popover_eraser_size')} ${this.options.slotLabel}`
-			: `${t('toolbar_pen_slot')} ${this.options.slotLabel}`;
-		const iconName = isEraser ? 'eraser' : 'pen-tool';
+		const isTape = this.options.mode === 'tape';
+		/** Eraser and tape are measured in whole pixels. */
+		const whole = isEraser || isTape;
+		const name = isEraser ? t('popover_eraser_size') : isTape ? t('tape_width') : t('toolbar_pen_slot');
+		const title = `${name} ${this.options.slotLabel}`;
+		const iconName = isEraser ? 'eraser' : isTape ? 'sticky-note' : 'pen-tool';
+		const label = (value: number) => (whole ? `${Math.round(value)} px` : `${value.toFixed(1)} px`);
+		const diameter = (value: number) =>
+			isEraser
+				? Math.max(6, Math.min(34, Math.round(value * 0.7)))
+				: isTape
+					? Math.max(4, Math.min(34, Math.round(value * 0.28)))
+					: Math.max(3, Math.min(34, Math.round(value * 2.4)));
 
 		this.renderHeader(title, iconName);
 
@@ -717,15 +726,13 @@ export class SizeAdjustmentPopover extends BaseToolPopover {
 		}
 
 		// Calculate preview diameter (clamped to fit in wrap)
-		const previewDiameter = isEraser
-			? Math.max(6, Math.min(34, Math.round(this.value * 0.7)))
-			: Math.max(3, Math.min(34, Math.round(this.value * 2.4)));
+		const previewDiameter = diameter(this.value);
 		circle.style.width = `${previewDiameter}px`;
 		circle.style.height = `${previewDiameter}px`;
 
 		const valueBadge = previewRow.createDiv({
 			cls: 'betternotebook-size-value-badge',
-			text: isEraser ? `${Math.round(this.value)} px` : `${this.value.toFixed(1)} px`,
+			text: label(this.value),
 		});
 
 		// Slider wrap
@@ -733,9 +740,9 @@ export class SizeAdjustmentPopover extends BaseToolPopover {
 			cls: 'betternotebook-size-slider-wrap',
 		});
 
-		const minVal = isEraser ? 4 : 0.5;
-		const maxVal = isEraser ? 60 : 15.0;
-		const stepVal = isEraser ? 1 : 0.2;
+		const minVal = isEraser ? 4 : isTape ? 10 : 0.5;
+		const maxVal = isEraser ? 60 : isTape ? 120 : 15.0;
+		const stepVal = whole ? 1 : 0.2;
 
 		const slider = sliderWrap.createEl('input', {
 			type: 'range',
@@ -748,12 +755,10 @@ export class SizeAdjustmentPopover extends BaseToolPopover {
 		slider.addEventListener('input', () => {
 			const num = parseFloat(slider.value);
 			this.value = num;
-			const newDiameter = isEraser
-				? Math.max(6, Math.min(34, Math.round(this.value * 0.7)))
-				: Math.max(3, Math.min(34, Math.round(this.value * 2.4)));
+			const newDiameter = diameter(this.value);
 			circle.style.width = `${newDiameter}px`;
 			circle.style.height = `${newDiameter}px`;
-			valueBadge.textContent = isEraser ? `${Math.round(this.value)} px` : `${this.value.toFixed(1)} px`;
+			valueBadge.textContent = label(this.value);
 			this.options.onChange(this.value);
 		});
 
@@ -764,13 +769,15 @@ export class SizeAdjustmentPopover extends BaseToolPopover {
 
 		const presets = isEraser
 			? [8, 16, 26, 40]
-			: [1.0, 2.0, 3.5, 6.0];
+			: isTape
+				? [20, 28, 48, 80]
+				: [1.0, 2.0, 3.5, 6.0];
 
 		presets.forEach((p) => {
-			const isActive = Math.abs(this.value - p) < (isEraser ? 0.5 : 0.15);
+			const isActive = Math.abs(this.value - p) < (whole ? 0.5 : 0.15);
 			const pBtn = presetsWrap.createEl('button', {
 				cls: `betternotebook-size-preset-btn ${isActive ? 'is-active' : ''}`,
-				text: isEraser ? `${p}px` : `${p.toFixed(1)}`,
+				text: whole ? `${p}px` : `${p.toFixed(1)}`,
 			});
 			pBtn.addEventListener('click', (e) => {
 				e.stopPropagation();
