@@ -20,86 +20,105 @@ Klebeband ist eine Lernhilfe **im Notizbuch**. Außerhalb davon ist der Inhalt i
 - Streifen über alles ziehen: Handschrift, Formen, Textfelder, Bilder und PDF-Seiten.
 - Antippen deckt auf, erneutes Antippen deckt zu, ohne vorher etwas umzuschalten.
 - Ein Knopf deckt alle Streifen einer Seite auf oder zu.
-- Die Farbe ist wählbar. Angeboten werden Pastellfarben.
+- Kleben fühlt sich an wie der Textmarker, mit wählbarer Breite.
+- Auf zugedecktem Klebeband lässt sich schreiben, zum Beispiel die eigene Antwort. Beim Aufdecken verschwindet sie mit dem Streifen, und der Inhalt darunter erscheint.
+- Die Farbe ist so frei wählbar wie die Stiftfarbe. Voreingestellt sind Pastellfarben.
 - Das Lasso kann Streifen verschieben, umfärben und löschen. Rückgängig funktioniert.
 
 ## Nicht-Ziele
 - Karteikarten, Punkte oder Wiederholungspläne.
 - Antippen innerhalb einer Obsidian-Notiz.
-- Schräge oder freihändig geformte Streifen, Muster und Beschriftungen.
+- Muster auf dem Klebeband.
+- Textfelder und Bilder auf dem Klebeband. Sie liegen immer darunter.
+- Neugestaltung des Farbmenüs. Sie ist gewünscht, kommt aber später als eigene Aufgabe für alle Werkzeuge.
 
 ## Das darf nicht passieren
 - Ein Strich, der über einen Streifen geht, deckt ihn auf.
 - Eine eingebettete Seite oder ein Export zeigt ungewollt verdeckte Stellen.
-- Der Radierer löscht etwas, das man unter einem Streifen gerade nicht sieht.
+- Der Radierer löscht etwas, das man gerade nicht sieht, egal ob unter dem Streifen oder darauf.
+- Ein i-Punkt oder Komma beim Schreiben auf dem Streifen deckt ihn auf.
 - Knöpfe der Werkzeugleiste wechseln ihren Platz.
 
 ## Ansätze
 
 ### Aufdecken
-- **A (gewählt): Antippen deckt immer auf.** Nichts umzuschalten. Nachteil: Auf einem Streifen lässt sich kein einzelner Punkt setzen.
+- **A (gewählt): Antippen deckt immer auf.** Nichts umzuschalten. Nachteil: Einzelne Punkte brauchen eine Sonderregel (siehe „Auf- und Zudecken“).
 - B: eigener Lernmodus. Kein versehentliches Aufdecken, aber jedes Mal ein Knopfdruck.
 
 ### Aufbau
 - **Eigenes Element auf der Seite (gewählt),** immer über allem anderen.
-- Als dicker Textmarker-Strich: weniger Arbeit, aber später Geschriebenes läge darüber, und der Radierer würde Streifen mitlöschen.
+- Als gewöhnlicher Textmarker-Strich: weniger Arbeit, aber Geschriebenes auf und unter dem Streifen ließe sich nicht trennen, und der Radierer würde Streifen mitlöschen.
 
 ## Bedienung
 
 ### Kleben
 - Neues Werkzeug „Klebeband“ am Ende der Werkzeuggruppe, nach dem Lasso.
-- Waagerecht ziehen ergibt einen Streifen in Höhe einer Zeile. Schräg ziehen macht ihn höher, so lassen sich auch ganze Absätze oder Skizzen abdecken.
+- Es zeichnet wie der Textmarker: frei ziehen, der Streifen folgt dem Stift. Kurz halten zieht ihn gerade, wie beim Textmarker.
+- Die Breite wird wie bei Stift und Textmarker über die beiden Größenplätze in der Werkzeugleiste gewählt und lässt sich dort anpassen. Das Klebeband merkt sich eigene Größen.
 - Streifen sind deckend. Nichts scheint durch.
 - Bei „Nur Stift“ kleben Finger nichts, sie scrollen wie gewohnt.
 
 ### Farben
-- Das Menü des Werkzeugs bietet sechs Pastellfarben: Gelb `#FDE9A9`, Rosa `#F8C8DC`, Blau `#BFDDF5`, Mint `#C5EBD0`, Flieder `#DCCEF5`, Pfirsich `#FBD3B6`.
-- Ein weiterer Knopf öffnet die vorhandene Farbauswahl für eine eigene Farbe.
-- Die Klebebandfarbe ist unabhängig von der Stiftfarbe und wird gemerkt.
-- Die Stiftfarben in der Werkzeugleiste behalten ihren Platz, sind beim Klebeband aber ausgeblendet.
+- Ist das Klebeband ausgewählt, zeigen die Farbplätze in der Werkzeugleiste die Klebebandfarben statt der Stiftfarben. Kein Knopf wechselt dabei seinen Platz.
+- Voreingestellt: Gelb `#FDE9A9`, Rosa `#F8C8DC`, Blau `#BFDDF5`, Mint `#C5EBD0`, Flieder `#DCCEF5`, Pfirsich `#FBD3B6`.
+- Eigene Farben lassen sich wie beim Stift hinzufügen und entfernen. Die Liste und die zuletzt gewählte Farbe sind von den Stiftfarben getrennt.
 
 ### Auf- und Zudecken
 - Antippen wirkt mit jedem Werkzeug und mit Stift, Finger und Maus, auch bei „Nur Stift“.
 - Als Antippen zählt kurzes Drücken fast ohne Bewegung. Alles andere ist ein normaler Strich, Scrollen oder langes Drücken.
-- Aufgedeckt bleibt ein blasser Umriss in der Farbe des Streifens. Darauf tippen deckt wieder zu.
+- Ausnahme: Wer gerade mit dem Stift auf diesem Streifen schreibt, setzt mit einem kurzen Tippen einen Punkt (i-Punkt, Komma). Etwa anderthalb Sekunden nach dem letzten Strich deckt Tippen wieder auf. Finger und Maus decken immer sofort auf.
+- Aufgedeckt bleibt der Streifen ganz leicht durchscheinend in seiner Farbe sichtbar. Darauf tippen deckt wieder zu.
 - Was aufgedeckt ist, wird nicht gespeichert und ist kein Undo-Schritt. Beim nächsten Öffnen ist alles zugeklebt.
 - Hat eine Seite Streifen, steht in ihrer Kopfzeile ein Knopf „Alle aufdecken“. Sind alle offen, heißt er „Alle zudecken“. Dort verschiebt er keine anderen Knöpfe.
 
+### Schreiben und Radieren
+Bearbeitet wird immer die Ebene, die man gerade sieht:
+
+| | Streifen zugedeckt | Streifen aufgedeckt |
+|---|---|---|
+| Zu sehen | der Streifen und was darauf steht | der Inhalt darunter, der Streifen ganz leicht durchscheinend |
+| Stift, Textmarker, Formen | schreiben **auf** den Streifen | schreiben auf die Seite **darunter** |
+| Radierer | löscht nur, was **auf** dem Streifen steht | löscht nur, was **darunter** steht |
+
+- Geschriebenes auf dem Streifen gehört zum Streifen. Es bleibt erhalten und erscheint beim Zudecken wieder.
+- Geht ein Strich über den Rand eines zugedeckten Streifens, wird er dort geteilt wie auf echtem Klebeband: Ein Teil gehört zum Streifen, der Rest zur Seite. Erkannte Formen werden nicht geteilt, bei ihnen entscheidet die Mitte.
+- Liegen Streifen übereinander, gilt der oberste zugedeckte.
+- Den Streifen selbst entfernt der Radierer nie.
+
 ### Bearbeiten
-- Das Lasso erfasst Streifen: verschieben, Größe ändern, duplizieren, umfärben, löschen. Umfärben in der Lasso-Leiste zeigt bei reinen Klebeband-Auswahlen die Pastellfarben.
+- Das Lasso erfasst Streifen: verschieben, Größe ändern, duplizieren, umfärben, löschen. Was auf dem Streifen steht, geht mit. Bei einer reinen Klebeband-Auswahl bietet „Farbe“ die Klebebandfarben an.
 - Der Lasso-Filter bekommt die Zeile „Klebeband“, damit sich Streifen und Inhalt getrennt auswählen lassen.
-- Langes Drücken oder Rechtsklick auf einen Streifen zeigt Farbe und Löschen.
-- Der Radierer entfernt keine Streifen und löscht nichts unter zugedeckten Streifen.
-- Schreiben über einen zugedeckten Streifen landet darunter und wird beim Aufdecken sichtbar.
+- Langes Drücken oder Rechtsklick auf einen Streifen bietet Farbe, „Beschriftung löschen“ und Löschen an.
 - „Seite leeren“ entfernt auch die Streifen.
 - Verschiebt man den Rahmen eines Ausschnitts, gehen Streifen darin mit.
 
 ### Export-Fenster des Notizbuchs
 - Schalter **„Klebeband mit exportieren“**, bei jedem Öffnen aus.
 - Beschreibung: „Aus: PDF und Bilder zeigen den Inhalt unter dem Klebeband. An: Die Stellen bleiben verdeckt, zum Beispiel für ein Übungsblatt.“
-- Mit Klebeband sind immer alle Streifen zu, egal was gerade aufgedeckt ist.
+- Ohne Klebeband fehlt auch, was auf den Streifen steht. Mit Klebeband sind alle Streifen zu und ihre Beschriftung ist zu sehen, egal was gerade aufgedeckt ist.
 - Im exportierten PDF liegt der Streifen nur über dem Inhalt. Der Text darunter kann sich noch markieren lassen. Als Schutz vor Schummeln ist das nicht gedacht.
 
 ## Daten und Technik
-- Neues optionales Feld `NotebookPage.tapes?: { id, x, y, width, height, color }[]` in Seiteneinheiten. Alte Notizbücher bleiben unverändert gültig, beschädigte Einträge werden beim Laden verworfen.
+- Neues optionales Feld `NotebookPage.tapes?: { id, points, width, color, strokes }[]` in Seiteneinheiten. `points` und `width` beschreiben den Streifen wie einen Textmarker-Strich, `strokes` ist das darauf Geschriebene in Seitenkoordinaten. Alte Notizbücher bleiben unverändert gültig, beschädigte Einträge werden beim Laden verworfen.
 - `PageSnapshot`, `commitPageEdit` und `applySnapshot` nehmen `tapes` auf. Einträge werden ersetzt, nie direkt verändert. Eine duplizierte Seite bekommt eigene Kopien.
 - Welche Streifen offen sind, weiß nur die geöffnete Ansicht.
 - `drawWholePage` zeichnet Klebeband nur, wenn der Aufrufer es verlangt. Standard ist ohne, damit Notizen und Exporte nie versehentlich etwas verdecken. Nur die Seitenvorschau und der Export mit Schalter verlangen es.
-- Die Streifen liegen auf einer eigenen Ebene über der Zeichenfläche. Auf- und Zudecken zeichnet die Seite nicht neu und bleibt auch ohne Grafikkarte schnell.
+- Für das Teilen am Rand wird die vorhandene Strichteilung des Präzisionsradierers genutzt, soweit sie passt.
+- Die Streifen und ihre Beschriftung liegen auf einer eigenen Ebene über der Zeichenfläche. Auf- und Zudecken zeichnet die Seite nicht neu und bleibt auch ohne Grafikkarte schnell.
 - Die Ebene fängt selbst keine Eingaben ab. Ob ein Antippen einen Streifen trifft, entscheidet die Seite beim Loslassen; ein schon begonnener Punkt wird dann verworfen.
 
 ## Prüfung
-- Unit-Tests: Antippen gegen Strich, jedes Werkzeug, „Nur Stift“, Undo/Redo, Duplizieren, beschädigte Daten, Radierer unter Streifen, Lasso und Filter.
+- Unit-Tests: Antippen gegen Strich, jedes Werkzeug, „Nur Stift“, Undo/Redo, Duplizieren, beschädigte Daten, Schreiben und Radieren auf und unter Streifen, Teilen am Rand, i-Punkt gegen Aufdecken, Lasso und Filter.
 - Eigene Tests, dass eingebettete Seiten, Ausschnitte, PDF und PNG ohne Klebeband erscheinen und nur der Export mit Schalter es zeigt.
 - Neue Einträge in `scripts/demo/features.mjs` und Prüfungen in `function-check.mjs`, am Desktop und im Tablet-Modus, auch mit echtem Finger.
-- `ui-check.mjs`: Werkzeugleiste mit dem siebten Werkzeug bei allen Breiten, Klebeband-Menü, Knopf in der Kopfzeile.
+- `ui-check.mjs`: Werkzeugleiste mit dem siebten Werkzeug bei allen Breiten, Farb- und Größenplätze beim Klebeband, Knopf in der Kopfzeile.
 - PDF und PNG werden mit und ohne Schalter angesehen, ebenso der PDF-Export einer Obsidian-Notiz.
 - Alle neuen Texte in allen 14 Sprachen.
 
 ## README
-- Neuer Abschnitt mit GIF: Lösung abkleben, antippen, alle aufdecken. Der Roadmap-Eintrag entfällt.
+- Neuer Abschnitt mit GIF: Lösung abkleben, Antwort auf den Streifen schreiben, aufdecken und vergleichen. Der Roadmap-Eintrag entfällt.
 - Der Text sagt ausdrücklich, dass eingebettete Seiten in Obsidian-Notizen sowie PDF- und Bild-Exporte den Inhalt ohne Klebeband zeigen.
 - Das GIF wird vor jedem Hochladen gezeigt.
 
 ## Dem Umsetzenden überlassen
-Genaue Zeit- und Bewegungsgrenzen fürs Antippen, Zeilenhöhe des Streifens, Aussehen des Umrisses, Symbole, Aufteilung in Dateien.
+Genaue Zeit- und Bewegungsgrenzen fürs Antippen, voreingestellte Breiten, wie stark der aufgedeckte Streifen durchscheint, Symbole, Aufteilung in Dateien.
