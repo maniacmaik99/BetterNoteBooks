@@ -1,6 +1,6 @@
 # Klebeband zum Lernen (Study Tape): Design
 
-Datum: 2026-12-26 · Ziel: 1.11 · Status: wartet auf Freigabe
+Datum: 2026-12-26 · Ziel: 1.11 · Status: freigegeben am 2026-12-26
 
 ## Warum
 Wer mit seinen Notizbuchseiten lernt, will Lösungen, Formeln oder Vokabeln abdecken, sich selbst abfragen und zur Kontrolle aufdecken. Bisher geht das nicht.
