@@ -19,7 +19,7 @@ const isGoodPoint = (p: unknown): p is Point => isObject(p) && inRange(p.x) && i
 export function sanitizePoints(value: unknown): Point[] {
 	if (!Array.isArray(value)) return [];
 	const raw = value as unknown[];
-	if (raw.every(isGoodPoint)) return raw as Point[];
+	if (raw.every(isGoodPoint)) return raw;
 	const out: Point[] = [];
 	for (const p of raw) {
 		if (!isObject(p) || !isNumber(p.x) || !isNumber(p.y)) continue;
