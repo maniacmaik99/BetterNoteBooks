@@ -459,4 +459,16 @@ export const ur: TranslationDict = {
 	text_callout_example: 'مثال',
 	text_callout_warning: 'انتباہ',
 	text_callout_quote: 'اقتباس',
+
+	toolbar_tape: 'اسٹڈی ٹیپ',
+	toolbar_tape_banner: 'اسٹڈی ٹیپ: جسے ڈھانپنا ہو اس پر کھینچیں۔ پٹی پر ٹیپ کرنے سے وہ کھلتی ہے، دوبارہ ٹیپ کرنے سے ڈھک جاتی ہے۔',
+	tape_width: 'ٹیپ کی چوڑائی',
+	lasso_filter_tapes: 'ٹیپ',
+	tape_uncover_all: 'سب کھولیں',
+	tape_cover_all: 'سب ڈھانپیں',
+	tape_color: 'رنگ',
+	tape_clear_ink: 'ٹیپ پر لکھا ہوا مٹائیں',
+	tape_delete: 'ٹیپ حذف کریں',
+	export_tape: 'ٹیپ شامل کریں',
+	export_tape_desc: 'بند: PDF اور تصاویر میں ٹیپ کے نیچے کا مواد نظر آتا ہے۔ آن: وہ حصے ڈھکے رہتے ہیں، مثلاً مشقی پرچے کے لیے۔',
 };

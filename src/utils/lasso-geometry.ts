@@ -73,7 +73,7 @@ export const LASSO_MIN_SHARE = 0.6;
 type Pt = { x: number; y: number };
 
 /** The line a shape is drawn along; empty if the shape is incomplete. */
-function shapeOutline(shape: GeometricShape): Pt[] {
+export function shapeOutline(shape: GeometricShape): Pt[] {
 	if (shape.type === 'circle' && shape.center) {
 		const c = shape.center;
 		const rx = shape.radiusX ?? 30;

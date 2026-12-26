@@ -459,4 +459,16 @@ export const ckb: TranslationDict = {
 	text_callout_example: 'نموونە',
 	text_callout_warning: 'ئاگاداری',
 	text_callout_quote: 'وتەهێنانەوە',
+
+	toolbar_tape: 'تەیپی خوێندن',
+	toolbar_tape_banner: 'تەیپی خوێندن: بەسەر ئەوەی دەتەوێت دایبپۆشیت ڕایبکێشە. دەست لە تەیپەکە بدە بۆ لابردنی، دووبارە دەستی لێ بدە بۆ داپۆشینەوەی.',
+	tape_width: 'پانی تەیپ',
+	lasso_filter_tapes: 'تەیپ',
+	tape_uncover_all: 'هەمووی دەربخە',
+	tape_cover_all: 'هەمووی داپۆشە',
+	tape_color: 'ڕەنگ',
+	tape_clear_ink: 'نووسینی سەر تەیپەکە بسڕەوە',
+	tape_delete: 'تەیپ بسڕەوە',
+	export_tape: 'تەیپیش هەناردە بکە',
+	export_tape_desc: 'کوژاوە: PDF و وێنەکان ناوەڕۆکی ژێر تەیپەکە پیشان دەدەن. داگیرساو: بەشەکان داپۆشراو دەمێننەوە، بۆ نموونە بۆ پەڕەی ڕاهێنان.',
 };

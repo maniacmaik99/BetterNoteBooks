@@ -459,4 +459,16 @@ export const fr: TranslationDict = {
 	text_callout_example: 'Exemple',
 	text_callout_warning: 'Avertissement',
 	text_callout_quote: 'Citation',
+
+	toolbar_tape: 'Ruban de révision',
+	toolbar_tape_banner: 'Ruban de révision : glissez sur ce que vous voulez masquer. Touchez une bande pour la découvrir, touchez à nouveau pour la recouvrir.',
+	tape_width: 'Largeur du ruban',
+	lasso_filter_tapes: 'Ruban',
+	tape_uncover_all: 'Tout découvrir',
+	tape_cover_all: 'Tout recouvrir',
+	tape_color: 'Couleur',
+	tape_clear_ink: 'Effacer le texte sur le ruban',
+	tape_delete: 'Supprimer le ruban',
+	export_tape: 'Inclure le ruban',
+	export_tape_desc: 'Désactivé : le PDF et les images montrent le contenu sous le ruban. Activé : les passages restent masqués, par exemple pour une feuille d’exercices.',
 };

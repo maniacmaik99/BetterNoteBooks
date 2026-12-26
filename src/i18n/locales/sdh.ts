@@ -459,4 +459,16 @@ export const sdh: TranslationDict = {
 	text_callout_example: 'نموونە',
 	text_callout_warning: 'ئاگاداری',
 	text_callout_quote: 'وتە',
+
+	toolbar_tape: 'تەیپ خوەنستن',
+	toolbar_tape_banner: 'تەیپ خوەنستن: بان ئەوەی خوازید بپووشنیدەی بکیشە. دەس بنە بان تەیپەگە تا واز بوود، دووارە دەس بنە تا بپووشیەید.',
+	tape_width: 'پانی تەیپ',
+	lasso_filter_tapes: 'تەیپ',
+	tape_uncover_all: 'گشتی واز بکە',
+	tape_cover_all: 'گشتی بپووشن',
+	tape_color: 'ڕەنگ',
+	tape_clear_ink: 'نۊسیائەیل بان تەیپ پاک بکە',
+	tape_delete: 'تەیپ پاک بکە',
+	export_tape: 'تەیپیش بوود',
+	export_tape_desc: 'کوژیای: PDF و وێنەیل ناوەڕووک ژێر تەیپەگە نیشان دەن. ڕووشن: بەشەیل پووشیای مینن، ئەڕای نموونە ئەڕای پەڕەی مەشق.',
 };

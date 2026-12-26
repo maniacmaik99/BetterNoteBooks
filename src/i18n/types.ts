@@ -491,4 +491,17 @@ export interface TranslationDict {
 	text_callout_example: string;
 	text_callout_warning: string;
 	text_callout_quote: string;
+
+	// Study tape
+	toolbar_tape: string;
+	toolbar_tape_banner: string;
+	tape_width: string;
+	lasso_filter_tapes: string;
+	tape_uncover_all: string;
+	tape_cover_all: string;
+	tape_color: string;
+	tape_clear_ink: string;
+	tape_delete: string;
+	export_tape: string;
+	export_tape_desc: string;
 }

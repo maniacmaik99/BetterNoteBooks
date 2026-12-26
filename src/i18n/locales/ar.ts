@@ -459,4 +459,16 @@ export const ar: TranslationDict = {
 	text_callout_example: 'مثال',
 	text_callout_warning: 'تحذير',
 	text_callout_quote: 'اقتباس',
+
+	toolbar_tape: 'شريط المذاكرة',
+	toolbar_tape_banner: 'شريط المذاكرة: اسحب فوق ما تريد تغطيته. انقر على الشريط لكشفه، وانقر مرة أخرى لتغطيته.',
+	tape_width: 'عرض الشريط',
+	lasso_filter_tapes: 'الشريط',
+	tape_uncover_all: 'كشف الكل',
+	tape_cover_all: 'تغطية الكل',
+	tape_color: 'اللون',
+	tape_clear_ink: 'مسح الكتابة على الشريط',
+	tape_delete: 'حذف الشريط',
+	export_tape: 'تضمين الشريط',
+	export_tape_desc: 'إيقاف: يعرض ملف PDF والصور المحتوى الموجود تحت الشريط. تشغيل: تبقى الأجزاء مغطاة، مثلاً لورقة تمارين.',
 };

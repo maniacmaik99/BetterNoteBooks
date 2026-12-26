@@ -459,4 +459,16 @@ export const pt: TranslationDict = {
 	text_callout_example: 'Exemplo',
 	text_callout_warning: 'Aviso',
 	text_callout_quote: 'Citação',
+
+	toolbar_tape: 'Fita de estudo',
+	toolbar_tape_banner: 'Fita de estudo: arraste sobre o que deseja cobrir. Toque numa tira para descobrir e toque de novo para cobrir.',
+	tape_width: 'Largura da fita',
+	lasso_filter_tapes: 'Fita',
+	tape_uncover_all: 'Descobrir tudo',
+	tape_cover_all: 'Cobrir tudo',
+	tape_color: 'Cor',
+	tape_clear_ink: 'Apagar o que está escrito na fita',
+	tape_delete: 'Excluir fita',
+	export_tape: 'Incluir a fita',
+	export_tape_desc: 'Desligado: o PDF e as imagens mostram o conteúdo sob a fita. Ligado: as partes continuam cobertas, por exemplo para uma folha de exercícios.',
 };

@@ -459,4 +459,16 @@ export const de: TranslationDict = {
 	text_callout_example: 'Beispiel',
 	text_callout_warning: 'Warnung',
 	text_callout_quote: 'Zitat',
+
+	toolbar_tape: 'Klebeband',
+	toolbar_tape_banner: 'Klebeband: Ziehe über die Stellen, die du abdecken willst. Antippen deckt auf, erneutes Antippen deckt zu.',
+	tape_width: 'Klebebandbreite',
+	lasso_filter_tapes: 'Klebeband',
+	tape_uncover_all: 'Alle aufdecken',
+	tape_cover_all: 'Alle zudecken',
+	tape_color: 'Farbe',
+	tape_clear_ink: 'Beschriftung löschen',
+	tape_delete: 'Klebeband löschen',
+	export_tape: 'Klebeband mit exportieren',
+	export_tape_desc: 'Aus: PDF und Bilder zeigen den Inhalt unter dem Klebeband. An: Die Stellen bleiben verdeckt, zum Beispiel für ein Übungsblatt.',
 };

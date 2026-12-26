@@ -459,4 +459,16 @@ export const bn: TranslationDict = {
 	text_callout_example: 'উদাহরণ',
 	text_callout_warning: 'সতর্কতা',
 	text_callout_quote: 'উদ্ধৃতি',
+
+	toolbar_tape: 'স্টাডি টেপ',
+	toolbar_tape_banner: 'স্টাডি টেপ: যা ঢাকতে চান তার উপর টানুন। ফিতায় ট্যাপ করলে খুলবে, আবার ট্যাপ করলে ঢাকবে।',
+	tape_width: 'টেপের প্রস্থ',
+	lasso_filter_tapes: 'টেপ',
+	tape_uncover_all: 'সব খুলুন',
+	tape_cover_all: 'সব ঢাকুন',
+	tape_color: 'রঙ',
+	tape_clear_ink: 'টেপের উপরের লেখা মুছুন',
+	tape_delete: 'টেপ মুছুন',
+	export_tape: 'টেপ রাখুন',
+	export_tape_desc: 'বন্ধ: PDF ও ছবিতে টেপের নিচের বিষয়বস্তু দেখা যায়। চালু: অংশগুলো ঢাকা থাকে, যেমন অনুশীলনপত্রের জন্য।',
 };

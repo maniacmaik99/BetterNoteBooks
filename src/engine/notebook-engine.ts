@@ -5,6 +5,7 @@ import {
 	PageImage,
 	PageText,
 	PageClip,
+	PageTape,
 	PageFormat,
 	PageOrientation,
 	PageBackground,
@@ -14,6 +15,7 @@ import {
 import { t } from '../i18n';
 import { closestFormat } from '../utils/geometry';
 import { copyClips, sanitizeClips } from '../clips/page-clips';
+import { copyTapes, sanitizeTapes } from '../tape/page-tapes';
 import { sanitizeTexts } from '../text/text-sanitize';
 
 export function getPageDisplayName(page: NotebookPage): string {
@@ -42,6 +44,7 @@ export interface PageSnapshot {
 	images: PageImage[];
 	texts: PageText[];
 	clips: PageClip[];
+	tapes: PageTape[];
 }
 
 export type NotebookAction =
@@ -210,6 +213,7 @@ export class NotebookEngine {
 				id: `text_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
 			})),
 			...(page.clips ? { clips: copyClips(page.clips) } : {}),
+			...(page.tapes ? { tapes: copyTapes(page.tapes) } : {}),
 			...(page.pdf ? { pdf: { ...page.pdf } } : {}),
 			...(page.size ? { size: { ...page.size } } : {}),
 			id: `page_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -285,6 +289,7 @@ export class NotebookEngine {
 			images: page.images.slice(),
 			texts: (page.texts ?? []).slice(),
 			clips: (page.clips ?? []).slice(),
+			tapes: (page.tapes ?? []).slice(),
 		};
 	}
 
@@ -296,7 +301,8 @@ export class NotebookEngine {
 			sameItems(before.strokes, after.strokes) &&
 			sameItems(before.images, after.images) &&
 			sameItems(before.texts, after.texts) &&
-			sameItems(before.clips, after.clips)
+			sameItems(before.clips, after.clips) &&
+			sameItems(before.tapes, after.tapes)
 		) {
 			return false;
 		}
@@ -328,6 +334,7 @@ export class NotebookEngine {
 		page.images = snap.images.slice();
 		page.texts = snap.texts.slice();
 		if (page.clips || snap.clips.length > 0) page.clips = snap.clips.slice();
+		if (page.tapes || snap.tapes.length > 0) page.tapes = snap.tapes.slice();
 	}
 
 	// ----------------------------------------------------
@@ -484,6 +491,7 @@ export class NotebookEngine {
 			// A crafted or damaged box must not break rendering or the export
 			if (p.texts !== undefined) p.texts = sanitizeTexts(p.texts);
 			if (p.clips !== undefined) p.clips = sanitizeClips(p.clips);
+			if (p.tapes !== undefined) p.tapes = sanitizeTapes(p.tapes);
 			if (!p.pageNumber) p.pageNumber = i + 1;
 		}
 		return parsed;

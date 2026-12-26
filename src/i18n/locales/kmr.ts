@@ -459,4 +459,16 @@ export const kmr: TranslationDict = {
 	text_callout_example: 'Mînak',
 	text_callout_warning: 'Hişyarî',
 	text_callout_quote: 'Gotin',
+
+	toolbar_tape: 'Banda xwendinê',
+	toolbar_tape_banner: 'Banda xwendinê: li ser tiştê ku tu dixwazî veşêrî bikişîne. Li bandê bitikîne da ku vebe, dîsa bitikîne da ku bê girtin.',
+	tape_width: 'Firehiya bandê',
+	lasso_filter_tapes: 'Band',
+	tape_uncover_all: 'Hemûyan veke',
+	tape_cover_all: 'Hemûyan bigire',
+	tape_color: 'Reng',
+	tape_clear_ink: 'Nivîsa li ser bandê jê bibe',
+	tape_delete: 'Bandê jê bibe',
+	export_tape: 'Bandê jî derxîne',
+	export_tape_desc: 'Girtî: PDF û wêne naveroka di bin bandê de nîşan didin. Vekirî: ew cih girtî dimînin, wek mînak ji bo pelê hînkariyê.',
 };

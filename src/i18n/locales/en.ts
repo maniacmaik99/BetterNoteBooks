@@ -459,4 +459,16 @@ export const en: TranslationDict = {
 	text_callout_example: 'Example',
 	text_callout_warning: 'Warning',
 	text_callout_quote: 'Quote',
+
+	toolbar_tape: 'Study tape',
+	toolbar_tape_banner: 'Study tape: drag over what you want to cover. Tap a strip to uncover it, tap again to cover it.',
+	tape_width: 'Tape width',
+	lasso_filter_tapes: 'Tape',
+	tape_uncover_all: 'Uncover all',
+	tape_cover_all: 'Cover all',
+	tape_color: 'Color',
+	tape_clear_ink: 'Clear writing on tape',
+	tape_delete: 'Delete tape',
+	export_tape: 'Include tape',
+	export_tape_desc: 'Off: PDF and images show the content under the tape. On: covered parts stay covered, for example for a worksheet.',
 };

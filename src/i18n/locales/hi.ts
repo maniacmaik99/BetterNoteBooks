@@ -459,4 +459,16 @@ export const hi: TranslationDict = {
 	text_callout_example: 'उदाहरण',
 	text_callout_warning: 'चेतावनी',
 	text_callout_quote: 'उद्धरण',
+
+	toolbar_tape: 'स्टडी टेप',
+	toolbar_tape_banner: 'स्टडी टेप: जिसे ढकना है उस पर खींचें। पट्टी पर टैप करने से वह खुलती है, दोबारा टैप करने से ढक जाती है।',
+	tape_width: 'टेप की चौड़ाई',
+	lasso_filter_tapes: 'टेप',
+	tape_uncover_all: 'सभी खोलें',
+	tape_cover_all: 'सभी ढकें',
+	tape_color: 'रंग',
+	tape_clear_ink: 'टेप पर लिखा हुआ मिटाएं',
+	tape_delete: 'टेप हटाएं',
+	export_tape: 'टेप शामिल करें',
+	export_tape_desc: 'बंद: PDF और चित्रों में टेप के नीचे की सामग्री दिखती है। चालू: वे हिस्से ढके रहते हैं, जैसे अभ्यास पत्र के लिए।',
 };

@@ -459,4 +459,16 @@ export const ru: TranslationDict = {
 	text_callout_example: 'Пример',
 	text_callout_warning: 'Предупреждение',
 	text_callout_quote: 'Цитата',
+
+	toolbar_tape: 'Учебная лента',
+	toolbar_tape_banner: 'Учебная лента: проведите по тому, что нужно закрыть. Нажмите на полоску, чтобы открыть её, и ещё раз, чтобы закрыть.',
+	tape_width: 'Ширина ленты',
+	lasso_filter_tapes: 'Лента',
+	tape_uncover_all: 'Открыть все',
+	tape_cover_all: 'Закрыть все',
+	tape_color: 'Цвет',
+	tape_clear_ink: 'Стереть надписи на ленте',
+	tape_delete: 'Удалить ленту',
+	export_tape: 'Включить ленту',
+	export_tape_desc: 'Выкл.: в PDF и на изображениях видно содержимое под лентой. Вкл.: места остаются закрытыми, например для рабочего листа.',
 };

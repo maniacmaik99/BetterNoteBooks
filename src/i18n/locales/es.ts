@@ -459,4 +459,16 @@ export const es: TranslationDict = {
 	text_callout_example: 'Ejemplo',
 	text_callout_warning: 'Advertencia',
 	text_callout_quote: 'Cita',
+
+	toolbar_tape: 'Cinta de estudio',
+	toolbar_tape_banner: 'Cinta de estudio: arrastra sobre lo que quieras tapar. Toca una tira para destaparla y otra vez para taparla.',
+	tape_width: 'Ancho de la cinta',
+	lasso_filter_tapes: 'Cinta',
+	tape_uncover_all: 'Destapar todo',
+	tape_cover_all: 'Tapar todo',
+	tape_color: 'Color',
+	tape_clear_ink: 'Borrar lo escrito en la cinta',
+	tape_delete: 'Eliminar cinta',
+	export_tape: 'Incluir la cinta',
+	export_tape_desc: 'Desactivado: el PDF y las imágenes muestran el contenido bajo la cinta. Activado: las partes siguen tapadas, por ejemplo para una hoja de ejercicios.',
 };

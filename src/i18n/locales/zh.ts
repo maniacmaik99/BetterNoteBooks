@@ -459,4 +459,16 @@ export const zh: TranslationDict = {
 	text_callout_example: '示例',
 	text_callout_warning: '警告',
 	text_callout_quote: '引用',
+
+	toolbar_tape: '学习胶带',
+	toolbar_tape_banner: '学习胶带：在要遮住的内容上拖动。点按胶带可揭开，再次点按可盖上。',
+	tape_width: '胶带宽度',
+	lasso_filter_tapes: '胶带',
+	tape_uncover_all: '全部揭开',
+	tape_cover_all: '全部盖上',
+	tape_color: '颜色',
+	tape_clear_ink: '清除胶带上的笔迹',
+	tape_delete: '删除胶带',
+	export_tape: '包含胶带',
+	export_tape_desc: '关：PDF 和图片显示胶带下的内容。开：这些位置保持遮盖，例如用于练习题。',
 };
