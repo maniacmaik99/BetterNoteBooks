@@ -1,3 +1,4 @@
+import { sanitizePoints, sanitizeStrokes } from '../utils/stroke-sanitize';
 import { BoundingBox, DEFAULT_TAPE_COLORS, EraserMode, NotebookPage, PageTape, Point, Stroke } from '../types';
 import { strokeBoundsPadding } from '../engine/stroke-renderer';
 import { cloneStroke } from '../utils/clone';
@@ -16,7 +17,7 @@ type Pt = { x: number; y: number };
 type Tapes = PageTape[] | undefined;
 type OpenTapes = ReadonlySet<string>;
 
-const MAX_WIDTH = 2000;
+export const MAX_TAPE_WIDTH = 2000;
 
 function newId(): string {
 	return `tape_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -264,7 +265,7 @@ export function scaleTape(tape: PageTape, origin: Pt, sx: number, sy: number): P
 	const before = pathLength(tape.points);
 	const after = pathLength(next.points);
 	const factor = before > 0 && after > 0 ? (area * before) / after : Math.sqrt(area);
-	return { ...next, width: Math.min(MAX_WIDTH, Math.max(4, tape.width * factor)) };
+	return { ...next, width: Math.min(MAX_TAPE_WIDTH, Math.max(4, tape.width * factor)) };
 }
 
 export function recolorTape(tape: PageTape, color: string): PageTape {
@@ -278,30 +279,6 @@ export function recolorTape(tape: PageTape, color: string): PageTape {
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
-/** The points with missing pressure and time filled in, or null when they cannot be used. */
-function sanitizePoints(value: unknown): Point[] | null {
-	if (!Array.isArray(value) || value.length === 0) return null;
-	const out: Point[] = [];
-	for (const p of value as unknown[]) {
-		if (!isObject(p) || !isNumber(p.x) || !isNumber(p.y)) return null;
-		out.push({ x: p.x, y: p.y, pressure: isNumber(p.pressure) ? p.pressure : 0.5, time: isNumber(p.time) ? p.time : 0 });
-	}
-	return out;
-}
-
-function sanitizeStroke(value: unknown): Stroke | null {
-	if (!isObject(value) || typeof value.id !== 'string' || !isObject(value.style)) return null;
-	const points = sanitizePoints(value.points);
-	if (!points || !isNumber(value.style.width) || typeof value.style.color !== 'string') return null;
-	const { shape } = value;
-	if (shape !== undefined) {
-		if (!isObject(shape) || !Array.isArray(shape.handles)) return null;
-		if (!(shape.handles as unknown[]).every((h) => isObject(h) && isNumber(h.x) && isNumber(h.y))) return null;
-	}
-	// The box is worked out again when it is needed
-	return { ...(value as unknown as Stroke), points, bbox: undefined };
-}
-
 /** Checks the tapes of a loaded page; damaged and repeated entries are dropped. */
 export function sanitizeTapes(value: unknown): PageTape[] {
 	if (!Array.isArray(value)) return [];
@@ -310,15 +287,15 @@ export function sanitizeTapes(value: unknown): PageTape[] {
 	for (const v of value as unknown[]) {
 		if (!isObject(v) || typeof v.id !== 'string' || !v.id || seen.has(v.id)) continue;
 		const points = sanitizePoints(v.points);
-		if (!points || !isNumber(v.width) || v.width <= 0) continue;
+		if (points.length === 0 || !isNumber(v.width) || v.width <= 0) continue;
 		seen.add(v.id);
-		const strokes = Array.isArray(v.strokes) ? (v.strokes as unknown[]).map(sanitizeStroke) : [];
 		out.push({
 			id: v.id,
 			points,
-			width: Math.min(MAX_WIDTH, v.width),
+			width: Math.min(MAX_TAPE_WIDTH, v.width),
 			color: typeof v.color === 'string' && /^#[0-9a-f]{6}$/i.test(v.color) ? v.color : DEFAULT_TAPE_COLORS[0]!,
-			strokes: strokes.filter((s): s is Stroke => s !== null),
+			// Boxes are worked out again when needed: a wrong one would hide the writing
+			strokes: sanitizeStrokes(v.strokes).map((s) => ({ ...s, bbox: undefined })),
 		});
 	}
 	return out;

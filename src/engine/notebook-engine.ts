@@ -1,3 +1,4 @@
+import { sanitizeStrokes } from '../utils/stroke-sanitize';
 import {
 	NotebookDocument,
 	NotebookPage,
@@ -483,7 +484,7 @@ export class NotebookEngine {
 			if (!p.format) p.format = 'a4';
 			if (!p.orientation) p.orientation = 'portrait';
 			if (!p.background) p.background = 'ruled';
-			if (!p.strokes) p.strokes = [];
+			p.strokes = sanitizeStrokes(p.strokes);
 			if (!p.images) p.images = [];
 			// Images stored as files get their src at runtime
 			for (const img of p.images) if (typeof img.src !== 'string') img.src = '';

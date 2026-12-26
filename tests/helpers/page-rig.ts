@@ -21,7 +21,7 @@ class Listeners {
 		this.list = this.list.filter((e) => !(e.type === type && e.fn === fn && e.capture === isCapture(o)));
 	}
 	run(e: RigEvent, capture: boolean): void {
-		for (const l of this.list.slice()) if (!e.halted && l.type === e.type && l.capture === capture) l.fn(e);
+		for (const l of this.list.slice()) if (!e.halted && this.list.includes(l) && l.type === e.type && l.capture === capture) l.fn(e);
 	}
 }
 
@@ -237,6 +237,7 @@ export function pageRig(o: RigOptions = {}) {
 	installPath2D();
 	LassoManager.clipboard = null;
 	const g = globalThis as Record<string, unknown>;
+	g.CSS ??= { escape: (x: string) => x.replace(/[^\w-]/g, (c) => `\\${c}`) };
 	g.window = win;
 	g.activeWindow = win;
 	g.activeDocument = { body: rigBody, defaultView: win };

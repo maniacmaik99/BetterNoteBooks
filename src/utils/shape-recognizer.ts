@@ -172,8 +172,10 @@ export function recognizeShape(points: Point[]): GeometricShape | null {
 	if (diag < 10) return null; // Too small to form a meaningful shape
 
 	// Path is closed if endpoints are reasonably close
+	// (50 px forgive a gap in a big shape, but a short line is no shape with a gap)
 	const isClosed =
 		points.length >= 4 &&
+		chordLen < pathLen * 0.4 &&
 		chordLen < Math.max(50, Math.min(pathLen * 0.35, diag * 0.45));
 
 	// ----------------------------------------------------
@@ -268,8 +270,9 @@ export function recognizeShape(points: Point[]): GeometricShape | null {
 	}
 	const avgVariance = varianceSum / points.length;
 
-	// Circle / Ellipse: Must have low variance (< 0.10) AND not 3 or 4 sharp corners
-	if (avgVariance < 0.10 && corners.length !== 3 && corners.length !== 4) {
+	// Circle / Ellipse: low variance (< 0.10) and not 3 or 4 sharp corners. Small circles and flat
+	// ellipses also simplify to 3 or 4 corners, but follow the ellipse much closer than any polygon
+	if (avgVariance < 0.05 || (avgVariance < 0.10 && corners.length !== 3 && corners.length !== 4)) {
 		const isNearCircle =
 			Math.abs(radiusX - radiusY) / Math.max(radiusX, radiusY) < ROUND_RATIO;
 		const finalRadiusX = isNearCircle ? (radiusX + radiusY) / 2 : radiusX;

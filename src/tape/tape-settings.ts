@@ -1,4 +1,5 @@
 import { BetterNotebookSettings, DEFAULT_TAPE_COLORS } from '../types';
+import { MAX_TAPE_WIDTH } from './page-tapes';
 
 /**
  * Colours and sizes of the study tape tool. The stored arrays may still be
@@ -10,19 +11,29 @@ type TapeSettings = Pick<BetterNotebookSettings, 'tapeColors' | 'tapeColor' | 't
 const DEFAULT_WIDTHS: [number, number] = [36, 60];
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
+// A damaged data.json must not give a strip that is invisible or hides nothing
+const isColor = (c: unknown): c is string => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
+const isWidth = (w: unknown): w is number => typeof w === 'number' && w > 0 && w <= MAX_TAPE_WIDTH;
+
 /** The colours to choose from; never empty. */
 export function tapeColorsOf(s: TapeSettings): string[] {
-	return s.tapeColors?.length ? s.tapeColors : [...DEFAULT_TAPE_COLORS];
+	const colors = Array.isArray(s.tapeColors) ? s.tapeColors.filter(isColor) : [];
+	return colors.length > 0 ? colors : [...DEFAULT_TAPE_COLORS];
 }
 
 export function tapeWidthsOf(s: TapeSettings): [number, number] {
-	return s.tapeWidthSlots ?? DEFAULT_WIDTHS;
+	const stored: readonly unknown[] = Array.isArray(s.tapeWidthSlots) ? s.tapeWidthSlots : [];
+	const width = (i: 0 | 1): number => {
+		const w = stored[i];
+		return isWidth(w) ? w : DEFAULT_WIDTHS[i];
+	};
+	return [width(0), width(1)];
 }
 
 /** What the next strip looks like (width in page px at zoom 1). */
 export function tapeStyleOf(s: TapeSettings): { color: string; width: number } {
 	const widths = tapeWidthsOf(s);
-	return { color: s.tapeColor || tapeColorsOf(s)[0]!, width: widths[s.tapeActiveSlotIndex] ?? widths[0] };
+	return { color: isColor(s.tapeColor) ? s.tapeColor : tapeColorsOf(s)[0]!, width: widths[s.tapeActiveSlotIndex] ?? widths[0] };
 }
 
 export function selectTapeColor(s: TapeSettings, hex: string): void {

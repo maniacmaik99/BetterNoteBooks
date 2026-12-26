@@ -12,8 +12,22 @@ export function newStrokeId(): string {
 	return `stroke_${Date.now()}_${idCounter}_${Math.random().toString(36).substring(2, 6)}`;
 }
 
+/** The most steps along one segment: enough for any page, and a point absurdly far away cannot freeze the app. */
+const MAX_STEPS = 4000;
+
+/** The part of a segment within `reach` of (x, y), as steps from..to of n (one more on each side). */
+function stepsNear(a: { x: number; y: number }, b: { x: number; y: number }, x: number, y: number, reach: number, n: number): [number, number] {
+	const dx = b.x - a.x;
+	const dy = b.y - a.y;
+	const len = Math.hypot(dx, dy);
+	if (!(len > 0)) return [0, n];
+	const at = ((x - a.x) * (dx / len) + (y - a.y) * (dy / len)) / len;
+	const half = reach / len;
+	return [Math.max(0, Math.floor((at - half) * n) - 1), Math.min(n, Math.ceil((at + half) * n) + 1)];
+}
+
 /**
- * Inserts interpolated points on segments that pass near the eraser, so a
+ * Inserts interpolated points where a segment passes the eraser, so a
  * stroke made of few, far-apart points can still be cut precisely.
  */
 function densifyNear(points: Point[], x: number, y: number, reach: number, step: number): Point[] {
@@ -28,7 +42,8 @@ function densifyNear(points: Point[], x: number, y: number, reach: number, step:
 		if (len <= step) continue;
 		if (distanceToSegmentSquared(x, y, a.x, a.y, b.x, b.y) > reachSq) continue;
 		const n = Math.ceil(len / step);
-		for (let k = 1; k < n; k++) {
+		const [from, to] = stepsNear(a, b, x, y, reach, n);
+		for (let k = Math.max(1, from); k <= Math.min(n - 1, to); k++) {
 			const t = k / n;
 			out.push({
 				x: a.x + (b.x - a.x) * t,
@@ -96,7 +111,8 @@ function touchesShape(stroke: Stroke, x: number, y: number, radius: number, hidd
 		const a = line[i - 1]!;
 		const b = line[i]!;
 		const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2));
-		for (let k = 0; k <= n; k++) {
+		const [from, to] = stepsNear(a, b, x, y, reach, n);
+		for (let k = from; k <= to; k++) {
 			const px = a.x + ((b.x - a.x) * k) / n;
 			const py = a.y + ((b.y - a.y) * k) / n;
 			if (Math.hypot(px - x, py - y) <= reach && !hidden(px, py)) return true;
@@ -121,7 +137,7 @@ function hiddenParts(stroke: Stroke, hidden: Hidden): Stroke[] {
 		visit(a);
 		const b = pts[i + 1];
 		if (!b) return;
-		const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2);
+		const n = Math.min(MAX_STEPS, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2));
 		// Points in between only matter where the cover begins or ends
 		if (n < 2) return;
 		for (let k = 1; k < n; k++) {
