@@ -7,7 +7,7 @@ import { BetterNotebookSettings, DEFAULT_TAPE_COLORS } from '../types';
 
 type TapeSettings = Pick<BetterNotebookSettings, 'tapeColors' | 'tapeColor' | 'tapeWidthSlots' | 'tapeActiveSlotIndex'>;
 
-const DEFAULT_WIDTHS: [number, number] = [28, 48];
+const DEFAULT_WIDTHS: [number, number] = [36, 60];
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /** The colours to choose from; never empty. */

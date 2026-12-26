@@ -42,7 +42,7 @@ type DrawingTool = … | 'tape';
 interface PageTape { id: string; points: Point[]; width: number; color: string; strokes: Stroke[] }
 NotebookPage.tapes?: PageTape[];            // later in the array = on top
 LassoFilterSettings.tapes?: boolean;        // missing = on
-BetterNotebookSettings: tapeColors: string[]; tapeColor: string; tapeWidthSlots: [number, number] /* [28, 48] */; tapeActiveSlotIndex: number
+BetterNotebookSettings: tapeColors: string[]; tapeColor: string; tapeWidthSlots: [number, number] /* [36, 60] */; tapeActiveSlotIndex: number
 const DEFAULT_TAPE_COLORS: string[];
 // page-tapes.ts   (open: ReadonlySet<string> = ids of uncovered tapes)
 createTape(points: Point[], width: number, color: string): PageTape
@@ -106,7 +106,7 @@ Behaviour:
 
 - Tool button `tape` after the lasso, icon `sticky-note`, no caret and no options popover; banner notice `toolbar_tape_banner`.
 - While `tape` is active the colour slots show `settings.tapeColors` with `settings.tapeColor` active; picking, adding and removing colours changes only these. `currentStyle.color` stays the pen colour. The radial menu shows the same colours. Switching tools re-renders the palette; no button moves.
-- Size slots use `tapeWidthSlots`/`tapeActiveSlotIndex` (title `tape_width`), popover mode `tape`: range 10 to 120, step 1, presets 20, 28, 48, 80.
+- Size slots use `tapeWidthSlots`/`tapeActiveSlotIndex` (title `tape_width`), popover mode `tape`: range 10 to 120, step 1, presets 20, 36, 60, 90.
 - Passes `getTapeStyle`, `getTapeColors`, `openTapes`. The set is emptied when another file is opened or the view is cleared, not when the same file is reloaded.
 - "All" in the lasso filter includes `tapes` and `texts`.
 

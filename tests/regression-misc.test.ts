@@ -72,7 +72,7 @@ describe('regression: settings defaults and loading', () => {
 			eraserRadiusSlots: [12, 28],
 			tapeColors: ['#FDE9A9', '#F8C8DC', '#BFDDF5', '#C5EBD0', '#DCCEF5', '#FBD3B6'],
 			tapeColor: '#FDE9A9',
-			tapeWidthSlots: [28, 48],
+			tapeWidthSlots: [36, 60],
 			tapeActiveSlotIndex: 0,
 			eraserActiveSlotIndex: 0,
 			language: 'auto',

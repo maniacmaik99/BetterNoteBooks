@@ -1239,7 +1239,7 @@
 }
 
 /* Beside the page name, in the gap above the page */
-:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-tape-all {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) button.betternotebook-tape-all:not(.clickable-icon) {
 	position: absolute;
 	top: -30px;
 	right: 0;
@@ -1266,7 +1266,7 @@
 	inset: -10px -8px -5px;
 }
 
-:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-tape-all:hover {
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) button.betternotebook-tape-all:not(.clickable-icon):hover {
 	background-color: var(--background-modifier-hover);
 	border-color: var(--interactive-accent);
 }

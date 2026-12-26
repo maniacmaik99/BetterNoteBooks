@@ -112,7 +112,7 @@ async function openToolMenu() {
 async function run() {
 	await step('every tool button selects its tool', async () => {
 		const seen = await ev(`(()=>{ const out=[]; for (const b of __fc.toolButtons()) { b.click(); out.push(__fc.tool()); } return out })()`);
-		const want = ['pen', 'highlighter', 'eraser', 'shape', 'text', 'lasso'];
+		const want = ['pen', 'highlighter', 'eraser', 'shape', 'text', 'lasso', 'tape'];
 		const missing = want.filter((t) => !seen.includes(t));
 		return missing.length ? `no button for ${missing.join(', ')} (buttons give ${seen.join(', ')})` : null;
 	});
@@ -520,7 +520,7 @@ async function run() {
 
 	// Groups drafted per area (scripts/demo/checks/)
 	const ctx = { ev, s, sleep, esc, key, chord, command, step, selectToolByButton, openToolMenu, install, HELPERS, PATH, NAME };
-	for (const group of ['lasso-text', 'excerpts', 'images-input', 'pages-files']) {
+	for (const group of ['lasso-text', 'excerpts', 'tape', 'images-input', 'pages-files']) {
 		const mod = await import(`./checks/${group}.mjs`);
 		await mod.default(ctx);
 	}

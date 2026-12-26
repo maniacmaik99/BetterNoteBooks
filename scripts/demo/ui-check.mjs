@@ -7,7 +7,7 @@ import { install, sleep } from './stage.mjs';
 import { connectDemo, openDemoVault } from './vault.mjs';
 
 const WIDTHS = [1100, 1460, 1700];
-const TOOLS = ['pen', 'text', 'highlighter', 'lasso', 'eraser', 'shape', 'pen'];
+const TOOLS = ['pen', 'text', 'highlighter', 'lasso', 'eraser', 'tape', 'shape', 'pen'];
 const failures = [];
 const fail = (mode, what) => failures.push(`[${mode}] ${what}`);
 
@@ -92,7 +92,8 @@ const HELPERS = `
 			if (ra.l < rb.r - 1 && rb.l < ra.r - 1 && ra.t < rb.b - 1 && rb.t < ra.b - 1) overlaps.push(window.__uiName(a) + ' × ' + window.__uiName(b));
 		}
 		const noIcon = vis.filter(([b]) => b.querySelector('svg') && b.querySelector('svg').getBoundingClientRect().width < 8).map(([b]) => window.__uiName(b));
-		const places = btns.filter((b) => !b.closest('.stroke-widths')).map((b) => { const r = b.getBoundingClientRect(); return Math.round(r.left) + ',' + Math.round(r.top); }).join(' ');
+		// Colours scrolled out of the palette do not count: tools may have more or fewer of them
+		const places = btns.filter((b) => !b.closest('.stroke-widths') && (!b.matches('.betternotebook-color-btn') || window.__uiVisible(b))).map((b) => { const r = b.getBoundingClientRect(); return Math.round(r.left) + ',' + Math.round(r.top); }).join(' ');
 		return { overlaps, noIcon, places };
 	};
 	true`;
@@ -105,7 +106,7 @@ async function checkToolbar(mode) {
 		for (const tool of TOOLS) {
 			await ev(`__demo.view().selectTool('${tool}'); true`);
 			await sleep(150);
-			for (const ci of [0, 2]) {
+			for (const ci of tool === 'tape' ? [2, 0] : [0, 2]) { // the tape keeps its first colour
 				await ev(`document.querySelectorAll('.betternotebook-color-btn')[${ci}]?.click(); true`);
 				await sleep(100);
 				const r = await ev(`window.__uiToolbar()`);
@@ -262,6 +263,30 @@ async function checkClipFrame(mode) {
 	if (await ev(`!!__demo.pc().page.clips`)) fail(mode, 'undo left the excerpt frame on the page');
 }
 
+async function checkTape(mode) {
+	// Study tape: button above the page and the bar of a strip
+	await ev(`(()=>{ const p=__demo.pc().page; __demo.view().scrollContainerEl.scrollTop=0; __demo.pc().tapeLayer.host.edit(()=>[{ id:'ui-tape', points:[{x:140,y:200,pressure:.5,time:0},{x:420,y:200,pressure:.5,time:0}], width:36, color:'#FDE9A9', strokes:[] }]); __demo.pc().tapeLayer.openBar('ui-tape'); return true })()`);
+	await sleep(300);
+	const r = await ev(`(()=>{
+		const box = (e) => { const b=e.getBoundingClientRect(); return { l:b.left, t:b.top, r:b.right, b:b.bottom, h:b.height, w:b.width } };
+		const all=document.querySelector('.betternotebook-tape-all'), bar=document.querySelector('.betternotebook-tape-bar'), page=__demo.pc().pageEl;
+		if (!all || !bar) return null;
+		return { all:box(all), font:parseFloat(getComputedStyle(all).fontSize), page:box(page), label:box(page.querySelector('.betternotebook-page-label')), tool:box(document.querySelector('.betternotebook-toolbar')),
+			buttons:[...bar.querySelectorAll('button')].map((e)=>({ h:box(e).h, p:parseFloat(getComputedStyle(e).paddingLeft), icon:box(e.querySelector('svg')).w, cut:e.scrollWidth>e.clientWidth+1 })) };
+	})()`);
+	if (!r) fail(mode, 'study tape: no button above the page or no bar');
+	else {
+		if (r.all.b > r.page.t || r.all.r > r.page.r + 1 || r.all.l < r.label.r) fail(mode, 'study tape: the button above the page lies over the page or its name');
+		if (r.all.t < r.tool.b - 1) fail(mode, 'study tape: the toolbar covers the button above the page');
+		if (r.font > 14 || r.all.h > 32) fail(mode, `study tape: button above the page ${Math.round(r.all.h)}px tall, text ${r.font}px`);
+		if (r.buttons.length !== 3) fail(mode, `study tape: the bar has ${r.buttons.length} buttons`);
+		for (const b of r.buttons) if (b.h > 34 || b.p > 10 || b.icon < 8 || b.cut) fail(mode, `study tape: bar button ${Math.round(b.h)}px tall, ${b.p}px padding, icon ${Math.round(b.icon)}px${b.cut ? ', text cut off' : ''}`);
+	}
+	await checkBarInNarrowPane(mode, '.betternotebook-tape-bar', 'study tape bar');
+	await ev(`(()=>{ const v=__demo.view(); v.historyStep(false); const p=__demo.pc().page; if (!p.tapes?.length) delete p.tapes; return true })()`);
+	if (await ev(`!!__demo.pc().page.tapes || !!document.querySelector('.betternotebook-tape-bar, .betternotebook-tape-strip')`)) fail(mode, 'undo left the strip or its bar on the page');
+}
+
 async function checkLongPress(mode) {
 	// A finger held still opens the radial menu, every time: the finger is lifted over the menu,
 	// and a touch end the page never heard once blocked every later long press
@@ -315,6 +340,7 @@ try {
 		await checkTextMenus(mode);
 		await checkLassoBar(mode);
 		await checkClipFrame(mode);
+		await checkTape(mode);
 		await checkRightClick(mode);
 		await checkLongPress(mode);
 		// The check only looks: it must not leave strokes, text boxes or shapes behind on the demo page

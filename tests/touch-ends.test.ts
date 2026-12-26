@@ -82,12 +82,12 @@ describe('zoom controller: a finger lifted over the radial menu is gone', () => 
 });
 
 describe('zoom controller: a finger on a handle drags the handle, not the view', () => {
-	const scrolled = async (selector: string, stylusOnly: boolean): Promise<number> => {
+	const scrolled = async (selector: string, stylusOnly: boolean, isUnderTape?: () => boolean): Promise<number> => {
 		const { ZoomController } = await import('../src/ui/zoom-controller');
 		const container = fakeWindow();
 		const el = (extra: object = {}) => ({ style: {} as Record<string, string>, getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }), querySelectorAll: () => [], children: [], ...extra });
 		const scroll = el({ ...container, ownerDocument: { defaultView: fakeWindow() }, scrollLeft: 500, scrollTop: 500, clientWidth: 800, clientHeight: 600 });
-		const zc = new ZoomController({ scrollContainerEl: scroll as unknown as HTMLElement, zoomSizerEl: el() as unknown as HTMLElement, zoomContentEl: el({ style: { setProperty() {} } }) as unknown as HTMLElement });
+		const zc = new ZoomController({ scrollContainerEl: scroll as unknown as HTMLElement, zoomSizerEl: el() as unknown as HTMLElement, zoomContentEl: el({ style: { setProperty() {} } }) as unknown as HTMLElement, isUnderTape });
 		zc.setStylusOnlyMode(stylusOnly);
 		const target = { closest: (s: string) => (s.split(',').some((x) => x.trim() === selector) ? {} : null) } as unknown as EventTarget;
 		const at = (type: string, x: number) => container.fire(type, { pointerType: 'touch', pointerId: 1, clientX: x, clientY: 100, width: 20, height: 20, timeStamp: 1e9, target, preventDefault() {} });
@@ -106,5 +106,11 @@ describe('zoom controller: a finger on a handle drags the handle, not the view',
 	it('still scrolls beside the page, and over a label when only the pen may edit', async () => {
 		assert.equal(await scrolled('.somewhere-else', false), 80);
 		assert.equal(await scrolled('.betternotebook-clip-label', true), 80);
+	});
+
+	it('an image under study tape: the finger draws on the strip, and scrolls only with stylus only', async () => {
+		assert.equal(await scrolled('.betternotebook-image-wrapper', false, () => true), 0);
+		assert.equal(await scrolled('.betternotebook-image-wrapper', true, () => true), 80);
+		assert.equal(await scrolled('.betternotebook-page-label', false, () => false), 80);
 	});
 });

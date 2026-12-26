@@ -770,7 +770,7 @@ export class SizeAdjustmentPopover extends BaseToolPopover {
 		const presets = isEraser
 			? [8, 16, 26, 40]
 			: isTape
-				? [20, 28, 48, 80]
+				? [20, 36, 60, 90]
 				: [1.0, 2.0, 3.5, 6.0];
 
 		presets.forEach((p) => {

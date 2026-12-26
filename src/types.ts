@@ -385,7 +385,7 @@ export const DEFAULT_SETTINGS: BetterNotebookSettings = {
 	eraserRadiusSlots: [12, 28],
 	tapeColors: [...DEFAULT_TAPE_COLORS],
 	tapeColor: DEFAULT_TAPE_COLORS[0]!,
-	tapeWidthSlots: [28, 48],
+	tapeWidthSlots: [36, 60],
 	tapeActiveSlotIndex: 0,
 	eraserActiveSlotIndex: 0,
 	language: 'auto',

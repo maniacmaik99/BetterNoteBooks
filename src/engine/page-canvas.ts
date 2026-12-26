@@ -1148,7 +1148,8 @@ export class PageCanvas {
 		return this.imageOverlayEl.contains(node) || this.shapeLockOverlayEl.contains(node);
 	}
 
-	private isHiddenPress(e: MouseEvent): boolean {
+	/** A press on an image or badge that a covered strip hides: it belongs to the page. */
+	public isHiddenPress(e: MouseEvent): boolean {
 		if (!this.page.tapes?.length || !this.isUnderTape(e.target)) return false;
 		const { x, y } = this.getCanvasPoint(e);
 		return this.isCovered(x, y);
@@ -1399,7 +1400,7 @@ export class PageCanvas {
 
 	/** A new strip of tape: drawn like the highlighter, but opaque and in its own colour and width. */
 	private startStrip(e: PointerEvent, x: number, y: number): void {
-		const style = this.events.getTapeStyle?.() ?? { color: DEFAULT_TAPE_COLORS[0]!, width: 28 };
+		const style = this.events.getTapeStyle?.() ?? { color: DEFAULT_TAPE_COLORS[0]!, width: 36 };
 		const ink = this.ink();
 		const first: Point = { x, y, pressure: e.pressure, time: e.timeStamp };
 		this.lastRawPoint = first;

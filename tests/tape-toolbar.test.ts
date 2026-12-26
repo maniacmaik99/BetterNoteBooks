@@ -9,8 +9,8 @@ const fresh = (over: Partial<BetterNotebookSettings> = {}): BetterNotebookSettin
 describe('tape colours and sizes', () => {
 	it('starts with the pastel colours and the first size', () => {
 		assert.deepEqual(tapeColorsOf(fresh()), DEFAULT_TAPE_COLORS);
-		assert.deepEqual(tapeStyleOf(fresh()), { color: '#FDE9A9', width: 28 });
-		assert.deepEqual(tapeStyleOf(fresh({ tapeActiveSlotIndex: 1 })), { color: '#FDE9A9', width: 48 });
+		assert.deepEqual(tapeStyleOf(fresh()), { color: '#FDE9A9', width: 36 });
+		assert.deepEqual(tapeStyleOf(fresh({ tapeActiveSlotIndex: 1 })), { color: '#FDE9A9', width: 60 });
 	});
 
 	it('adds a colour once, selects it and leaves the defaults and the pen alone', () => {
@@ -54,14 +54,14 @@ describe('tape colours and sizes', () => {
 	it('works with damaged or missing settings', () => {
 		const s = fresh({ tapeColors: undefined, tapeColor: '', tapeWidthSlots: undefined, tapeActiveSlotIndex: 7 } as never);
 		assert.deepEqual(tapeColorsOf(s), DEFAULT_TAPE_COLORS);
-		assert.deepEqual(tapeStyleOf(s), { color: '#FDE9A9', width: 28 });
+		assert.deepEqual(tapeStyleOf(s), { color: '#FDE9A9', width: 36 });
 	});
 
 	it('changes one size slot without touching the defaults or the pen sizes', () => {
 		const s = fresh();
 		setTapeWidth(s, 1, 80);
-		assert.deepEqual(s.tapeWidthSlots, [28, 80]);
-		assert.deepEqual(DEFAULT_SETTINGS.tapeWidthSlots, [28, 48]);
+		assert.deepEqual(s.tapeWidthSlots, [36, 80]);
+		assert.deepEqual(DEFAULT_SETTINGS.tapeWidthSlots, [36, 60]);
 		assert.deepEqual(s.penWidthSlots, [1.8, 4.0]);
 	});
 

@@ -17,6 +17,8 @@ export interface ZoomControllerOptions {
 	onGestureEnd?: () => void;
 	cancelActiveStrokes?: () => void;
 	stylusOnlyMode?: boolean;
+	/** Whether study tape hides what was pressed: the page takes the finger there, not the image under it. */
+	isUnderTape?: (e: PointerEvent) => boolean;
 }
 
 export class ZoomController {
@@ -236,7 +238,7 @@ export class ZoomController {
 			return;
 		}
 
-		const onPage = (e.target as HTMLElement | null)?.closest?.('.betternotebook-canvas') != null;
+		const onPage = (e.target as HTMLElement | null)?.closest?.('.betternotebook-canvas') != null || (this.options.isUnderTape?.(e) ?? false);
 		// A text box being edited, its handles and its bar keep the finger (select text, drag handles)
 		const onText = (e.target as HTMLElement | null)?.closest?.('.betternotebook-text-overlay') != null;
 		// Frames, boxes and handles the finger may drag. In stylus-only mode it may not: there it scrolls
