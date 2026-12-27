@@ -237,6 +237,7 @@ export const hi: TranslationDict = {
 	img_bar_front: 'आगे',
 	img_bar_back: 'पीछे',
 	img_bar_crop: 'काटें',
+	shape_move_tip: 'रेखा खिसकाएँ',
 	rotate_tip: 'घुमाएँ',
 	img_delete: 'चित्र हटाएं',
 	img_resize: 'आकार बदलें',
@@ -463,6 +464,14 @@ export const hi: TranslationDict = {
 	text_callout_example: 'उदाहरण',
 	text_callout_warning: 'चेतावनी',
 	text_callout_quote: 'उद्धरण',
+
+	angle_title: 'कोण',
+	angle_snap: 'कोणों पर स्नैप करें',
+	angle_options: 'कोण विकल्प',
+	angle_step: 'हर इतने पर स्नैप',
+	angle_range: 'स्नैप सीमा',
+	angle_range_hint: 'इतना पास आने पर ही स्नैप होता है। बाकी सब मुक्त रहता है।',
+	angle_show: 'कोण दिखाएँ',
 
 	toolbar_tape: 'स्टडी टेप',
 	toolbar_tape_banner: 'स्टडी टेप: जिसे ढकना है उस पर खींचें। पट्टी पर टैप करने से वह खुलती है, दोबारा टैप करने से ढक जाती है।',

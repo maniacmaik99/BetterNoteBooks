@@ -237,6 +237,7 @@ export const pt: TranslationDict = {
 	img_bar_front: 'Frente',
 	img_bar_back: 'Trás',
 	img_bar_crop: 'Recortar',
+	shape_move_tip: 'Mover linha',
 	rotate_tip: 'Girar',
 	img_delete: 'Excluir imagem',
 	img_resize: 'Redimensionar',
@@ -463,6 +464,14 @@ export const pt: TranslationDict = {
 	text_callout_example: 'Exemplo',
 	text_callout_warning: 'Aviso',
 	text_callout_quote: 'Citação',
+
+	angle_title: 'Ângulos',
+	angle_snap: 'Ajustar a ângulos',
+	angle_options: 'Opções de ângulo',
+	angle_step: 'Ajustar a cada',
+	angle_range: 'Margem de ajuste',
+	angle_range_hint: 'Só ajusta quando você chega tão perto. O resto fica livre.',
+	angle_show: 'Mostrar ângulo',
 
 	toolbar_tape: 'Fita de estudo',
 	toolbar_tape_banner: 'Fita de estudo: arraste sobre o que deseja cobrir. Toque numa tira para descobrir e toque de novo para cobrir.',

@@ -10,6 +10,7 @@ import { FONTS } from '../text/fonts';
 import { PRESETS } from '../text/presets';
 import { fontLabel, presetLabel } from '../text/format-bar';
 import { SizeCombo } from '../text/size-combo';
+import { ANGLE_STEPS, AngleSnap, maxRangeFor } from '../utils/angle-snap';
 
 export class BaseToolPopover {
 	protected popoverEl: HTMLElement | null = null;
@@ -193,6 +194,20 @@ export class BaseToolPopover {
 			});
 		});
 	}
+
+	/** A row with a switch; the whole row can be pressed. */
+	protected renderSwitchRow(icon: string, label: string, checked: boolean, onToggle: () => void): void {
+		if (!this.popoverEl) return;
+		const row = this.popoverEl.createDiv({ cls: 'betternotebook-lasso-filter-list' }).createDiv({ cls: 'betternotebook-lasso-filter-row' });
+		const left = row.createDiv({ cls: 'betternotebook-lasso-filter-row-left' });
+		setIcon(left.createSpan({ cls: 'betternotebook-lasso-filter-icon' }), icon);
+		left.createSpan({ cls: 'betternotebook-lasso-filter-label', text: label });
+		row.createDiv({ cls: `betternotebook-switch ${checked ? 'is-checked' : ''}` }).createDiv({ cls: 'betternotebook-switch-thumb' });
+		row.addEventListener('click', (e) => {
+			e.stopPropagation();
+			onToggle();
+		});
+	}
 }
 
 // ----------------------------------------------------
@@ -290,33 +305,7 @@ export class PenPopover extends BaseToolPopover {
 		this.popoverEl.createDiv({ cls: 'betternotebook-lasso-popover-divider' });
 
 		// 3. Palm Rejection Switch Row
-		const palmList = this.popoverEl.createDiv({
-			cls: 'betternotebook-lasso-filter-list',
-		});
-
-		const row = palmList.createDiv({
-			cls: 'betternotebook-lasso-filter-row',
-		});
-
-		const left = row.createDiv({
-			cls: 'betternotebook-lasso-filter-row-left',
-		});
-		const iconSpan = left.createSpan({
-			cls: 'betternotebook-lasso-filter-icon',
-		});
-		setIcon(iconSpan, 'pencil');
-		left.createSpan({
-			cls: 'betternotebook-lasso-filter-label',
-			text: t('popover_pen_stylus_only'),
-		});
-
-		const switchEl = row.createDiv({
-			cls: `betternotebook-switch ${this.stylusOnlyMode ? 'is-checked' : ''}`,
-		});
-		switchEl.createDiv({ cls: 'betternotebook-switch-thumb' });
-
-		row.addEventListener('click', (e) => {
-			e.stopPropagation();
+		this.renderSwitchRow('pencil', t('popover_pen_stylus_only'), this.stylusOnlyMode, () => {
 			this.stylusOnlyMode = !this.stylusOnlyMode;
 			this.options.onToggleStylusOnly();
 			this.render();
@@ -633,33 +622,7 @@ export class ShapePopover extends BaseToolPopover {
 		this.popoverEl.createDiv({ cls: 'betternotebook-lasso-popover-divider' });
 
 		// 3. Fill toggle switch row
-		const fillList = this.popoverEl.createDiv({
-			cls: 'betternotebook-lasso-filter-list',
-		});
-
-		const row = fillList.createDiv({
-			cls: 'betternotebook-lasso-filter-row',
-		});
-
-		const left = row.createDiv({
-			cls: 'betternotebook-lasso-filter-row-left',
-		});
-		const iconSpan = left.createSpan({
-			cls: 'betternotebook-lasso-filter-icon',
-		});
-		setIcon(iconSpan, 'box');
-		left.createSpan({
-			cls: 'betternotebook-lasso-filter-label',
-			text: t('popover_shape_fill'),
-		});
-
-		const switchEl = row.createDiv({
-			cls: `betternotebook-switch ${this.currentHasFill ? 'is-checked' : ''}`,
-		});
-		switchEl.createDiv({ cls: 'betternotebook-switch-thumb' });
-
-		row.addEventListener('click', (e) => {
-			e.stopPropagation();
+		this.renderSwitchRow('box', t('popover_shape_fill'), this.currentHasFill, () => {
 			this.currentHasFill = !this.currentHasFill;
 			this.options.onFillToggle();
 			this.render();
@@ -884,5 +847,88 @@ export class TextPopover extends BaseToolPopover {
 				this.render();
 			});
 		}
+	}
+}
+
+// ----------------------------------------------------
+// 6. Angle Popover (snapping of lines, corners and turns)
+// ----------------------------------------------------
+export interface AnglePopoverOptions {
+	anchorEl: HTMLElement;
+	snap: AngleSnap;
+	showAngles: boolean;
+	onChange: (snap: AngleSnap, showAngles: boolean) => void;
+	onClose: () => void;
+}
+
+export class AnglePopover extends BaseToolPopover {
+	private snap: AngleSnap;
+	private showAngles: boolean;
+
+	constructor(private readonly options: AnglePopoverOptions) {
+		super(options.anchorEl, options.onClose);
+		this.snap = { ...options.snap };
+		this.showAngles = options.showAngles;
+	}
+
+	public open(): void {
+		if (this.popoverEl) return;
+		this.createContainer('is-angle-popover');
+		this.render();
+	}
+
+	private change(snap: Partial<AngleSnap>, showAngles = this.showAngles): void {
+		this.snap = { ...this.snap, ...snap };
+		this.showAngles = showAngles;
+		this.options.onChange({ ...this.snap }, showAngles);
+	}
+
+	private render(): void {
+		if (!this.popoverEl) return;
+		this.popoverEl.empty();
+		this.renderHeader(t('angle_title'), 'magnet');
+
+		this.renderSwitchRow('magnet', t('angle_snap'), this.snap.enabled, () => {
+			this.change({ enabled: !this.snap.enabled });
+			this.render();
+		});
+
+		const label = (text: string) =>
+			this.popoverEl!.createDiv({ cls: 'betternotebook-lasso-filter-header' }).createSpan({ cls: 'betternotebook-lasso-section-label', text });
+
+		label(t('angle_step'));
+		const steps = this.popoverEl.createDiv({ cls: 'betternotebook-lasso-segmented' });
+		for (const step of ANGLE_STEPS) {
+			const btn = steps.createEl('button', {
+				cls: `betternotebook-lasso-seg-btn ${this.snap.step === step ? 'is-active' : ''}`,
+				text: `${step}°`,
+			});
+			btn.addEventListener('click', (e) => {
+				e.stopPropagation();
+				this.change({ step });
+				this.render();
+			});
+		}
+
+		label(t('angle_range'));
+		const wrap = this.popoverEl.createDiv({ cls: 'betternotebook-size-slider-wrap' });
+		const max = Math.floor(maxRangeFor(this.snap.step));
+		const slider = wrap.createEl('input', { type: 'range', attr: { 'aria-label': t('angle_range') } });
+		slider.min = '1';
+		slider.max = String(max);
+		slider.step = '1';
+		slider.value = String(Math.min(max, this.snap.range));
+		const badge = wrap.createDiv({ cls: 'betternotebook-size-value-badge', text: `± ${slider.value}°` });
+		slider.addEventListener('input', () => {
+			badge.textContent = `± ${slider.value}°`;
+			this.change({ range: parseInt(slider.value, 10) });
+		});
+		this.popoverEl.createDiv({ cls: 'betternotebook-popover-hint' }).createSpan({ text: t('angle_range_hint') });
+
+		this.popoverEl.createDiv({ cls: 'betternotebook-lasso-popover-divider' });
+		this.renderSwitchRow('triangle-right', t('angle_show'), this.showAngles, () => {
+			this.change({}, !this.showAngles);
+			this.render();
+		});
 	}
 }

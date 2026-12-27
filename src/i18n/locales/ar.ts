@@ -237,6 +237,7 @@ export const ar: TranslationDict = {
 	img_bar_front: 'للأمام',
 	img_bar_back: 'للخلف',
 	img_bar_crop: 'قص',
+	shape_move_tip: 'نقل الخط',
 	rotate_tip: 'تدوير',
 	img_delete: 'حذف الصورة',
 	img_resize: 'تغيير الحجم',
@@ -463,6 +464,14 @@ export const ar: TranslationDict = {
 	text_callout_example: 'مثال',
 	text_callout_warning: 'تحذير',
 	text_callout_quote: 'اقتباس',
+
+	angle_title: 'الزوايا',
+	angle_snap: 'الالتقاط عند الزوايا',
+	angle_options: 'خيارات الزوايا',
+	angle_step: 'الالتقاط كل',
+	angle_range: 'نطاق الالتقاط',
+	angle_range_hint: 'يحدث الالتقاط فقط عند الاقتراب بهذا القدر، وما بينهما يبقى حراً.',
+	angle_show: 'إظهار الزاوية',
 
 	toolbar_tape: 'شريط المذاكرة',
 	toolbar_tape_banner: 'شريط المذاكرة: اسحب فوق ما تريد تغطيته. انقر على الشريط لكشفه، وانقر مرة أخرى لتغطيته.',

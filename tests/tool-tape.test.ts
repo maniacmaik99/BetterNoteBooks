@@ -104,11 +104,19 @@ describe('tape tool: taping', () => {
 	it('holding still pulls the strip straight from start to end', () => {
 		const r = pageRig({ tool: 'tape' });
 		r.down([100, 200]);
-		for (const p of [[150, 230], [220, 170], [300, 210]] as XY[]) r.move(p);
+		for (const p of [[150, 230], [220, 170], [300, 230]] as XY[]) r.move(p);
 		r.win.wait(500);
-		r.up([300, 210]);
-		assert.deepEqual(r.tapes[0]!.points.map((p) => [p.x, p.y]), [[100, 200], [300, 210]]);
+		r.up([300, 230]);
+		assert.deepEqual(r.tapes[0]!.points.map((p) => [p.x, p.y]), [[100, 200], [300, 230]]);
 		assert.equal(r.steps(), 1);
+	});
+	it('a held strip that is nearly level becomes level', () => {
+		const r = pageRig({ tool: 'tape' });
+		r.down([100, 200]);
+		for (const p of [[150, 230], [220, 170], [300, 208]] as XY[]) r.move(p);
+		r.win.wait(500);
+		r.up([300, 208]);
+		assert.deepEqual(r.tapes[0]!.points.map((p) => [p.x, p.y]), [[100, 200], [300, 200]]);
 	});
 	it('after straightening, the end still follows the pen', () => {
 		const r = pageRig({ tool: 'tape' });

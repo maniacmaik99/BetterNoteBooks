@@ -237,6 +237,7 @@ export const de: TranslationDict = {
 	img_bar_front: 'Vordergrund',
 	img_bar_back: 'Hintergrund',
 	img_bar_crop: 'Zuschneiden',
+	shape_move_tip: 'Linie verschieben',
 	rotate_tip: 'Drehen',
 	img_delete: 'Bild löschen',
 	img_resize: 'Größe ändern',
@@ -463,6 +464,14 @@ export const de: TranslationDict = {
 	text_callout_example: 'Beispiel',
 	text_callout_warning: 'Warnung',
 	text_callout_quote: 'Zitat',
+
+	angle_title: 'Winkel',
+	angle_snap: 'An Winkeln einrasten',
+	angle_options: 'Winkel-Optionen',
+	angle_step: 'Einrasten alle',
+	angle_range: 'Einrastbereich',
+	angle_range_hint: 'Rastet nur ein, wenn du so nah dran bist. Alles dazwischen bleibt frei.',
+	angle_show: 'Winkel anzeigen',
 
 	toolbar_tape: 'Klebeband',
 	toolbar_tape_banner: 'Klebeband: Ziehe über die Stellen, die du abdecken willst. Antippen deckt auf, erneutes Antippen deckt zu.',

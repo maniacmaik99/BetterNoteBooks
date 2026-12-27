@@ -4,7 +4,8 @@ import { createRotateButton, placeRotateButton, ROTATE_BUTTON_OFFSET } from '../
 import { ColorPickerModal } from '../ui/color-picker-modal';
 import { Box, placeFloatingBar } from '../utils/floating-bar';
 import { pageDimensions } from '../utils/geometry';
-import { rotatePoint, snapAngle } from '../utils/rotation';
+import { rotatePoint } from '../utils/rotation';
+import { AngleSnap, snapAngle } from '../utils/angle-snap';
 import { DEFAULT_TEXT_DEFAULTS, NotebookPage, PageText, TextBoxStyle, TextDefaults } from '../types';
 import { FONTS } from './fonts';
 import { FormatBarActions, MAX_FONT_SIZE, MIN_FONT_SIZE, TextFormatBar } from './format-bar';
@@ -121,6 +122,7 @@ export interface TextControllerDeps {
 	requestRender(): void;
 	defaults(): NewBoxDefaults;
 	stylusOnly(): boolean;
+	angleSnap?(): AngleSnap;
 	measure(): Measure;
 	defaultStack(): string;
 	/** Hides the edited box on the canvas (null: none). */
@@ -626,7 +628,7 @@ export class TextBoxController {
 			turn: (delta) => {
 				const s = this.session;
 				if (!s || s !== owner || !base) return 0;
-				const rotation = snapAngle(start + delta);
+				const rotation = snapAngle(start + delta, this.deps.angleSnap?.());
 				s.live = { x: base.x, y: base.y, width: base.width, rotation };
 				this.showLive(s);
 				return rotation;

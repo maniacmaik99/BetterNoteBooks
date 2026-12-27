@@ -44,6 +44,7 @@ import { ZoomController } from './zoom-controller';
 import { PromptModal } from './prompt-modal';
 import { LassoPopover } from './lasso-popover';
 import { textDefaultsOf, textEditorShortcut } from '../text/text-controller';
+import { angleSnapOf } from '../utils/angle-snap';
 import { addTapeColor, removeTapeColor, selectTapeColor, setTapeWidth, tapeColorsOf, tapeDotSize, tapeStyleOf, tapeWidthsOf } from '../tape/tape-settings';
 import { mergeOpenTexts } from '../text/text-session';
 import {
@@ -51,6 +52,7 @@ import {
 	HighlighterPopover,
 	EraserPopover,
 	ShapePopover,
+	AnglePopover,
 	SizeAdjustmentPopover,
 	TextPopover,
 } from './tool-popovers';
@@ -89,6 +91,8 @@ export class DrawingView extends TextFileView {
 	private highlighterPopover: HighlighterPopover | null = null;
 	private eraserPopover: EraserPopover | null = null;
 	private shapePopover: ShapePopover | null = null;
+	private anglePopover: AnglePopover | null = null;
+	private angleBtn: HTMLElement | null = null;
 	private textPopover: TextPopover | null = null;
 	private sizeSlotsGroupEl: HTMLElement | null = null;
 	private sizeAdjustmentPopover: SizeAdjustmentPopover | null = null;
@@ -916,6 +920,31 @@ export class DrawingView extends TextFileView {
 			cls: 'betternotebook-toolbar-group stroke-widths',
 		});
 		this.renderSizeSlots();
+
+		// Snapping to angles: for every tool that draws lines or turns things
+		const angleGroup = centerZone.createDiv({
+			cls: 'betternotebook-toolbar-group angles',
+		});
+		this.angleBtn = angleGroup.createEl('button', { cls: 'betternotebook-action-btn betternotebook-angle-btn' });
+		setIcon(this.angleBtn, 'magnet');
+		this.refreshAngleButton();
+		this.angleBtn.addEventListener('click', () => {
+			const st = this.plugin.settings;
+			st.angleSnapEnabled = !(st.angleSnapEnabled ?? true);
+			void this.plugin.saveSettings();
+			this.plugin.applyLiveSettings();
+			this.closeAllPopovers();
+		});
+		const angleCaret = angleGroup.createEl('button', {
+			cls: 'betternotebook-action-btn small-caret',
+			title: t('angle_options'),
+		});
+		setIcon(angleCaret, 'chevron-down');
+		angleCaret.addEventListener('click', () => this.toggleAnglePopover(angleCaret));
+		this.angleBtn.addEventListener('contextmenu', (e) => {
+			e.preventDefault();
+			this.toggleAnglePopover(angleCaret);
+		});
 
 		// Insert Image & Documents
 		const insertGroup = centerZone.createDiv({
@@ -1961,6 +1990,7 @@ export class DrawingView extends TextFileView {
 			pc.setZoomAdaptive(st.zoomAdaptiveStrokeWidth ?? true);
 			pc.setClipsShown(st.showClips ?? true);
 		});
+		this.refreshAngleButton();
 	}
 
 	public toggleStylusOnlyMode(): void {
@@ -2178,6 +2208,7 @@ export class DrawingView extends TextFileView {
 			this.textPopover.close();
 			this.textPopover = null;
 		}
+		this.anglePopover?.close();
 		if (this.sizeAdjustmentPopover) {
 			this.sizeAdjustmentPopover.close();
 			this.sizeAdjustmentPopover = null;
@@ -2295,6 +2326,42 @@ export class DrawingView extends TextFileView {
 			},
 		});
 		this.shapePopover.open();
+	}
+
+	private refreshAngleButton(): void {
+		this.angleBtn?.closest('.betternotebook-view-root')?.toggleClass('is-hiding-angles', !(this.plugin.settings?.showAngles ?? true));
+		const on = this.plugin.settings?.angleSnapEnabled ?? true;
+		if (!this.angleBtn) return;
+		this.angleBtn.toggleClass('is-active', on);
+		this.angleBtn.title = t('angle_snap');
+		this.angleBtn.setAttribute('aria-pressed', String(on));
+	}
+
+	private toggleAnglePopover(buttonEl: HTMLElement): void {
+		if (this.anglePopover) {
+			this.anglePopover.close();
+			return;
+		}
+		this.closeAllPopovers();
+		this.anglePopover = new AnglePopover({
+			anchorEl: buttonEl,
+			snap: angleSnapOf(this.plugin.settings),
+			showAngles: this.plugin.settings.showAngles ?? true,
+			onChange: (snap, showAngles) => {
+				Object.assign(this.plugin.settings, {
+					angleSnapEnabled: snap.enabled,
+					angleSnapStep: snap.step,
+					angleSnapRange: snap.range,
+					showAngles,
+				});
+				void this.plugin.saveSettings();
+				this.plugin.applyLiveSettings();
+			},
+			onClose: () => {
+				this.anglePopover = null;
+			},
+		});
+		this.anglePopover.open();
 	}
 
 	private toggleTextPopover(buttonEl: HTMLElement): void {
@@ -3175,6 +3242,7 @@ export class DrawingView extends TextFileView {
 			penEraserAction: st.penEraserAction ?? 'eraser',
 			radialLongPress: st.radialLongPress ?? true,
 			mouseRightAction: st.mouseRightAction ?? 'radial',
+			angleSnap: angleSnapOf(st),
 		};
 	}
 

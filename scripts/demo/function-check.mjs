@@ -9,7 +9,7 @@ import { connectDemo, openDemoVault } from './vault.mjs';
 
 const NAME = 'Function check (temporary)';
 const PATH = `Notebooks/${NAME}.bnp`;
-// node function-check.mjs [--only=<part of a step name>] [--mode=desktop|tablet]
+// node function-check.mjs [--only=<part of a step name>[|<another part>]] [--mode=desktop|tablet]
 const arg = (k) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
 const ONLY = arg('only');
 const MODES = arg('mode') ? [arg('mode')] : ['desktop', 'tablet'];
@@ -35,7 +35,9 @@ const command = (id) => ev(`app.commands.executeCommandById('betternotebooks:${i
 
 /** One function: runs it, records pass or the reason it failed, never stops the run. */
 async function step(name, fn) {
-	if (ONLY && !name.includes(ONLY)) return;
+	if (ONLY && !ONLY.split('|').some((part) => name.includes(part))) return;
+	// A message of the step before ("Show in folder") may lie over the toolbar and catch the next click
+	await ev(`document.querySelectorAll('.notice').forEach((n) => n.remove()); true`).catch(() => undefined);
 	const t0 = Date.now();
 	try {
 		// A check that waits for something that never comes must not stall the whole run
@@ -155,6 +157,88 @@ async function run() {
 		await ev(`__fc.draw(__fc.line(80, 260, 320, 262, 24, 4), { holdMs: 1100 })`);
 		const shape = await ev(`__fc.last().shape?.type ?? null`);
 		return shape === 'line' ? null : `second held line became ${shape ?? 'freehand'}`;
+	});
+
+	// The line just drawn is still selected: its bar deletes it, so later steps find a clean spot
+	const removeLine = async () => {
+		await ev(`document.querySelector('.betternotebook-shape-floating-bar button.is-danger')?.click(); true`);
+		await sleep(150);
+	};
+	const heldLine = async (y0, y1) => {
+		await selectToolByButton('pen');
+		await ev(`__fc.draw(__fc.line(80, ${y0}, 320, ${y1}, 24, 0), { holdMs: 900 })`);
+		return ev(`(()=>{ const h=__fc.last().shape?.handles ?? []; const a=h.find(x=>x.role==='start'), b=h.find(x=>x.role==='end'); return a && b ? Math.round((b.y-a.y)*10)/10 : null })()`);
+	};
+
+	await step('the magnet button switches snapping on and off', async () => {
+		const magnet = () => ev(`(()=>{ const b=document.querySelector('.betternotebook-angle-btn'); if (!b) return null; b.click(); return b.classList.contains('is-active') })()`);
+		const was = await ev(`document.querySelector('.betternotebook-angle-btn')?.classList.contains('is-active') ?? null`);
+		if (was !== true) return `magnet button starts ${was}`;
+		const count = await ev(`__fc.count().strokes`);
+		const on = await heldLine(420, 427);
+		await removeLine();
+		if (on !== 0) return `a held line 1.7° off level ends ${on}px lower`;
+		if ((await magnet()) !== false) return 'button still looks active after switching off';
+		const off = await heldLine(450, 457);
+		await removeLine();
+		const stored = await ev(`__fc.v().plugin.settings.angleSnapEnabled`);
+		if ((await magnet()) !== true) return 'button does not switch back on';
+		if (stored !== false) return 'switching off was not stored';
+		if ((await ev(`__fc.count().strokes`)) !== count) return 'the test lines were not removed';
+		return Math.abs(off - 7) < 1 ? null : `switched off the line still ends ${off}px lower, drawn 7`;
+	});
+
+	await step('the angle menu sets step, range and display', async () => {
+		const before = await ev(`(()=>{ const s=__fc.v().plugin.settings; return { angleSnapEnabled: s.angleSnapEnabled, angleSnapStep: s.angleSnapStep, angleSnapRange: s.angleSnapRange, showAngles: s.showAngles } })()`);
+		try {
+			await ev(`document.querySelector('.betternotebook-toolbar-group.angles .small-caret').click(); true`);
+			await sleep(250);
+			const set = await ev(`(()=>{ const p=document.querySelector('.is-angle-popover'); if (!p) return null;
+				p.querySelectorAll('.betternotebook-lasso-seg-btn')[0].click();
+				const r=p.querySelector('input[type=range]'); const max=r.max; r.value='5'; r.dispatchEvent(new Event('input', { bubbles: true }));
+				const rows=p.querySelectorAll('.betternotebook-lasso-filter-row'); rows[rows.length-1].click();
+				const s=__fc.v().plugin.settings; return { max, step: s.angleSnapStep, range: s.angleSnapRange, show: s.showAngles, hidden: !!document.querySelector('.betternotebook-view-root.is-hiding-angles') } })()`);
+			if (!set) return 'the caret opened no angle menu';
+			if (set.step !== 15 || set.range !== 5 || set.max !== '5' || set.show !== false || !set.hidden) return `menu stored ${JSON.stringify(set)}`;
+			await esc();
+		} finally {
+			await ev(`Object.assign(__fc.v().plugin.settings, ${JSON.stringify(before)}); void __fc.v().plugin.saveSettings(); __fc.v().plugin.applyLiveSettings(); true`);
+		}
+		return (await ev(`!!document.querySelector('.betternotebook-view-root.is-hiding-angles')`)) ? 'angles stay hidden' : null;
+	});
+
+	await step('a line moves, bends and stretches by its handles', async () => {
+		await heldLine(490, 490);
+		const id = await ev(`__fc.last().id`);
+		const at = () => ev(`Object.fromEntries((__fc.page().strokes.find(s=>s.id===${JSON.stringify(id)})?.shape?.handles ?? []).map(h=>[h.role,[Math.round(h.x),Math.round(h.y)]]))`);
+		const drag = async (sel, dx, dy) => {
+			const p = await ev(`(()=>{ const el=document.querySelector('.betternotebook-shape-overlay ${sel}'); if (!el) return null; const r=el.getBoundingClientRect(); const x=r.left+r.width/2, y=r.top+r.height/2; const z=__demo.toClient({x:100,y:0}).x-__demo.toClient({x:0,y:0}).x; return { x, y, z: z/100, hit: document.elementFromPoint(x,y)?.closest('.betternotebook-shape-handle')===el } })()`);
+			if (!p) return `${sel} is missing`;
+			if (!p.hit) return `${sel} is covered`;
+			const mouse = (type, x, y, buttons) => s.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons, clickCount: 1, pointerType: 'mouse' });
+			await mouse('mousePressed', p.x, p.y, 1);
+			for (let i = 1; i <= 5; i++) await mouse('mouseMoved', p.x + (dx * p.z * i) / 5, p.y + (dy * p.z * i) / 5, 1);
+			await mouse('mouseReleased', p.x + dx * p.z, p.y + dy * p.z, 0);
+			await sleep(150);
+			return null;
+		};
+		const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= 2.5;
+		const a = await at();
+		let err = await drag('.role-move', 40, 30);
+		if (err) return err;
+		const b = await at();
+		if (!['start', 'mid', 'end'].every((k) => near(b[k], [a[k][0] + 40, a[k][1] + 30]))) return `moved from ${JSON.stringify(a)} to ${JSON.stringify(b)}`;
+		err = await drag('.role-end', 20, 60);
+		if (err) return err;
+		const c = await at();
+		if (!near(c.start, b.start) || !near(c.end, [b.end[0] + 20, b.end[1] + 60])) return `end pulled: ${JSON.stringify(c)}`;
+		if (!near(c.mid, [(c.start[0] + c.end[0]) / 2, (c.start[1] + c.end[1]) / 2])) return 'pulling an end bent the line';
+		err = await drag('.role-mid', 0, 50);
+		if (err) return err;
+		const d = await at();
+		await removeLine();
+		if (!near(d.start, c.start) || !near(d.end, c.end)) return 'bending moved the ends';
+		return near(d.mid, [c.mid[0], c.mid[1] + 50]) ? null : `middle at ${d.mid}`;
 	});
 
 	await step('highlighter draws a highlighter stroke', async () => {

@@ -237,6 +237,7 @@ export const bn: TranslationDict = {
 	img_bar_front: 'সামনে',
 	img_bar_back: 'পিছনে',
 	img_bar_crop: 'ক্রপ',
+	shape_move_tip: 'রেখা সরান',
 	rotate_tip: 'ঘোরান',
 	img_delete: 'ছবি মুছুন',
 	img_resize: 'আকার পরিবর্তন করুন',
@@ -463,6 +464,14 @@ export const bn: TranslationDict = {
 	text_callout_example: 'উদাহরণ',
 	text_callout_warning: 'সতর্কতা',
 	text_callout_quote: 'উদ্ধৃতি',
+
+	angle_title: 'কোণ',
+	angle_snap: 'কোণে স্ন্যাপ করুন',
+	angle_options: 'কোণের বিকল্প',
+	angle_step: 'প্রতি এত ডিগ্রিতে',
+	angle_range: 'স্ন্যাপের সীমা',
+	angle_range_hint: 'এতটা কাছে এলেই কেবল স্ন্যাপ হয়। বাকি সব মুক্ত থাকে।',
+	angle_show: 'কোণ দেখান',
 
 	toolbar_tape: 'স্টাডি টেপ',
 	toolbar_tape_banner: 'স্টাডি টেপ: যা ঢাকতে চান তার উপর টানুন। ফিতায় ট্যাপ করলে খুলবে, আবার ট্যাপ করলে ঢাকবে।',

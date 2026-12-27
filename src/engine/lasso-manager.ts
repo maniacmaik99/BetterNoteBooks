@@ -34,7 +34,8 @@ import {
 	duplicateTextBoxes,
 } from '../utils/lasso-geometry';
 import { rotateSelectedItems } from '../utils/lasso-geometry';
-import { rotateButtonPoint, snapAngle } from '../utils/rotation';
+import { rotateButtonPoint } from '../utils/rotation';
+import { AngleSnap, snapAngle } from '../utils/angle-snap';
 import { releaseMissed } from './touch-ends';
 import { createRotateButton, placeRotateButton, ROTATE_BUTTON_OFFSET } from './rotate-button';
 import { invalidateStrokeCache, unionRect } from './stroke-renderer';
@@ -81,6 +82,7 @@ export interface LassoManagerCallbacks {
 	embedSelection?: (area: BoundingBox) => void;
 	/** A press that must not move the selection (a resting hand, a finger in stylus-only mode). */
 	ignores?: (e: PointerEvent) => boolean;
+	angleSnap?: () => AngleSnap;
 }
 
 export interface ActiveLassoSelection {
@@ -733,7 +735,7 @@ export class LassoManager {
 		const st = this.rotateState;
 		const sel = this.activeSelection;
 		if (!this.isRotatingSelection || !st || !sel) return 0;
-		const delta = snapAngle(raw);
+		const delta = snapAngle(raw, this.callbacks.angleSnap?.());
 		// Start over from the snapshot each time: no drift from many small steps
 		sel.strokes.forEach((s, i) => {
 			const snap = st.strokes[i]!;

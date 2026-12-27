@@ -136,7 +136,7 @@ export default async function run(ctx) {
 			if (!caret) return 'no image source button in the toolbar';
 			await iiClick(caret.x, caret.y);
 			const item = await iiRect(`[...document.querySelectorAll('.menu .menu-item')].find(i=>/Choose image from vault/.test(i.textContent))`);
-			if (!item) return 'the image menu has no "Choose image from vault…" entry';
+			if (!item) return `the image menu has no "Choose image from vault…" entry (at the button: ${await ev(`(()=>{ const e=document.elementFromPoint(${caret.x},${caret.y}); return e ? (e.closest('.notice, .modal-container, .menu, button') ?? e).outerHTML.slice(0,200) : 'nothing' })()`)}, button now at ${JSON.stringify(await iiRect(`__fc.btn('Choose image source')`))}, before ${JSON.stringify(caret)})`;
 			await iiClick(item.x, item.y);
 			await sleep(400);
 			if (!(await ev(`!!document.querySelector('.modal-container .prompt-input')`))) return 'the vault image dialog did not open';

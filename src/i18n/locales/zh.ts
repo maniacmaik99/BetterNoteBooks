@@ -237,6 +237,7 @@ export const zh: TranslationDict = {
 	img_bar_front: '置顶',
 	img_bar_back: '置底',
 	img_bar_crop: '裁剪',
+	shape_move_tip: '移动线条',
 	rotate_tip: '旋转',
 	img_delete: '删除图片',
 	img_resize: '调整大小',
@@ -463,6 +464,14 @@ export const zh: TranslationDict = {
 	text_callout_example: '示例',
 	text_callout_warning: '警告',
 	text_callout_quote: '引用',
+
+	angle_title: '角度',
+	angle_snap: '吸附到角度',
+	angle_options: '角度选项',
+	angle_step: '吸附间隔',
+	angle_range: '吸附范围',
+	angle_range_hint: '只有接近到这个范围才会吸附，其余角度可自由调整。',
+	angle_show: '显示角度',
 
 	toolbar_tape: '学习胶带',
 	toolbar_tape_banner: '学习胶带：在要遮住的内容上拖动。点按胶带可揭开，再次点按可盖上。',

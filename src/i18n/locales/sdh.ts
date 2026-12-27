@@ -237,6 +237,7 @@ export const sdh: TranslationDict = {
 	img_bar_front: 'وەرەو',
 	img_bar_back: 'دماو',
 	img_bar_crop: 'بڕین',
+	shape_move_tip: 'جاوەجا کردن خەت',
 	rotate_tip: 'سووڕانن',
 	img_delete: 'سڕینەوەی وێنە',
 	img_resize: 'گۆڕین قەبارە',
@@ -463,6 +464,14 @@ export const sdh: TranslationDict = {
 	text_callout_example: 'نموونە',
 	text_callout_warning: 'ئاگاداری',
 	text_callout_quote: 'وتە',
+
+	angle_title: 'گۆشەیل',
+	angle_snap: 'گیرسیان لە گۆشەیل',
+	angle_options: 'هەڵوژاردنەیل گۆشە',
+	angle_step: 'گیرسیان هەر',
+	angle_range: 'مەودای گیرسیان',
+	angle_range_hint: 'تەنیا وەختێ گیرسێ ک ئەوقەرە نزیک بوید. باقی ئازادن.',
+	angle_show: 'نیشان داین گۆشە',
 
 	toolbar_tape: 'تەیپ خوەنستن',
 	toolbar_tape_banner: 'تەیپ خوەنستن: بان ئەوەی خوازید بپووشنیدەی بکیشە. دەس بنە بان تەیپەگە تا واز بوود، دووارە دەس بنە تا بپووشیەید.',

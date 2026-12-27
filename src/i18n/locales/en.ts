@@ -237,6 +237,7 @@ export const en: TranslationDict = {
 	img_bar_front: 'Front',
 	img_bar_back: 'Back',
 	img_bar_crop: 'Crop',
+	shape_move_tip: 'Move line',
 	rotate_tip: 'Rotate',
 	img_delete: 'Delete image',
 	img_resize: 'Resize',
@@ -463,6 +464,14 @@ export const en: TranslationDict = {
 	text_callout_example: 'Example',
 	text_callout_warning: 'Warning',
 	text_callout_quote: 'Quote',
+
+	angle_title: 'Angles',
+	angle_snap: 'Snap to angles',
+	angle_options: 'Angle options',
+	angle_step: 'Snap every',
+	angle_range: 'Catch range',
+	angle_range_hint: 'Only snaps when you come this close. Everything in between stays free.',
+	angle_show: 'Show angle',
 
 	toolbar_tape: 'Study tape',
 	toolbar_tape_banner: 'Study tape: drag over what you want to cover. Tap a strip to uncover it, tap again to cover it.',

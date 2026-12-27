@@ -2,7 +2,6 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
 	rotatePoint,
-	snapAngle,
 	imageBounds,
 	imageCorners,
 	pointInImage,
@@ -15,6 +14,7 @@ import {
 	withShapeLocalFrame,
 	rotateButtonPoint,
 } from '../src/utils/rotation';
+import { snapAngle } from '../src/utils/angle-snap';
 import { GeometricShape, PageImage } from '../src/types';
 
 const near = (a: number, b: number, msg?: string) => assert.ok(Math.abs(a - b) < 1e-6, msg ?? `${a} != ${b}`);

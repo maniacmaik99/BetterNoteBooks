@@ -53,6 +53,16 @@ Draw a circle, line, rectangle or triangle and keep the pen still for a moment: 
   <img src="docs/media/shapes.gif" alt="A hand-drawn circle snaps to a perfect circle, becomes an ellipse and is rotated; a line snaps straight and is bent" width="800">
 </p>
 
+### Angles that snap, only when you are close
+
+Lines, corners and rotations snap to round angles, but only within a few degrees, so every other angle stays free. A line you hold straight becomes exactly level or upright, and the angle shows next to the pen while you drag. The magnet in the toolbar switches snapping on and off; the arrow beside it sets the angles (every 15°, 30°, 45° or 90°), how close you have to come, and whether the angle is shown.
+
+A selected line stretches by its ends, bends by its middle and moves with the ✥ handle beside it.
+
+<p align="center">
+  <img src="docs/media/angles.gif" alt="A nearly level line becomes level when held; its end is pulled and snaps at 45 degrees, the middle bends it, the arrows move it, and the magnet menu sets the angles" width="800">
+</p>
+
 ### Lasso: move, recolour, rotate
 
 Circle any part of the page (handwriting, shapes, images and text boxes together) to move, resize, rotate, recolour, duplicate, copy or delete it.

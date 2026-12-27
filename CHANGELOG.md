@@ -2,6 +2,12 @@
 
 All notable changes to BetterNoteBooks. Releases: https://github.com/maniacmaik99/BetterNoteBooks/releases
 
+## 1.12.0
+
+- **Angles snap** – held lines (pen, highlighter, shape tool and study tape), line ends, the corners of triangles, polygons and diamonds, and everything you rotate snap to round angles when you come within a few degrees; all other angles stay free. The magnet in the toolbar switches it on and off, and its menu sets the step (15°, 30°, 45° or 90°) and the catch range.
+- **Angle display** – while you drag a line end or a corner, its angle shows next to the pen. Can be switched off in the same menu.
+- **Moving lines** – a selected line has a handle that moves it as a whole. Its ends still stretch it, its middle only bends it. Rotating a straight line now snaps to the slope of the line itself.
+
 ## 1.11.0
 
 - **Study tape** – cover answers with strips of pastel tape and tap a strip to look underneath; a button above the page uncovers or covers all. You can write on the tape: the writing hides with it, and the eraser takes only what you see. An uncovered strip stays visible as a tint under the writing. It is in the toolbar and in the radial menu. Two widths, your own colours, and a bar (long press or right click) to recolour, clear or delete a strip. Pages embedded in Obsidian notes and exported as PDF or image show without tape; "Include tape" in the export dialog keeps it.
