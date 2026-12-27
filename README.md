@@ -167,6 +167,10 @@ Ideas and bug reports are welcome in the [issues](https://github.com/maniacmaik9
 
 ## What's new
 
+**1.11.0**: study tape to cover answers and quiz yourself; a damaged notebook file is never overwritten; pictures from outside your vault are not loaded; many fixes for the lasso, shapes, pictures and fingers.
+
+**1.10.0**: a marked part of a page in any Markdown note, always up to date and included in the PDF export.
+
 **1.9.1**: the radial tool menu on the right mouse button; a finger long press that works every time; selected options visible again in the tool menus; every dialog in your language; iPad menus fixed; many smaller fixes, each found by the new check of every function.
 
 **1.9.0**: text boxes with formatting, box designs and Obsidian-style callouts. See the [changelog](CHANGELOG.md) for every release.

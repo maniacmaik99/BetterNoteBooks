@@ -2,7 +2,7 @@
 
 All notable changes to BetterNoteBooks. Releases: https://github.com/maniacmaik99/BetterNoteBooks/releases
 
-## Unreleased
+## 1.11.0
 
 - **Study tape** – cover answers with strips of pastel tape and tap a strip to look underneath; a button above the page uncovers or covers all. You can write on the tape: the writing hides with it, and the eraser takes only what you see. An uncovered strip stays visible as a tint under the writing. Two widths, your own colours, and a bar (long press or right click) to recolour, clear or delete a strip. Pages embedded in Obsidian notes and exported as PDF or image show without tape; "Include tape" in the export dialog keeps it.
 - **Damaged files are never overwritten** – a notebook cut off by a sync, or with a conflict marker in it, used to open as an empty notebook that was then saved over the file. Now a message says that it cannot be read, the file stays as it is, and the notebook comes back as soon as the file is whole again. Single damaged entries are repaired instead of making the whole notebook unreadable.
