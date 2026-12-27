@@ -9,7 +9,7 @@ import { connectDemo, openDemoVault } from './vault.mjs';
 
 const NAME = 'Function check (temporary)';
 const PATH = `Notebooks/${NAME}.bnp`;
-// node function-check.mjs [--only=<part of a step name>] [--mode=desktop|tablet]
+// node function-check.mjs [--only=<part of a step name>[|<another part>]] [--mode=desktop|tablet]
 const arg = (k) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
 const ONLY = arg('only');
 const MODES = arg('mode') ? [arg('mode')] : ['desktop', 'tablet'];
@@ -35,7 +35,9 @@ const command = (id) => ev(`app.commands.executeCommandById('betternotebooks:${i
 
 /** One function: runs it, records pass or the reason it failed, never stops the run. */
 async function step(name, fn) {
-	if (ONLY && !name.includes(ONLY)) return;
+	if (ONLY && !ONLY.split('|').some((part) => name.includes(part))) return;
+	// A message of the step before ("Show in folder") may lie over the toolbar and catch the next click
+	await ev(`document.querySelectorAll('.notice').forEach((n) => n.remove()); true`).catch(() => undefined);
 	const t0 = Date.now();
 	try {
 		// A check that waits for something that never comes must not stall the whole run
