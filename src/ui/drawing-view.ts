@@ -1236,6 +1236,7 @@ export class DrawingView extends TextFileView {
 				{ tool: 'eraser', icon: 'eraser', label: t('toolbar_eraser') },
 				{ tool: 'shape', icon: 'shapes', label: t('radial_shapes') },
 				{ tool: 'lasso', icon: 'lasso-select', label: t('radial_lasso') },
+				{ tool: 'tape', icon: 'sticky-note', label: t('toolbar_tape') },
 			],
 			activeTool: this.currentStyle.tool,
 			colors: this.isTapeTool() ? tapeColorsOf(this.plugin.settings) : (this.plugin.settings?.customColors ?? DEFAULT_PALETTE_COLORS),

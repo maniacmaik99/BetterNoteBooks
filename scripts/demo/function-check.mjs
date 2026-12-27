@@ -254,6 +254,15 @@ async function run() {
 		const r = await ev(`({ open: !!document.querySelector('.betternotebook-radial'), tool: __fc.tool() })`);
 		if (r.tool === 'pen') return 'picking a tool in the radial menu changed nothing';
 		if (r.open) return 'radial menu stayed open after picking';
+		// The study tape is the last tool, before undo and redo
+		for (const type of ['mousePressed', 'mouseReleased']) await s.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'right', buttons: type === 'mousePressed' ? 2 : 0, clickCount: 1 });
+		await sleep(400);
+		const tape = await ev(`(()=>{ const e=[...document.querySelectorAll('.betternotebook-radial-seg.is-tool')].at(-3); if(!e) return null; const r=e.getBoundingClientRect(); return { x: r.left + r.width/2, y: r.top + r.height/2 } })()`);
+		if (!tape) return 'no study tape in the radial menu';
+		for (const type of ['mousePressed', 'mouseReleased']) await s.send('Input.dispatchMouseEvent', { type, x: tape.x, y: tape.y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
+		await sleep(400);
+		const tool = await ev(`__fc.tool()`);
+		if (tool !== 'tape') return `picking the study tape gave ${tool}`;
 	});
 
 	await step('right mouse button can hold the eraser', async () => {

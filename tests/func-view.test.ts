@@ -451,6 +451,18 @@ describe('toolbar: tools', () => {
 		assert.equal(o.st.toolbarHidden, false);
 		assert.equal(o.root.findAll('betternotebook-floating-btn').length, 0);
 	});
+	it('the radial menu offers the study tape, and then its own colours', async () => {
+		const o = await openView();
+		const menu = () => (o.view as unknown as { radialMenu: { opts: { tools: { tool: string; label: string }[]; colors: string[]; activeTool: string; onTool(t: string): void } } }).radialMenu.opts;
+		o.view.openRadialMenu();
+		assert.deepEqual(menu().tools.map((x) => x.tool), ['pen', 'highlighter', 'eraser', 'shape', 'lasso', 'tape']);
+		assert.equal(menu().tools.at(-1)!.label, t('toolbar_tape'));
+		const inks = menu().colors;
+		menu().onTool('tape');
+		o.view.openRadialMenu();
+		assert.equal(menu().activeTool, 'tape');
+		assert.notDeepEqual(menu().colors, inks);
+	});
 	it('with a hidden toolbar the floating button opens the radial menu', async () => {
 		const o = await openView({ toolbarHidden: true });
 		click(o.root.findAll('betternotebook-floating-btn')[0]);

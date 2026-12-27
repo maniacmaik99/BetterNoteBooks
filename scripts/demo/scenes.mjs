@@ -164,34 +164,41 @@ export const scenes = {
 
 	/** The pen's side button opens the radial menu: hold, slide to a colour, let go. */
 	async radial(s, frame) {
-		await notebook(s, 'History/French Revolution');
-		await writeQuietly(s, 'The French Revolution', 60, 90, { size: 32 });
-		await writeQuietly(s, '1789  Storming of the Bastille', 60, 165, { seed: 5 });
-		await frame(6);
-		const side = { buttons: 2, button: 2 };
-		// Pick blue: the menu opens under the pen, colours sit on the outer ring
-		const at = { x: 420, y: 300 };
-		await s.evaluate(`__demo.hover(${JSON.stringify(at)})`);
-		await frame(5);
-		await drag(s, frame, at, { x: at.x + 58, y: at.y - 58 }, { ...side, steps: 10, hold: 6 });
-		await frame(4);
-		await write(s, frame, 'Declaration of the Rights of Man', 60, 217, { seed: 6, perFrame: 16 });
-		// Pick the highlighter from the inner ring
-		const at2 = { x: 470, y: 330 };
-		await s.evaluate(`__demo.hover(${JSON.stringify(at2)})`);
-		await frame(5);
-		await drag(s, frame, at2, { x: at2.x + 38, y: at2.y - 29 }, { ...side, steps: 10, hold: 6 });
-		await frame(3);
-		// …and yellow from the outer ring
-		const at3 = { x: 500, y: 250 };
-		await s.evaluate(`__demo.hover(${JSON.stringify(at3)})`);
-		await frame(4);
-		await drag(s, frame, at3, { x: at3.x, y: at3.y + 82 }, { ...side, steps: 10, hold: 6 });
-		await frame(3);
-		const w = textWidth('1789  Storming of the Bastille', 26);
-		await drag(s, frame, { x: 54, y: 156 }, { x: 66 + w, y: 157 }, { steps: 14, hold: 2 });
-		await s.evaluate(`__demo.cursor(-50, -50, 'hide'); true`);
-		await frame(22);
+		// The side button may be set to another tool in the demo vault
+		const setBarrel = (v) => s.evaluate(`(() => { const c = app.plugins.plugins.betternotebooks.settings, old = c.penBarrelAction; c.penBarrelAction = ${JSON.stringify(v)}; return old; })()`);
+		const old = await setBarrel('radial');
+		try {
+			await notebook(s, 'History/French Revolution');
+			await writeQuietly(s, 'The French Revolution', 60, 90, { size: 32 });
+			await writeQuietly(s, '1789  Storming of the Bastille', 60, 165, { seed: 5 });
+			await frame(6);
+			const side = { buttons: 2, button: 2 };
+			// Pick blue: the menu opens under the pen, colours sit on the outer ring
+			const at = { x: 420, y: 300 };
+			await s.evaluate(`__demo.hover(${JSON.stringify(at)})`);
+			await frame(5);
+			await drag(s, frame, at, { x: at.x + 58, y: at.y - 58 }, { ...side, steps: 10, hold: 6 });
+			await frame(4);
+			await write(s, frame, 'Declaration of the Rights of Man', 60, 217, { seed: 6, perFrame: 16 });
+			// Pick the highlighter from the inner ring
+			const at2 = { x: 470, y: 330 };
+			await s.evaluate(`__demo.hover(${JSON.stringify(at2)})`);
+			await frame(5);
+			await drag(s, frame, at2, { x: at2.x + 38, y: at2.y - 29 }, { ...side, steps: 10, hold: 6 });
+			await frame(3);
+			// …and yellow from the outer ring
+			const at3 = { x: 500, y: 250 };
+			await s.evaluate(`__demo.hover(${JSON.stringify(at3)})`);
+			await frame(4);
+			await drag(s, frame, at3, { x: at3.x, y: at3.y + 82 }, { ...side, steps: 10, hold: 6 });
+			await frame(3);
+			const w = textWidth('1789  Storming of the Bastille', 26);
+			await drag(s, frame, { x: 54, y: 156 }, { x: 66 + w, y: 157 }, { steps: 14, hold: 2 });
+			await s.evaluate(`__demo.cursor(-50, -50, 'hide'); true`);
+			await frame(22);
+		} finally {
+			await setBarrel(old);
+		}
 	},
 
 	/** A worksheet PDF becomes notebook pages: fill it in, then export it again. */
