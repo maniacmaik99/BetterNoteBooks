@@ -72,8 +72,12 @@ function strokeBox(s: Stroke): BoundingBox {
 	return s.bbox ?? (s.shape ? computeShapeBoundingBox(s.shape, s.style.width) : computeBoundingBox(s.points, strokeBoundsPadding(s.style)));
 }
 
-/** The strip and what is written on it (a shape may reach past the edge). */
+const inkBoxes = new WeakMap<PageTape, BoundingBox>();
+
+/** The strip and what is written on it (a shape may reach past the edge). Measured once: strips never change, they are replaced. */
 export function tapeInkBox(tape: PageTape): BoundingBox {
+	const known = inkBoxes.get(tape);
+	if (known) return { ...known };
 	const box = tapeBox(tape);
 	for (const s of tape.strokes) {
 		const b = strokeBox(s);
@@ -82,7 +86,8 @@ export function tapeInkBox(tape: PageTape): BoundingBox {
 		box.maxX = Math.max(box.maxX, b.maxX);
 		box.maxY = Math.max(box.maxY, b.maxY);
 	}
-	return box;
+	inkBoxes.set(tape, box);
+	return { ...box };
 }
 
 const onTape = (tape: PageTape, x: number, y: number) => isPointNearStroke(tapeBody(tape), x, y, 0);
@@ -297,8 +302,8 @@ export function sanitizeTapes(value: unknown): PageTape[] {
 			points,
 			width: Math.min(MAX_TAPE_WIDTH, v.width),
 			color: typeof v.color === 'string' && /^#[0-9a-f]{6}$/i.test(v.color) ? v.color : DEFAULT_TAPE_COLORS[0]!,
-			// Boxes are worked out again when needed: a wrong one would hide the writing
-			strokes: sanitizeStrokes(v.strokes).map((s) => ({ ...s, bbox: undefined })),
+			// Measured again: a wrong box from the file would hide the writing
+			strokes: sanitizeStrokes(v.strokes).map((s) => ({ ...s, bbox: strokeBox({ ...s, bbox: undefined }) })),
 		});
 	}
 	return out;

@@ -198,3 +198,40 @@ describe('study tape: notebook', () => {
 		assert.equal(again.pages[0]!.tapes!.length, 1);
 	});
 });
+
+describe('measuring a strip with much writing on it', () => {
+	/** A strip whose writing counts how often its points are read. */
+	const counted = () => {
+		let reads = 0;
+		const points = Array.from({ length: 50 }, (_, k) => ({ x: 100 + k, y: 100, pressure: 0.5, time: k }));
+		const stroke = { id: 'w', style: { color: '#000000', width: 2, tool: 'pen', smoothing: 0 } } as unknown as Stroke;
+		Object.defineProperty(stroke, 'points', { enumerable: true, get: () => (reads++, points) });
+		const tape: PageTape = { id: 't', points: [{ x: 90, y: 100, pressure: 0.5, time: 0 }, { x: 200, y: 100, pressure: 0.5, time: 1 }], width: 36, color: '#FDE9A9', strokes: [stroke] };
+		return { tape, reads: () => reads };
+	};
+	it('the writing is measured once, however often the strip is shown', () => {
+		const { tape, reads } = counted();
+		const first = tapeInkBox(tape);
+		const after = reads();
+		for (let i = 0; i < 20; i++) assert.deepEqual(tapeInkBox(tape), first);
+		assert.equal(reads(), after);
+	});
+	it('changing the returned box does not change the next one', () => {
+		const { tape } = counted();
+		const first = { ...tapeInkBox(tape) };
+		tapeInkBox(tape).minX = -999;
+		assert.deepEqual(tapeInkBox(tape), first);
+	});
+	it('new writing on the strip is measured', () => {
+		const { tape } = counted();
+		const before = tapeInkBox(tape);
+		const more: Stroke = { id: 'n', points: [{ x: 150, y: 400, pressure: 0.5, time: 0 }], style: { color: '#000000', width: 2, tool: 'pen', smoothing: 0 } };
+		assert.ok(tapeInkBox({ ...tape, strokes: [...tape.strokes, more] }).maxY > before.maxY + 200);
+	});
+	it('loading gives the writing its true frame, whatever the file says', () => {
+		const wrong = { minX: 9e9, minY: 9e9, maxX: 9e9, maxY: 9e9 };
+		const [tape] = sanitizeTapes([{ id: 't', points: [{ x: 90, y: 100 }, { x: 200, y: 100 }], width: 36, color: '#FDE9A9', strokes: [{ id: 'w', points: [{ x: 100, y: 100, pressure: 0.5, time: 0 }, { x: 150, y: 110, pressure: 0.5, time: 1 }], style: { color: '#000000', width: 2, tool: 'pen', smoothing: 0 }, bbox: wrong }] }]);
+		const box = tape!.strokes[0]!.bbox!;
+		assert.ok(box.minX <= 100 && box.minX > 90 && box.maxX >= 150 && box.maxX < 160 && box.maxY >= 110 && box.maxY < 120, JSON.stringify(box));
+	});
+});
