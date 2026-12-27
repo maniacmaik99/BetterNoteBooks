@@ -2,11 +2,6 @@ import { BoundingBox, GeometricShape, PageImage } from '../types';
 
 type P = { x: number; y: number };
 
-/** Rotations snap to multiples of 45°… */
-export const SNAP_STEP = Math.PI / 4;
-/** …when within 4° of one. */
-export const SNAP_TOLERANCE = (4 * Math.PI) / 180;
-
 /** Turns p about c; positive angles are clockwise on the page (canvas sense). */
 export function rotatePoint(p: P, c: P, angle: number): P {
 	if (!angle) return { x: p.x, y: p.y };
@@ -23,15 +18,6 @@ export function normalizeAngle(a: number): number {
 	if (r > Math.PI) r -= 2 * Math.PI;
 	if (r <= -Math.PI) r += 2 * Math.PI;
 	return r;
-}
-
-export function snapAngle(a: number): number {
-	const n = normalizeAngle(a);
-	const steps = Math.round(n / SNAP_STEP);
-	if (Math.abs(n - steps * SNAP_STEP) <= SNAP_TOLERANCE) {
-		return steps === 0 ? 0 : normalizeAngle(steps * SNAP_STEP);
-	}
-	return n;
 }
 
 // ---- Images: unrotated box + rotation about its centre ----

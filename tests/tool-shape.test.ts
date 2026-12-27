@@ -805,13 +805,13 @@ describe('dragging handles', () => {
 	});
 	it('a triangle changes only at the dragged corner', () => {
 		const r = selected(poly('triangle', [[200, 300], [300, 450], [100, 450]]), [200, 400]);
-		pull(r, 'h_corner_0', [120, 280]);
-		assertCorners(shapeOf(r), [[120, 280], [300, 450], [100, 450]]);
+		pull(r, 'h_corner_0', [170, 260]);
+		assertCorners(shapeOf(r), [[170, 260], [300, 450], [100, 450]]);
 	});
 	it('a pentagon changes only at the dragged corner', () => {
 		const r = selected(poly('polygon', [[300, 200], [395, 269], [359, 381], [241, 381], [205, 269]]), [300, 300]);
-		pull(r, 'h_corner_2', [450, 500]);
-		assertCorners(shapeOf(r), [[300, 200], [395, 269], [450, 500], [241, 381], [205, 269]]);
+		pull(r, 'h_corner_2', [450, 460]);
+		assertCorners(shapeOf(r), [[300, 200], [395, 269], [450, 460], [241, 381], [205, 269]]);
 	});
 	it('a diamond keeps its other corners when one is dragged', () => {
 		const r = finish(DIAMOND);
@@ -1453,5 +1453,148 @@ describe('damaged or hostile shapes', () => {
 		const r = rigWith(NotebookEngine.deserialize(file).pages[0]!.strokes);
 		r.tap([200, 350], FINGER);
 		assert.ok(handles(r).length > 0);
+	});
+});
+
+describe('angles snap', () => {
+	const NO_SNAP = { angleSnap: { enabled: false, step: 45, range: 3 } };
+	/** Draws and holds still, the pen stays down. */
+	const held = (path: XY[], o: RigOptions = {}) => {
+		const r = pageRig({ tool: 'pen', ...o });
+		draw(r, path);
+		r.win.wait(600);
+		return r;
+	};
+	const label = (r: PageRig) => r.find('betternotebook-rotate-angle')[0];
+
+	it('a held line that is nearly level becomes level', () => {
+		const r = held([[100, 300], [300, 306]]);
+		assert.equal(label(r)!.textContent, '0°');
+		assert.ok(label(r)!.classes.has('is-snapped'));
+		r.up([300, 306]);
+		assert.equal(at(shapeOf(r), 'h_end')[1], 300);
+		assert.equal(label(r), undefined);
+	});
+	it('a held line that is nearly upright becomes upright', () => {
+		const r = held([[100, 300], [105, 500]]);
+		r.up([105, 500]);
+		assertAt(at(shapeOf(r), 'h_end'), [100, 500], 0.2);
+	});
+	it('a held line that stands clearly askew is left alone', () => {
+		const r = held([[100, 300], [300, 340]]);
+		r.up([300, 340]);
+		assertAt(at(shapeOf(r), 'h_end'), [300, 340]);
+	});
+	it('switched off a held line stays as drawn', () => {
+		const r = held([[100, 300], [300, 306]], { ink: NO_SNAP });
+		r.up([300, 306]);
+		assertAt(at(shapeOf(r), 'h_end'), [300, 306]);
+	});
+	it('a held line can be turned on: it snaps on the way and lets go again', () => {
+		const r = held([[100, 300], [300, 340]]);
+		r.move([300, 304]);
+		assert.ok(label(r)!.classes.has('is-snapped'));
+		r.move([300, 360]);
+		assert.ok(!label(r)!.classes.has('is-snapped'));
+		r.up([300, 360]);
+		assertAt(at(shapeOf(r), 'h_end'), [300, 360]);
+	});
+	it('the shape tool levels a line on release', () => {
+		const r = pageRig({ tool: 'shape' });
+		draw(r, [[100, 300], [300, 306]]);
+		r.up([300, 306]);
+		assert.equal(at(shapeOf(r), 'h_end')[1], 300);
+	});
+	it('a dragged end snaps to the other one, which stays', () => {
+		for (const [id, to, want] of [['h_end', [300, 304], [300, 300]], ['h_start', [100, 496], [100, 500]]] as [string, XY, XY][]) {
+			const r = selected(line([100, 300], [300, 500]), [200, 400]);
+			pull(r, id, to);
+			assertAt(at(shapeOf(r), id), want, 0.2);
+			assertAt(at(shapeOf(r), id === 'h_end' ? 'h_start' : 'h_end'), id === 'h_end' ? [100, 300] : [300, 500]);
+		}
+	});
+	it('a corner shows its angle while it is dragged', () => {
+		const r = selected(poly('triangle', [[200, 300], [300, 450], [100, 450]]), [200, 400]);
+		const on = handle(r, 'h_corner_0');
+		r.down([200, 300], { ...PEN, on });
+		r.move([103, 255], { ...PEN, on });
+		assert.equal(label(r)!.textContent, '45°');
+		r.up([103, 255], { ...PEN, on });
+		// Upright on one side and diagonal on the other: both are caught
+		assertAt(corners(shapeOf(r))[0]!, [100, 250], 0.2);
+		assert.equal(label(r), undefined);
+	});
+	it('turning a line snaps the line itself and shows its angle', () => {
+		// 20° below level; a quarter turn of the button's own would leave it askew
+		const a = (20 * Math.PI) / 180;
+		const c: XY = [300, 400];
+		const r = selected(line([c[0] - 100 * Math.cos(a), c[1] - 100 * Math.sin(a)], [c[0] + 100 * Math.cos(a), c[1] + 100 * Math.sin(a)]), c);
+		const on = r.find('betternotebook-rotate-handle')[0]!;
+		const from: XY = [parseFloat(on.style.left!), parseFloat(on.style.top!)];
+		const by = (-19 * Math.PI) / 180;
+		const to: XY = [c[0] + (from[0] - c[0]) * Math.cos(by) - (from[1] - c[1]) * Math.sin(by), c[1] + (from[0] - c[0]) * Math.sin(by) + (from[1] - c[1]) * Math.cos(by)];
+		r.down(from, { ...PEN, on });
+		r.move(to, { ...PEN, on });
+		assert.equal(label(r)!.textContent, '0°');
+		r.up(to, { ...PEN, on });
+		assert.ok(near(at(shapeOf(r), 'h_start')[1], at(shapeOf(r), 'h_end')[1], 1e-6));
+	});
+});
+
+describe('moving a line', () => {
+	const mover = (r: PageRig) => r.find('role-move')[0];
+	const move = (r: PageRig, dx: number, dy: number, p: PressOptions = PEN) => {
+		const el = mover(r)!;
+		const from: XY = [parseFloat(el.style.left!), parseFloat(el.style.top!)];
+		r.drag([from, [from[0] + dx, from[1] + dy]], { ...p, on: el });
+	};
+	it('its handle takes the whole line along, bow included, in one undo step', () => {
+		for (const p of [PEN, FINGER]) {
+			const s = line([100, 300], [300, 300], [200, 340]);
+			const r = selected(s, [200, 340]);
+			move(r, 50, 100, p);
+			const now = shapeOf(r);
+			assertAt(at(now, 'h_start'), [150, 400]);
+			assertAt(at(now, 'h_mid'), [250, 440]);
+			assertAt(at(now, 'h_end'), [350, 400]);
+			r.undo();
+			assert.equal(r.strokes[0], s);
+		}
+	});
+	it('many small moves add up without drifting', () => {
+		const r = selected(line([100, 300], [300, 300]), [200, 300]);
+		const el = mover(r)!;
+		const from: XY = [parseFloat(el.style.left!), parseFloat(el.style.top!)];
+		r.down(from, { ...PEN, on: el });
+		for (let i = 1; i <= 40; i++) r.move([from[0] + i, from[1] + i], { ...PEN, on: el });
+		r.up([from[0] + 40, from[1] + 40], { ...PEN, on: el });
+		assertAt(at(shapeOf(r), 'h_start'), [140, 340]);
+	});
+	it('the line stays on the page', () => {
+		const r = selected(line([100, 300], [300, 300]), [200, 300]);
+		move(r, -5000, -5000);
+		assertAt(at(shapeOf(r), 'h_start'), [0, 0]);
+		assertAt(at(shapeOf(r), 'h_end'), [200, 0]);
+	});
+	it('the middle handle only bends: both ends stay', () => {
+		const r = selected(line([100, 300], [300, 300]), [200, 300]);
+		pull(r, 'h_mid', [200, 380]);
+		assertAt(at(shapeOf(r), 'h_start'), [100, 300]);
+		assertAt(at(shapeOf(r), 'h_end'), [300, 300]);
+		assertAt(at(shapeOf(r), 'h_mid'), [200, 380]);
+	});
+	it('the move handle keeps clear of the line, its handles, the rotate button and the page edge', () => {
+		for (const [a, b] of [[[100, 300], [300, 300]], [[100, 300], [100, 500]], [[100, 300], [300, 500]], [[300, 300], [100, 500]], [[100, 300], [130, 300]], [[100, 1095], [300, 1095]]] as [XY, XY][]) {
+			const mid: XY = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+			const r = selected(line(a, b), mid);
+			const el = mover(r)!;
+			const p: XY = [parseFloat(el.style.left!), parseFloat(el.style.top!)];
+			const turnEl = r.find('betternotebook-rotate-handle')[0]!;
+			for (const q of [a, b, mid, [parseFloat(turnEl.style.left!), parseFloat(turnEl.style.top!)] as XY]) assert.ok(Math.hypot(p[0] - q[0], p[1] - q[1]) >= 24, `${p} is too close to ${q}`);
+			assert.ok(p[0] > 0 && p[0] < 794 && p[1] > 0 && p[1] < 1123, `${p} is off the page`);
+		}
+	});
+	it('only lines have it', () => {
+		assert.equal(mover(selected(box(), [200, 300])), undefined);
 	});
 });

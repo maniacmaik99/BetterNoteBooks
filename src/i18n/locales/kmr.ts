@@ -237,6 +237,7 @@ export const kmr: TranslationDict = {
 	img_bar_front: 'Pêş',
 	img_bar_back: 'Paş',
 	img_bar_crop: 'Jê bike',
+	shape_move_tip: 'Xêzê bilivîne',
 	rotate_tip: 'Bizivirîne',
 	img_delete: 'Wêneyê jê bibe',
 	img_resize: 'Mezinahiyê biguherîne',
@@ -463,6 +464,14 @@ export const kmr: TranslationDict = {
 	text_callout_example: 'Mînak',
 	text_callout_warning: 'Hişyarî',
 	text_callout_quote: 'Gotin',
+
+	angle_title: 'Goşe',
+	angle_snap: 'Li goşeyan bigire',
+	angle_options: 'Vebijarkên goşeyê',
+	angle_step: 'Her çend pileyan',
+	angle_range: 'Sînorê girtinê',
+	angle_range_hint: 'Tenê dema ku ewqas nêzîk bibî digire. Yên din azad dimînin.',
+	angle_show: 'Goşeyê nîşan bide',
 
 	toolbar_tape: 'Banda xwendinê',
 	toolbar_tape_banner: 'Banda xwendinê: li ser tiştê ku tu dixwazî veşêrî bikişîne. Li bandê bitikîne da ku vebe, dîsa bitikîne da ku bê girtin.',

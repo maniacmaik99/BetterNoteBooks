@@ -186,6 +186,11 @@
 	color: var(--text-normal);
 }
 
+:is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-action-btn.betternotebook-angle-btn.is-active {
+	background-color: var(--bn-active-bg, var(--background-modifier-active-hover));
+	color: var(--text-accent);
+}
+
 :is(.betternotebook-view-root, .betternotebook-tool-popover, .betternotebook-lasso-popover, .modal-container) .betternotebook-action-btn.small-caret {
 	width: 18px;
 	min-width: 18px;
@@ -1336,6 +1341,30 @@
 	transform: scale(calc(var(--bnb-ui-scale, 1) * 1.4)) rotate(var(--bnb-rot, 0rad)) translate(-50%, -50%);
 	background-color: var(--interactive-accent);
 	cursor: grabbing;
+}
+
+.betternotebook-shape-handle.role-move {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 26px;
+	height: 26px;
+	border-width: 1.5px;
+	background-color: var(--background-primary);
+	color: var(--interactive-accent);
+	touch-action: none;
+}
+
+.betternotebook-shape-handle.role-move:hover,
+.betternotebook-shape-handle.role-move.is-dragging {
+	transform: scale(var(--bnb-ui-scale, 1)) translate(-50%, -50%);
+	background-color: var(--interactive-accent);
+	color: var(--text-on-accent);
+}
+
+.betternotebook-shape-handle.role-move svg {
+	width: 15px;
+	height: 15px;
 }
 
 .betternotebook-shape-handle.role-mid {
@@ -2913,6 +2942,22 @@ input.betternotebook-hidden-input,
 	pointer-events: none;
 	white-space: nowrap;
 	z-index: 27;
+}
+
+.is-hiding-angles .betternotebook-rotate-angle {
+	display: none;
+}
+
+/* No room above the pen: below it */
+.betternotebook-rotate-angle.is-below {
+	transform: scale(var(--bnb-ui-scale, 1)) translate(-50%, 20px);
+}
+
+/* The angle has been caught */
+.betternotebook-rotate-angle.is-snapped {
+	background-color: var(--interactive-accent);
+	border-color: var(--interactive-accent);
+	color: var(--text-on-accent);
 }
 
 /* While a lasso selection turns, its corner handles and bar step aside */

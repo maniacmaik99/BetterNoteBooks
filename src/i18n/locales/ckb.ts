@@ -237,6 +237,7 @@ export const ckb: TranslationDict = {
 	img_bar_front: 'پێشەوە',
 	img_bar_back: 'دواوە',
 	img_bar_crop: 'بڕین',
+	shape_move_tip: 'جووڵاندنی هێڵ',
 	rotate_tip: 'سووڕاندنەوە',
 	img_delete: 'سڕینەوەی وێنە',
 	img_resize: 'گۆڕینی قەبارە',
@@ -463,6 +464,14 @@ export const ckb: TranslationDict = {
 	text_callout_example: 'نموونە',
 	text_callout_warning: 'ئاگاداری',
 	text_callout_quote: 'وتەهێنانەوە',
+
+	angle_title: 'گۆشەکان',
+	angle_snap: 'گیرسان لە گۆشەکان',
+	angle_options: 'هەڵبژاردەکانی گۆشە',
+	angle_step: 'گیرسان هەر',
+	angle_range: 'مەودای گیرسان',
+	angle_range_hint: 'تەنها کاتێک دەگیرسێت کە ئەوەندە نزیک بیت. ئەوانی تر ئازادن.',
+	angle_show: 'پیشاندانی گۆشە',
 
 	toolbar_tape: 'تەیپی خوێندن',
 	toolbar_tape_banner: 'تەیپی خوێندن: بەسەر ئەوەی دەتەوێت دایبپۆشیت ڕایبکێشە. دەست لە تەیپەکە بدە بۆ لابردنی، دووبارە دەستی لێ بدە بۆ داپۆشینەوەی.',

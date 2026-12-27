@@ -237,6 +237,7 @@ export const ur: TranslationDict = {
 	img_bar_front: 'آگے',
 	img_bar_back: 'پیچھے',
 	img_bar_crop: 'کاٹیں',
+	shape_move_tip: 'لکیر منتقل کریں',
 	rotate_tip: 'گھمائیں',
 	img_delete: 'تصویر حذف کریں',
 	img_resize: 'سائز بدلیں',
@@ -463,6 +464,14 @@ export const ur: TranslationDict = {
 	text_callout_example: 'مثال',
 	text_callout_warning: 'انتباہ',
 	text_callout_quote: 'اقتباس',
+
+	angle_title: 'زاویے',
+	angle_snap: 'زاویوں پر جمائیں',
+	angle_options: 'زاویے کے اختیارات',
+	angle_step: 'ہر اتنے پر جمائیں',
+	angle_range: 'جمنے کی حد',
+	angle_range_hint: 'صرف اتنا قریب آنے پر جمتا ہے۔ باقی سب آزاد رہتا ہے۔',
+	angle_show: 'زاویہ دکھائیں',
 
 	toolbar_tape: 'اسٹڈی ٹیپ',
 	toolbar_tape_banner: 'اسٹڈی ٹیپ: جسے ڈھانپنا ہو اس پر کھینچیں۔ پٹی پر ٹیپ کرنے سے وہ کھلتی ہے، دوبارہ ٹیپ کرنے سے ڈھک جاتی ہے۔',

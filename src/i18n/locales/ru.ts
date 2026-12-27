@@ -237,6 +237,7 @@ export const ru: TranslationDict = {
 	img_bar_front: 'Вперёд',
 	img_bar_back: 'Назад',
 	img_bar_crop: 'Обрезать',
+	shape_move_tip: 'Переместить линию',
 	rotate_tip: 'Повернуть',
 	img_delete: 'Удалить изображение',
 	img_resize: 'Изменить размер',
@@ -463,6 +464,14 @@ export const ru: TranslationDict = {
 	text_callout_example: 'Пример',
 	text_callout_warning: 'Предупреждение',
 	text_callout_quote: 'Цитата',
+
+	angle_title: 'Углы',
+	angle_snap: 'Привязка к углам',
+	angle_options: 'Настройки углов',
+	angle_step: 'Привязка каждые',
+	angle_range: 'Диапазон привязки',
+	angle_range_hint: 'Срабатывает только на таком расстоянии. Всё остальное свободно.',
+	angle_show: 'Показывать угол',
 
 	toolbar_tape: 'Учебная лента',
 	toolbar_tape_banner: 'Учебная лента: проведите по тому, что нужно закрыть. Нажмите на полоску, чтобы открыть её, и ещё раз, чтобы закрыть.',

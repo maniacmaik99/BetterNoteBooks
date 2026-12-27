@@ -23,6 +23,8 @@ export const FEATURES = [
 	{ id: 'highlighter', sources: [], checks: ['fc:highlighter draws a highlighter stroke'] },
 	{ id: 'hold to straighten', sources: ['setting:settings_shape_recognition', 'setting:settings_shape_hold_duration'], checks: ['fc:holding the pen straightens a line', 'fc:holding the pen works again on the next line', 'unit:tests/shape-recognizer.test.ts'] },
 	{ id: 'shape tool', sources: [], checks: ['fc:shape tool turns a drawn box into a rectangle'] },
+	{ id: 'angle snapping', sources: ['button:angle_snap', 'button:angle_options', 'button:angle_range'], checks: ['fc:the magnet button switches snapping on and off', 'fc:the angle menu sets step, range and display', 'unit:tests/angle-snap.test.ts'] },
+	{ id: 'line handles', sources: ['button:shape_move_tip'], checks: ['fc:a line moves, bends and stretches by its handles', 'unit:tests/tool-shape.test.ts'] },
 	{ id: 'shape bar', sources: ['button:shape_bar_fill_tip', 'button:shape_bar_dash_tip', 'button:shape_bar_lock_tip', 'button:shape_bar_edit_tip', 'button:shape_delete', 'button:shape_locked_badge', 'menu:shape_edit', 'menu:shape_delete', 'modal:ShapeOptionsModal'], checks: ['fc:shape bar fills, dashes, locks, edits and deletes a shape'] },
 	{ id: 'eraser', sources: ['button:popover_eraser_size', 'command:toggle-eraser-mode'], checks: ['fc:eraser (whole strokes) removes a stroke', 'fc:precision eraser cuts a gap into a stroke', 'fc:eraser size and mode command', 'unit:tests/eraser.test.ts'] },
 	{ id: 'clear page', sources: ['button:popover_clear_page_desc', 'command:clear-active-page'], checks: ['fc:clear page empties the page, undo brings it back'] },

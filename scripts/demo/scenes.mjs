@@ -142,6 +142,52 @@ export const scenes = {
 		await frame(22);
 	},
 
+	/** Snapping to angles, and a line that stretches, bends and moves by its handles. */
+	async angles(s, frame) {
+		const caption = (text) => s.evaluate(`__demo.caption(${JSON.stringify(text)}); true`);
+		const mouse = { pointerType: 'mouse' };
+		const line = (x0, y0, x1, y1) => Array.from({ length: 40 }, (_, k) => ({ x: x0 + ((x1 - x0) * k) / 39, y: y0 + ((y1 - y0) * k) / 39 + Math.sin(k / 3) * 2, pressure: 0.5 }));
+		const button = async (sel) => {
+			await s.evaluate(`__demo.hover(document.querySelector(${JSON.stringify(sel)})); true`);
+			await frame(5);
+			await s.evaluate(`__demo.tap(document.querySelector(${JSON.stringify(sel)})); true`);
+			await frame(6);
+		};
+		await notebook(s, 'Mathematics/Angles', { shapes: true });
+		try {
+			await caption('Hold a line: nearly level becomes level');
+			await drawAndHold(s, frame, line(90, 330, 400, 341));
+			await frame(6);
+
+			await caption('Pull an end: it shows the angle and snaps');
+			const end = await pageOf(s, '.betternotebook-shape-handle.role-end');
+			const mid = { x: 340, y: 235 };
+			await drag(s, frame, end, mid, { steps: 14, ...mouse, hold: 6 });
+			await drag(s, frame, mid, { x: 312, y: 116 }, { steps: 14, ...mouse, hold: 10 });
+
+			await caption('Pull the middle: it only bends');
+			const m = await pageOf(s, '.betternotebook-shape-handle.role-mid');
+			await drag(s, frame, m, { x: m.x + 45, y: m.y + 45 }, { steps: 12, ...mouse, hold: 5 });
+
+			await caption('The arrows move the whole line');
+			const g = await pageOf(s, '.betternotebook-shape-handle.role-move');
+			await drag(s, frame, g, { x: g.x + 230, y: g.y + 30 }, { steps: 14, ...mouse, hold: 5 });
+
+			await caption('Choose the angles, or switch it off');
+			await button('.betternotebook-toolbar-group.angles .small-caret');
+			await frame(22);
+			await s.evaluate(`document.querySelector('.is-angle-popover')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); __demo.view().closeAllPopovers(); true`);
+			await button('.betternotebook-angle-btn');
+			await frame(10);
+			await button('.betternotebook-angle-btn');
+			await s.evaluate(`__demo.cursor(-50, -50, 'hide'); true`);
+			await frame(8);
+		} finally {
+			await caption('');
+			await s.evaluate(`(() => { const p = __demo.view().plugin; p.settings.angleSnapEnabled = true; p.applyLiveSettings(); void p.saveSettings(); return true; })()`);
+		}
+	},
+
 	/** Lasso: select, move and turn handwriting and shapes together. */
 	async lasso(s, frame) {
 		await notebook(s, 'Biology/Cell Biology');

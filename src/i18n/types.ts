@@ -269,6 +269,7 @@ export interface TranslationDict {
 	img_bar_front: string;
 	img_bar_back: string;
 	img_bar_crop: string;
+	shape_move_tip: string;
 	rotate_tip: string;
 	img_delete: string;
 	img_resize: string;
@@ -497,6 +498,13 @@ export interface TranslationDict {
 	text_callout_quote: string;
 
 	// Study tape
+	angle_title: string;
+	angle_snap: string;
+	angle_options: string;
+	angle_step: string;
+	angle_range: string;
+	angle_range_hint: string;
+	angle_show: string;
 	toolbar_tape: string;
 	toolbar_tape_banner: string;
 	tape_width: string;

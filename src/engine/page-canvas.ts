@@ -20,7 +20,6 @@ import {
 	rotateShapeAbout,
 	shapeCenter,
 	shapeLocalBox,
-	snapAngle,
 	withShapeLocalFrame,
 } from '../utils/rotation';
 import { isPenButtonAction, mouseRightClick } from './mouse-buttons';
@@ -59,7 +58,7 @@ import { coveredTapeAt, createTape, eraseOnLayers, tapeAt, tapesTouched, writeOn
 import { ShapeOptionsModal } from '../ui/shape-options-modal';
 import { ImageCropModal } from '../ui/image-crop-modal';
 import { LassoManager } from './lasso-manager';
-import { withoutItems } from '../utils/lasso-geometry';
+import { translateSelectedItems, withoutItems } from '../utils/lasso-geometry';
 import { getPageDisplayName, PageSnapshot } from './notebook-engine';
 import {
 	drawStroke,
@@ -74,6 +73,8 @@ import {
 } from './stroke-renderer';
 import { ClipLayer } from './clip-layer';
 import { TapeLayer } from './tape-layer';
+import { AngleLabel } from './angle-label';
+import { AngleSnap, DEFAULT_ANGLE_SNAP, lineAngle, snapAngle, snapCorner, SnappedPoint, snapLineEnd } from '../utils/angle-snap';
 import { isWritingDot, MIN_STRIP, pathLength, straightStrip, TapeTap } from './tape-tap';
 import { notePenActivity } from './palm-rejection';
 import { cloneStroke, cloneImage } from '../utils/clone';
@@ -95,6 +96,8 @@ export interface InkSettings {
 	radialLongPress?: boolean;
 	/** What the right mouse button does on an empty spot of the page. */
 	mouseRightAction?: PenButtonAction;
+	/** Angles that lines, corners and turns snap to. */
+	angleSnap?: AngleSnap;
 }
 
 /** How long a finger has to rest before the radial menu opens. */
@@ -141,6 +144,9 @@ const PIXEL_BUDGET: Record<RenderQuality, number> = {
 	quality: 10_000_000,
 };
 
+/** How far beside a line its move handle sits, in screen px. */
+const MOVE_HANDLE_OFFSET = 30;
+
 const DEFAULT_INK: InkSettings = {
 	pressureSensitivity: 1,
 	smoothing: 0.35,
@@ -172,6 +178,13 @@ function isLevelRect(shape: GeometricShape): boolean {
 	const ys = c.map((p) => p.y);
 	const onEdge = (v: number, all: number[]) => Math.min(v - Math.min(...all), Math.max(...all) - v) < 1;
 	return c.every((p) => onEdge(p.x, xs) && onEdge(p.y, ys));
+}
+
+/** Direction of a straight line in radians; null for bows and other shapes. */
+function lineSlope(shape: GeometricShape): number | null {
+	const [start, mid, end] = (['start', 'mid', 'end'] as const).map((role) => shape.handles.find((h) => h.role === role));
+	if (shape.type !== 'line' || !start || !end || (mid && !isStraight(start, mid, end))) return null;
+	return Math.atan2(end.y - start.y, end.x - start.x);
 }
 
 /** Whether a line is drawn straight, see lineShapePoints(). */
@@ -218,6 +231,7 @@ export class PageCanvas {
 	private lassoManager: LassoManager;
 	private clipLayer: ClipLayer;
 	private tapeLayer: TapeLayer;
+	private angleLabel: AngleLabel;
 	private readonly openTapes: Set<string>;
 	private tapeTap = new TapeTap();
 	/** The strips the last pen stroke touched: a short press right after it sets a dot. */
@@ -281,6 +295,7 @@ export class PageCanvas {
 	private floatingBarEl: HTMLElement | null = null;
 	/** Bar of the image that was long-pressed. */
 	private imageBarEl: HTMLElement | null = null;
+	private shapeMoveEl: HTMLElement | null = null;
 	private shapeRotateButtonEl: HTMLElement | null = null;
 	private imageRotateButtonEl: HTMLElement | null = null;
 	private imageBarId: string | null = null;
@@ -403,7 +418,9 @@ export class PageCanvas {
 		this.renderImages();
 		this.renderShapeLockBadges();
 
+		this.angleLabel = new AngleLabel(this.pageEl);
 		this.lassoManager = new LassoManager(this.pageEl, this.page, {
+			angleSnap: () => this.angleSnap(),
 			requestRedraw: (rect) => this.requestRedraw(rect),
 			renderImages: () => this.renderImages(),
 			beginEdit: () => this.beginEdit(),
@@ -462,6 +479,7 @@ export class PageCanvas {
 				return { ...d, color: defaultTextColor(d.preset, this.currentStyle.color) };
 			},
 			stylusOnly: () => this.stylusOnlyMode,
+			angleSnap: () => this.angleSnap(),
 			measure: () => this.measureText(),
 			defaultStack: () => this.textStack(),
 			setEditingId: (id) => this.setEditingTextId(id),
@@ -508,6 +526,27 @@ export class PageCanvas {
 
 	private ink(): InkSettings {
 		return this.events.getInkSettings?.() ?? DEFAULT_INK;
+	}
+
+	private angleSnap(): AngleSnap {
+		return this.ink().angleSnap ?? DEFAULT_ANGLE_SNAP;
+	}
+
+	private showAngle(p: SnappedPoint): void {
+		this.angleLabel.show(p, p.angle, p.snapped, p.y - this.visiblePageArea().minY < 44 / this.zoomFactor());
+	}
+
+	/** Lets a straight line that was just recognised snap, and shows its angle. */
+	private snapNewLine(shape: GeometricShape, show: boolean): void {
+		if (shape.type !== 'line') return;
+		const at = (role: ShapeHandle['role']) => shape.handles.find((h) => h.role === role);
+		const start = at('start');
+		const mid = at('mid');
+		const end = at('end');
+		if (!start || !end || (mid && !isStraight(start, mid, end))) return;
+		const to = snapLineEnd(start, end, this.angleSnap());
+		moveLineEnd(start, mid, end, to.x, to.y);
+		if (show) this.showAngle(to);
 	}
 
 	public setStyle(style: Partial<StrokeStyle>): void {
@@ -1860,6 +1899,7 @@ export class PageCanvas {
 			this.currentStroke = null;
 			this.snappedShape = null;
 			this.snapAnchor = null;
+			this.angleLabel.hide();
 			this.clearLiveLayer();
 		}
 		this.safeReleasePointerCapture();
@@ -1870,6 +1910,7 @@ export class PageCanvas {
 
 	private finishStroke(completed: boolean): void {
 		this.clearHoldTimer();
+		this.angleLabel.hide();
 		const stroke = this.currentStroke;
 		this.isDrawing = false;
 		this.activePointerId = null;
@@ -1897,6 +1938,7 @@ export class PageCanvas {
 		if (this.currentStyle.tool === 'shape' && !this.snappedShape && stroke.points.length >= 2) {
 			const recognized = recognizeShape(stroke.points);
 			if (recognized) {
+				this.snapNewLine(recognized, false);
 				this.snappedShape = recognized;
 				new Notice(this.shapeSnapLabel(recognized, false), 1500);
 			}
@@ -2055,6 +2097,7 @@ export class PageCanvas {
 		}
 
 		if (!recognized) return;
+		this.snapNewLine(recognized, true);
 		this.snappedShape = recognized;
 
 		// Remember centroid and initial handles for draw-and-hold scaling
@@ -2097,7 +2140,11 @@ export class PageCanvas {
 			const endH = handles.find((h) => h.role === 'end');
 			const startH = handles.find((h) => h.role === 'start');
 			const midH = handles.find((h) => h.role === 'mid');
-			if (endH && startH) {
+			if (endH && startH && (!midH || isStraight(startH, midH, endH))) {
+				const to = snapLineEnd(startH, { x, y }, this.angleSnap());
+				moveLineEnd(startH, midH, endH, to.x, to.y);
+				this.showAngle(to);
+			} else if (endH && startH) {
 				moveLineEnd(startH, midH, endH, x, y);
 			}
 		} else if (shape.type === 'circle' && shape.center) {
@@ -2579,6 +2626,22 @@ export class PageCanvas {
 		}
 	}
 
+	/** Where a dragged line end or corner goes; null for handles that have no angle of their own. */
+	private snapHandle(shape: GeometricShape, handleId: string, p: XY, freeCorners: boolean): SnappedPoint | null {
+		const handle = shape.handles.find((h) => h.id === handleId);
+		if (!handle) return null;
+		if (shape.type === 'line' && (handle.role === 'start' || handle.role === 'end')) {
+			const other = shape.handles.find((h) => h.role === (handle.role === 'start' ? 'end' : 'start'));
+			const mid = shape.handles.find((h) => h.role === 'mid');
+			return other && mid && isStraight(other, mid, handle) ? snapLineEnd(other, p, this.angleSnap()) : null;
+		}
+		if (handle.role !== 'corner' || (shape.type !== 'triangle' && shape.type !== 'polygon' && !freeCorners)) return null;
+		const corners = shape.handles.filter((h) => h.role === 'corner');
+		if (corners.length < 3) return null;
+		const i = corners.indexOf(handle);
+		return snapCorner(p, corners.at(i - 1)!, corners[(i + 1) % corners.length]!, this.angleSnap());
+	}
+
 	private syncHandleElements(): void {
 		const shape = this.activeShapeStroke?.shape;
 		if (!shape) return;
@@ -2590,6 +2653,90 @@ export class PageCanvas {
 				el.style.setProperty('--bnb-rot', `${shape.rotation ?? 0}rad`);
 			}
 		}
+	}
+
+	/**
+	 * Lets a handle of the selected shape be dragged, as one undo step. `drag` gets the pointer's page
+	 * point and the one before; it may return the point to count from next.
+	 */
+	private makeShapeHandle(handleEl: HTMLElement, drag: (shape: GeometricShape, pt: XY, last: XY) => XY | void): void {
+		let dragging: number | null = null;
+		let editing = false;
+		let dragRect: DOMRect | null = null;
+		let last: XY = { x: 0, y: 0 };
+		let win = this.win();
+
+		const onMove = (ev: PointerEvent) => {
+			// The hand resting next to the pen moves nothing
+			if (dragging !== ev.pointerId || !this.activeShapeStroke) return;
+			if (releaseMissed(ev)) {
+				onUp(ev);
+				return;
+			}
+			if (!editing) {
+				editing = true;
+				this.beginEdit();
+				this.detachStroke(this.activeShapeStroke);
+			}
+			const live = this.activeShapeStroke;
+			if (!live.shape) return;
+			const pt = this.getCanvasPoint(ev, dragRect ?? undefined);
+			const before = this.strokeBounds(live);
+			last = drag(live.shape, pt, last) ?? pt;
+			live.bbox = computeShapeBoundingBox(live.shape, live.style.width);
+			this.syncHandleElements();
+			this.updateFloatingBarPosition();
+			this.requestRedraw(unionRect(before, live.bbox));
+		};
+
+		const onUp = (ev?: PointerEvent) => {
+			if (dragging === null || (ev && ev.pointerId !== dragging)) return;
+			dragging = null;
+			this.endGesture = null;
+			handleEl.removeClass('is-dragging');
+			this.angleLabel.hide();
+			win.removeEventListener('pointermove', onMove);
+			win.removeEventListener('pointerup', onUp);
+			win.removeEventListener('pointercancel', onUp);
+			this.updateFloatingBarPosition();
+			if (editing) this.endEdit();
+			editing = false;
+		};
+
+		handleEl.addEventListener('pointerdown', (ev: PointerEvent) => {
+			if (this.isRestingHand(ev)) return;
+			ev.stopPropagation();
+			ev.preventDefault();
+			if (!this.activeShapeStroke || dragging !== null) return;
+			this.endGesture?.();
+			dragging = ev.pointerId;
+			this.endGesture = () => onUp();
+			win = this.win();
+			dragRect = this.canvas.getBoundingClientRect();
+			last = this.getCanvasPoint(ev, dragRect);
+			handleEl.addClass('is-dragging');
+			win.addEventListener('pointermove', onMove);
+			win.addEventListener('pointerup', onUp);
+			win.addEventListener('pointercancel', onUp);
+		});
+	}
+
+	/** Beside the middle of a line: below it (right of an upright one), away from the rotate button. */
+	private moveHandlePoint(shape: GeometricShape, ui: number): XY {
+		const at = (role: ShapeHandle['role']) => shape.handles.find((h) => h.role === role);
+		const start = at('start') ?? { x: 0, y: 0 };
+		const end = at('end') ?? start;
+		const mid = at('mid') ?? { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
+		const len = Math.hypot(end.x - start.x, end.y - start.y) || 1;
+		const along = { x: (end.x - start.x) / len, y: (end.y - start.y) / len };
+		let n = { x: -along.y, y: along.x };
+		if (n.y < -0.01 || (Math.abs(n.y) <= 0.01 && n.x < 0)) n = { x: -n.x, y: -n.y };
+		const off = MOVE_HANDLE_OFFSET * ui;
+		const p = { x: mid.x + n.x * off, y: mid.y + n.y * off };
+		const room = 14 * ui;
+		if (p.x < this.cssWidth - room && p.x > room && p.y < this.cssHeight - room) return p;
+		// No room before the page ends: on the other side, a little along the line past the rotate button
+		return { x: mid.x - n.x * off + along.x * off * 1.3, y: mid.y - n.y * off + along.y * off * 1.3 };
 	}
 
 	public showShapeHandles(stroke: Stroke): void {
@@ -2624,63 +2771,39 @@ export class PageCanvas {
 			handleEl.style.setProperty('--bnb-rot', `${shape.rotation ?? 0}rad`);
 
 			const handleId = handle.id;
-			let dragging: number | null = null;
-			let editing = false;
-			let dragRect: DOMRect | null = null;
-			let win = this.win();
-
-			const onMove = (ev: PointerEvent) => {
-				// The hand resting next to the pen moves nothing
-				if (dragging !== ev.pointerId || !this.activeShapeStroke) return;
-				if (releaseMissed(ev)) {
-					onUp(ev);
-					return;
-				}
-				if (!editing) {
-					editing = true;
-					this.beginEdit();
-					this.detachStroke(this.activeShapeStroke);
-				}
-				const live = this.activeShapeStroke;
-				if (!live.shape) return;
-				const pt = this.getCanvasPoint(ev, dragRect ?? undefined);
+			this.makeShapeHandle(handleEl, (live, pt) => {
 				const nx = Math.max(0, Math.min(this.cssWidth, pt.x));
 				const ny = Math.max(0, Math.min(this.cssHeight, pt.y));
-				const before = this.strokeBounds(live);
-				this.applyHandleDrag(live.shape, handleId, nx, ny);
-				live.bbox = computeShapeBoundingBox(live.shape, live.style.width);
-				this.syncHandleElements();
-				this.updateFloatingBarPosition();
-				this.requestRedraw(unionRect(before, live.bbox));
-			};
+				const to = this.snapHandle(live, handleId, { x: nx, y: ny }, freeCorners);
+				if (to) this.showAngle(to);
+				if (to && live.type !== 'line') {
+					// Not through applyHandleDrag: a trapezoid that happens to become level must not turn into a rectangle halfway
+					const h = live.handles.find((x) => x.id === handleId)!;
+					h.x = to.x;
+					h.y = to.y;
+				} else {
+					this.applyHandleDrag(live, handleId, to?.x ?? nx, to?.y ?? ny);
+				}
+			});
+		}
 
-			const onUp = (ev?: PointerEvent) => {
-				if (dragging === null || (ev && ev.pointerId !== dragging)) return;
-				dragging = null;
-				this.endGesture = null;
-				handleEl.removeClass('is-dragging');
-				win.removeEventListener('pointermove', onMove);
-				win.removeEventListener('pointerup', onUp);
-				win.removeEventListener('pointercancel', onUp);
-				this.updateFloatingBarPosition();
-				if (editing) this.endEdit();
-				editing = false;
-			};
-
-			handleEl.addEventListener('pointerdown', (ev: PointerEvent) => {
-				if (this.isRestingHand(ev)) return;
-				ev.stopPropagation();
-				ev.preventDefault();
-				if (!this.activeShapeStroke || dragging !== null) return;
-				this.endGesture?.();
-				dragging = ev.pointerId;
-				this.endGesture = () => onUp();
-				win = this.win();
-				dragRect = this.canvas.getBoundingClientRect();
-				handleEl.addClass('is-dragging');
-				win.addEventListener('pointermove', onMove);
-				win.addEventListener('pointerup', onUp);
-				win.addEventListener('pointercancel', onUp);
+		if (shape.type === 'line') {
+			// Its ends stretch it and the middle bends it, so moving it needs a handle of its own
+			const mover = this.shapeOverlayEl.createDiv({
+				cls: 'betternotebook-shape-handle role-move',
+				attr: { 'aria-label': t('shape_move_tip'), title: t('shape_move_tip') },
+			});
+			setIcon(mover, 'move');
+			this.shapeMoveEl = mover;
+			this.makeShapeHandle(mover, (live, pt, last) => {
+				const box = shapeOutlineBox(live);
+				const within = (d: number, min: number, max: number, size: number) =>
+					Math.max(Math.min(0, -min), Math.min(Math.max(0, size - max), d));
+				const dx = within(pt.x - last.x, box.minX, box.maxX, this.cssWidth);
+				const dy = within(pt.y - last.y, box.minY, box.maxY, this.cssHeight);
+				translateSelectedItems([this.activeShapeStroke!], [], dx, dy);
+				// What the page edge held back does not count as moved
+				return { x: last.x + dx, y: last.y + dy };
 			});
 		}
 
@@ -2709,14 +2832,18 @@ export class PageCanvas {
 			turn: (delta) => {
 				const live = this.activeShapeStroke;
 				if (!turning || !live?.shape) return 0;
-				const target = snapAngle(shapeTurnStart + delta);
+				// A straight line snaps and reads by its own slope, everything else by how far it was turned
+				const slope = lineSlope(live.shape);
+				const by = slope === null ? 0 : slope - (live.shape.rotation ?? 0);
+				const target = snapAngle(shapeTurnStart + delta + by, this.angleSnap()) - by;
 				const before = this.strokeBounds(live);
 				rotateShapeAbout(live.shape, shapeCenter(live.shape), target - (live.shape.rotation ?? 0));
 				live.bbox = computeShapeBoundingBox(live.shape, live.style.width);
 				this.syncHandleElements();
 				this.updateFloatingBarPosition();
 				this.requestRedraw(unionRect(before, live.bbox));
-				return target;
+				const now = lineSlope(live.shape);
+				return now === null ? target : (lineAngle({ x: 0, y: 0 }, { x: Math.cos(now), y: Math.sin(now) }) * Math.PI) / 180;
 			},
 			end: endTurn,
 		});
@@ -2829,6 +2956,16 @@ export class PageCanvas {
 			placeRotateButton(this.shapeRotateButtonEl, at, angle);
 			// The bar keeps clear of the button
 			const r = 20 * ui;
+			minX = Math.min(minX, at.x - r);
+			minY = Math.min(minY, at.y - r);
+			maxX = Math.max(maxX, at.x + r);
+			maxY = Math.max(maxY, at.y + r);
+		}
+		if (this.shapeMoveEl) {
+			const at = this.moveHandlePoint(shape, ui);
+			this.shapeMoveEl.style.left = `${at.x}px`;
+			this.shapeMoveEl.style.top = `${at.y}px`;
+			const r = 16 * ui;
 			minX = Math.min(minX, at.x - r);
 			minY = Math.min(minY, at.y - r);
 			maxX = Math.max(maxX, at.x + r);
@@ -2952,6 +3089,7 @@ export class PageCanvas {
 		this.activeShapeStroke = null;
 		this.floatingBarEl = null;
 		this.shapeRotateButtonEl = null;
+		this.shapeMoveEl = null;
 		this.imageBarEl = null;
 		this.imageBarId = null;
 		this.imageRotateButtonEl?.remove();
@@ -3129,7 +3267,7 @@ export class PageCanvas {
 			},
 			turn: (delta) => {
 				if (!live) return 0;
-				const target = snapAngle(turnStart + delta);
+				const target = snapAngle(turnStart + delta, this.angleSnap());
 				const before = imageRect(live);
 				live.rotation = target === 0 ? undefined : target;
 				const wrapper = this.imageOverlayEl.querySelector<HTMLElement>(`[data-image-id="${CSS.escape(id)}"]`);

@@ -328,6 +328,12 @@ export interface BetterNotebookSettings {
 	tapeColor: string;
 	tapeWidthSlots: [number, number];
 	tapeActiveSlotIndex: number;
+	/** Lines, corners and turns snap to every multiple of the step, when they come within the range (degrees). */
+	angleSnapEnabled: boolean;
+	angleSnapStep: number;
+	angleSnapRange: number;
+	/** Show the angle beside the pen while a line or corner is dragged. */
+	showAngles: boolean;
 	/** Defaults for new text boxes (Text tool options). */
 	textDefaults: TextDefaults;
 }
@@ -398,5 +404,9 @@ export const DEFAULT_SETTINGS: BetterNotebookSettings = {
 	showPageThumbnails: true,
 	storeImagesAsFiles: true,
 	showClips: true,
+	angleSnapEnabled: true,
+	angleSnapStep: 45,
+	angleSnapRange: 3,
+	showAngles: true,
 	textDefaults: { ...DEFAULT_TEXT_DEFAULTS },
 };

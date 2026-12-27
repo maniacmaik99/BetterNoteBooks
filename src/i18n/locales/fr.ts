@@ -237,6 +237,7 @@ export const fr: TranslationDict = {
 	img_bar_front: 'Premier plan',
 	img_bar_back: 'Arrière-plan',
 	img_bar_crop: 'Rogner',
+	shape_move_tip: 'Déplacer la ligne',
 	rotate_tip: 'Faire pivoter',
 	img_delete: 'Supprimer l’image',
 	img_resize: 'Redimensionner',
@@ -463,6 +464,14 @@ export const fr: TranslationDict = {
 	text_callout_example: 'Exemple',
 	text_callout_warning: 'Avertissement',
 	text_callout_quote: 'Citation',
+
+	angle_title: 'Angles',
+	angle_snap: 'Aligner sur les angles',
+	angle_options: 'Options d’angle',
+	angle_step: 'Aligner tous les',
+	angle_range: 'Marge d’accroche',
+	angle_range_hint: 'S’aligne seulement quand vous êtes aussi près. Le reste est libre.',
+	angle_show: 'Afficher l’angle',
 
 	toolbar_tape: 'Ruban de révision',
 	toolbar_tape_banner: 'Ruban de révision : glissez sur ce que vous voulez masquer. Touchez une bande pour la découvrir, touchez à nouveau pour la recouvrir.',

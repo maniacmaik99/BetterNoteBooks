@@ -1,4 +1,5 @@
 import { isPenButtonAction } from './engine/mouse-buttons';
+import { ANGLE_STEPS, MAX_ANGLE_RANGE } from './utils/angle-snap';
 import { BetterNotebookSettings, DEFAULT_SETTINGS, PAGE_PATTERNS } from './types';
 
 /**
@@ -59,6 +60,10 @@ const CHECKS: { [K in keyof BetterNotebookSettings]-?: Check } = {
 	showPageThumbnails: flag,
 	storeImagesAsFiles: flag,
 	showClips: flag,
+	angleSnapEnabled: flag,
+	angleSnapStep: oneOf(...ANGLE_STEPS),
+	angleSnapRange: between(1, MAX_ANGLE_RANGE),
+	showAngles: flag,
 	tapeColors: Array.isArray,
 	tapeColor: color,
 	tapeWidthSlots: Array.isArray,
