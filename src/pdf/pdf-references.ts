@@ -1,4 +1,4 @@
-import type { NotebookDocument } from '../types';
+import type { NotebookDocument, NotebookPage } from '../types';
 
 /**
  * Points the PDF pages of a notebook at a renamed PDF. `oldPath` may be the
@@ -6,9 +6,11 @@ import type { NotebookDocument } from '../types';
  */
 export function rewritePdfPaths(doc: NotebookDocument, oldPath: string, newPath: string): boolean {
 	let changed = false;
-	for (const page of doc.pages ?? []) {
-		const path = page.pdf?.path;
-		if (!path) continue;
+	if (!Array.isArray(doc?.pages)) return false;
+	// The file is read as it is: entries may be damaged
+	for (const page of doc.pages as (NotebookPage | null)[]) {
+		const path: unknown = page?.pdf?.path;
+		if (!page || !path || typeof path !== 'string') continue;
 		if (path === oldPath) {
 			page.pdf!.path = newPath;
 			changed = true;

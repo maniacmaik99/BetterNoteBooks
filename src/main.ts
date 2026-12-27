@@ -1,6 +1,7 @@
 import { Plugin, WorkspaceLeaf, Notice, TAbstractFile, TFile, TFolder } from 'obsidian';
 import { VIEW_TYPE_DRAWING, DrawingView } from './ui/drawing-view';
-import { BetterNotebookSettings, DEFAULT_SETTINGS } from './types';
+import { BetterNotebookSettings } from './types';
+import { checkSettings } from './settings-check';
 import { BetterNotebookSettingTab } from './settings';
 import { NotebookStore } from './storage/notebook-store';
 import { setLanguage, t } from './i18n';
@@ -271,11 +272,7 @@ export default class BetterNotebookPlugin extends Plugin {
 	}
 
 	async loadSettings(): Promise<void> {
-		this.settings = Object.assign(
-			{},
-			DEFAULT_SETTINGS,
-			(await this.loadData()) as Partial<BetterNotebookSettings>,
-		);
+		this.settings = checkSettings(await this.loadData());
 	}
 
 	async saveSettings(): Promise<void> {
@@ -355,7 +352,7 @@ export default class BetterNotebookPlugin extends Plugin {
 				.map((leaf) => leaf.view)
 				.find((v): v is DrawingView => v instanceof DrawingView) ??
 			null;
-		new PdfImportModal(this, view, preset, (file) => {
+		new PdfImportModal(this, view?.isReadable() ? view : null, preset, (file) => {
 			if (file !== view?.file) void this.activateView(file);
 		}).open();
 	}

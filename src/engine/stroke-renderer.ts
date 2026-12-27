@@ -483,7 +483,11 @@ export function drawBackgroundPattern(
 		}
 		ctx.stroke();
 	} else if (background === 'dotted') {
-		const spacing = 24;
+		let spacing = 24;
+		// Real pages have a few thousand dots; a page size from a damaged file must not mean millions
+		const w = Math.max(0, Math.min(width, region.maxX) - region.minX);
+		const h = Math.max(0, Math.min(height, region.maxY) - region.minY);
+		while (w * h > 50_000 * spacing * spacing) spacing *= 2;
 		const r = 1;
 		ctx.fillStyle = '#cbd5e1';
 		ctx.beginPath();

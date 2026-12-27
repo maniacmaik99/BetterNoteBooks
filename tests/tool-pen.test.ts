@@ -960,7 +960,7 @@ describe('pen: dots', () => {
 			assert.equal(r.strokes.length, 0, eraserMode);
 		}
 	});
-	it('a dot can be lassoed and moved', { todo: 'BUG: the corner handles of a tiny selection cover all of it, dragging resizes instead of moving' }, () => {
+	it('a dot can be lassoed and moved', () => {
 		const r = rigOf();
 		r.tap([200, 200]);
 		r.tool('lasso', { lassoMode: 'rectangle' });
@@ -1660,7 +1660,7 @@ describe('pen: saved files, damaged files and hostile content', () => {
 		assert.equal(({} as { polluted?: boolean }).polluted, undefined);
 		assert.equal(r.strokes.length, 2);
 	});
-	it('a pressed line resized with the lasso keeps an area that holds all its ink', { todo: 'BUG: scaling measures pressure strokes with the plain width; at sensitivity below 0.7 the rim is cut off or left behind' }, () => {
+	it('a pressed line resized with the lasso keeps an area that holds all its ink', () => {
 		const r = rigOf({ ink: { pressureSensitivity: 0.5 }, style: { width: 20 } });
 		r.drag([[200, 200], [400, 200]], { pressure: 1 });
 		r.tool('lasso', { lassoMode: 'rectangle' });

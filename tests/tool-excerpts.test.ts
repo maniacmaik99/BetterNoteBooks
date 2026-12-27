@@ -626,7 +626,7 @@ describe('links to excerpts and pages', () => {
 		assert.equal(findEmbeddedPage(d, '#Chapter 3'), d.pages[0]);
 	});
 	for (const title of ['100%', '50% off', '%zz']) {
-		it(`the page titled "${title}" can be embedded`, { todo: 'BUG: findEmbeddedPage throws "URI malformed" for a percent sign in the link' }, () => {
+		it(`the page titled "${title}" can be embedded`, () => {
 			const d = notebook(2);
 			d.pages[1]!.title = title;
 			assert.equal(findEmbeddedPage(d, `#${title}`), d.pages[1]);

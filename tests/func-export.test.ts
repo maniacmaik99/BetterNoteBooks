@@ -229,7 +229,7 @@ describe('lines and curves in the PDF', () => {
 			assert.deepEqual(coords(text), [{ op: 'm', v: [0, 1] }, { op: 'l', v: [5, 0] }]);
 		});
 	}
-	it('an astronomically large coordinate is written as a number a PDF program understands', { todo: 'BUG: num() writes numbers from 1e21 with an exponent (1e300 becomes 1e+3); PDF knows no exponents, so the page may not draw' }, async () => {
+	it('an astronomically large coordinate is written as a number a PDF program understands', async () => {
 		const p = new PdfDocument('x').addPage(10, 10);
 		p.beginPath(); p.moveTo(1e300, 0); p.lineTo(1, 1); p.stroke();
 		assert.doesNotMatch(p.content, /\de\+?\d/);
@@ -629,7 +629,7 @@ describe('exporting', () => {
 			assert.equal(pictures(doc).length, 0);
 			assert.match(commands(doc.getPage(0)), new RegExp(INK_PDF));
 		});
-		it('a photo file that cannot be read does not stop the export when a copy is in memory', { todo: 'BUG: ExportImages.load does not catch a failing readBinary (file not synced); the whole export fails' }, async () => {
+		it('a photo file that cannot be read does not stop the export when a copy is in memory', async () => {
 			const { app, vault } = vaultWith({ 'att/a.png': new Uint8Array([1]) });
 			vault.readBinary = async () => { throw new Error('not downloaded'); };
 			assert.equal(pictures(await asPdf({ pages: [page({ images: [image({ vaultPath: 'att/a.png' })] })] }, app)).length, 1);
@@ -644,7 +644,7 @@ describe('exporting', () => {
 			const [pic] = pictures(await asPdf({ pages: [page({ images: [image({ src: 'data:image/svg+xml,x', width: 200, height: 200 })] })] }));
 			assert.equal(pic!.dict.get(PDFName.of('Width'))!.toString(), '600');
 		});
-		it('a vector picture used small first and large later is sharp in the large place too', { todo: 'BUG: ExportImages.forPdf caches an SVG at the size of its first use; a later larger use is blurred' }, async () => {
+		it('a vector picture used small first and large later is sharp in the large place too', async () => {
 			sources = { 'data:image/svg+xml,x': { w: 10, h: 10 } };
 			const svg = (id: string, width: number) => image({ id, src: 'data:image/svg+xml,x', width, height: width });
 			const widths = pictures(await asPdf({ pages: [page({ images: [svg('a', 20), svg('b', 600)] })] })).map((p) => Number(p.dict.get(PDFName.of('Width'))!.toString()));
@@ -749,7 +749,7 @@ describe('exporting', () => {
 				assert.equal(writes, 0);
 			});
 		}
-		it('a PDF replaced by a shorter one: the ink of the missing page is still exported', { todo: 'BUG: mergeWithOriginals calls getPage outside the original, so the whole export fails with an unclear message' }, async () => {
+		it('a PDF replaced by a shorter one: the ink of the missing page is still exported', async () => {
 			const { app } = vaultWith({ 'a.pdf': await original(['ONLY']) });
 			const doc = await asPdf({ pages: [slide(1, shown), slide(5, { ...shown, strokes: [line()] })] }, app);
 			assert.equal(doc.getPageCount(), 2);
@@ -810,12 +810,12 @@ describe('exporting', () => {
 			const doc = await asPdf({ pages: [slide(1, { ...shown, strokes: [line()] })] }, app);
 			assert.deepEqual(doc.getPage(0).getSize(), { width: 400, height: 600 });
 		});
-		it('a crop box larger than the paper counts only as far as the paper goes, like in every viewer', { todo: 'BUG: pdf-merge uses the raw CropBox; PDF.js cuts it to the MediaBox, so the ink is enlarged and shifted in the export' }, async () => {
+		it('a crop box larger than the paper counts only as far as the paper goes, like in every viewer', async () => {
 			const { m } = await inkOf((p) => p.setCropBox(-100, -100, 600, 800), [0, 0, 400, 600], 0);
 			close(at(m, 0, 0), [0, 0], 0.6);
 			close(at(m, 400, 600), [400, 600], 0.6);
 		});
-		it('a page box with swapped corners does not turn the ink upside down', { todo: 'BUG: pdf-merge takes the box as written; for [0 600 400 0] height is negative and the notes are mirrored' }, async () => {
+		it('a page box with swapped corners does not turn the ink upside down', async () => {
 			const { m } = await inkOf((p) => p.node.set(PDFName.of('MediaBox'), p.doc.context.obj([0, 600, 400, 0])), [0, 0, 400, 600], 0);
 			close(at(m, 0, 0), [0, 0], 0.6);
 			close(at(m, 400, 600), [400, 600], 0.6);
@@ -1310,11 +1310,11 @@ describe('PDFs that are renamed or moved', () => {
 		assert.equal(await s.store.rewritePdfReferences('a.pdf', 'b.pdf'), 1);
 		assert.equal(s.read('Notebooks/Bad.bnp'), '{"pages":[{"pdf":{"path":"a.pdf"');
 	});
-	it('a PDF with quotation marks in its name is followed', { todo: 'BUG: rewritePdfReferences looks for the raw path in the JSON text, where quotes are escaped; the notebook loses its PDF' }, async () => {
+	it('a PDF with quotation marks in its name is followed', async () => {
 		const s = store({ 'Notebooks/N.bnp': JSON.stringify(using('Skript "neu".pdf')) });
 		assert.equal(await s.store.rewritePdfReferences('Skript "neu".pdf', 'b.pdf'), 1);
 	});
-	it('a missing page entry in a notebook does not stop the others from following', { todo: 'BUG: rewritePdfPaths reads page.pdf of a null page; the error ends the update for all later notebooks' }, async () => {
+	it('a missing page entry in a notebook does not stop the others from following', async () => {
 		const doc = using('a.pdf') as unknown as { pages: unknown[] };
 		doc.pages.unshift(null);
 		const s = store({ 'Notebooks/Bad.bnp': JSON.stringify(doc), 'Notebooks/Good.bnp': JSON.stringify(using('a.pdf')) });
@@ -1420,7 +1420,7 @@ describe('showing PDF pages', () => {
 		s.source.forget('a.pdf');
 		assert.equal(await s.source.render(ref(1, 'b.pdf'), 1), other);
 	});
-	it('a PDF replaced while its page is being rendered is shown new afterwards', { todo: 'BUG: PdfSource.forget does not drop pending renders; the old picture is put into the cache after the change' }, async () => {
+	it('a PDF replaced while its page is being rendered is shown new afterwards', async () => {
 		const s = source();
 		const running = s.source.render(ref(), 1);
 		s.source.forget('a.pdf');

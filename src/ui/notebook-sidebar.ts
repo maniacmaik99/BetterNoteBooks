@@ -23,7 +23,8 @@ export class NotebookSidebar {
 	private callbacks: NotebookSidebarCallbacks;
 
 	private searchQuery = '';
-	private activeGroupFilter = 'ALL';
+	/** null = all pages. */
+	private activeGroupFilter: string | null = null;
 	private activePageId: string | null = null;
 
 	private listContainerEl!: HTMLElement;
@@ -101,9 +102,11 @@ export class NotebookSidebar {
 	}
 
 	public refreshAll(): void {
+		const typed = this.searchInputEl.value;
 		this.containerEl.empty();
 		this.renderHeader();
 		this.renderSearchAndFilters();
+		this.searchInputEl.value = typed;
 		this.renderPageList();
 	}
 
@@ -182,7 +185,7 @@ export class NotebookSidebar {
 
 	private renderActiveFilterBadge(): void {
 		this.activeFilterBadgeEl.empty();
-		if (this.activeGroupFilter !== 'ALL') {
+		if (this.activeGroupFilter !== null) {
 			const badge = this.activeFilterBadgeEl.createDiv({
 				cls: 'betternotebook-active-filter-badge',
 			});
@@ -196,7 +199,7 @@ export class NotebookSidebar {
 			});
 			clearBtn.addEventListener('click', (e) => {
 				e.stopPropagation();
-				this.activeGroupFilter = 'ALL';
+				this.activeGroupFilter = null;
 				this.renderActiveFilterBadge();
 				this.renderPageListItems();
 			});
@@ -214,7 +217,7 @@ export class NotebookSidebar {
 		// All pages option
 		const allPages = this.engine.getPages();
 		const allItem = this.groupSuggestionsEl.createDiv({
-			cls: `betternotebook-suggestion-item ${this.activeGroupFilter === 'ALL' ? 'is-active' : ''}`,
+			cls: `betternotebook-suggestion-item ${this.activeGroupFilter === null ? 'is-active' : ''}`,
 		});
 		allItem.createSpan({ text: t('sidebar_all_pages') });
 		allItem.createSpan({
@@ -223,7 +226,7 @@ export class NotebookSidebar {
 		});
 		allItem.addEventListener('click', (e) => {
 			e.stopPropagation();
-			this.activeGroupFilter = 'ALL';
+			this.activeGroupFilter = null;
 			this.searchInputEl.value = '';
 			this.searchQuery = '';
 			this.groupSuggestionsEl.removeClass('is-open');
@@ -291,27 +294,25 @@ export class NotebookSidebar {
 		this.thumbnails.prune(new Set(pages.map((p) => p.id)));
 
 		// Filter by group if user selected a group
-		if (this.activeGroupFilter !== 'ALL') {
+		if (this.activeGroupFilter !== null) {
 			pages = pages.filter((p) => p.group === this.activeGroupFilter);
 		}
 
 		// Filter by search query if typed
 		if (this.searchQuery) {
 			pages = pages.filter((p) => {
-				const titleMatch = (p.title || '').toLowerCase().includes(this.searchQuery);
-				const displayTitleMatch = getPageDisplayName(p)
-					.toLowerCase()
-					.includes(this.searchQuery);
+				// "Page 3" counts from its start only: "ag" would find every page
+				const pageName = `${t('sidebar_page')} ${p.pageNumber}`;
+				const name = getPageDisplayName(p);
+				const titleMatch = name !== pageName && name.toLowerCase().includes(this.searchQuery);
 				const groupMatch = p.group
 					? p.group.toLowerCase().includes(this.searchQuery)
 					: false;
 				const pageNumMatch =
-					`${t('sidebar_page').toLowerCase()} ${p.pageNumber}`.includes(
-						this.searchQuery,
-					) ||
-					`seite ${p.pageNumber}`.includes(this.searchQuery) ||
-					`page ${p.pageNumber}`.includes(this.searchQuery);
-				return titleMatch || displayTitleMatch || groupMatch || pageNumMatch;
+					pageName.toLowerCase().startsWith(this.searchQuery) ||
+					`seite ${p.pageNumber}`.startsWith(this.searchQuery) ||
+					`page ${p.pageNumber}`.startsWith(this.searchQuery);
+				return titleMatch || groupMatch || pageNumMatch;
 			});
 		}
 

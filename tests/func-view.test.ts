@@ -20,6 +20,7 @@ import { NotebookSidebar } from '../src/ui/notebook-sidebar';
 import { PenDiagnostics } from '../src/ui/pen-diagnostics';
 import { renderSaveStatus, SaveStatus } from '../src/ui/save-status';
 import { BetterNotebookSettingTab } from '../src/settings';
+import { checkSettings } from '../src/settings-check';
 import { NotebookEngine } from '../src/engine/notebook-engine';
 import { LassoManager } from '../src/engine/lasso-manager';
 import type { PageCanvas } from '../src/engine/page-canvas';
@@ -568,7 +569,7 @@ describe('colours', () => {
 		assert.ok(o.colors()[1]!.title.startsWith(evil));
 		assert.equal(o.colors()[1]!.children.length, 0);
 	});
-	it('changing colours and sizes never changes the built-in defaults', { todo: 'BUG: the stored arrays are the default ones and are changed in place' }, async () => {
+	it('changing colours and sizes never changes the built-in defaults', async () => {
 		const before = structuredClone(DEFAULT_SETTINGS);
 		try {
 			// As the plugin loads them without a settings file
@@ -617,12 +618,28 @@ describe('two sizes per tool', () => {
 		click(byText(o.popover()!, '2.0')[0]);
 		assert.deepEqual(o.st.penWidthSlots, [1.8, 2]);
 	});
-	it('adjusting the size of an inactive slot leaves the pen on the active one', { todo: 'BUG: the pen writes with the new width although the other size stays marked' }, async () => {
+	it('adjusting the size of an inactive slot leaves the pen on the active one', async () => {
 		const o = await openView();
 		rightClick(o.slots()[1]!);
 		click(byText(o.popover()!, '6.0')[0]);
 		assert.equal(o.slots()[0]!.hasClass('is-active'), true);
 		assert.equal(o.style().width, 1.8);
+	});
+	it('the same for the eraser: the size in use changes only with its own slot', async () => {
+		const o = await openView();
+		o.pick('eraser');
+		rightClick(o.slots()[1]!);
+		type(every(o.popover()!).find((e) => e.tag === 'input')!, '50');
+		assert.deepEqual([o.st.eraserRadiusSlots, o.style().eraserRadius], [[12, 50], 12]);
+		click(o.slots()[1]);
+		assert.equal(o.style().eraserRadius, 50);
+	});
+	it('after changing a size its button still closes the slider', async () => {
+		const o = await openView();
+		press(o.slots()[0]!);
+		type(every(o.popover()!).find((e) => e.tag === 'input')!, '7.5');
+		press(o.slots()[0]!);
+		assert.equal(o.popover(), null);
 	});
 	it('a tape size changes the tape and not the pen', async () => {
 		const o = await openView();
@@ -712,7 +729,7 @@ describe('options windows in general', () => {
 		setLanguage('ar');
 		assert.equal(penPopover().el().attrs.get('dir'), 'rtl');
 	});
-	it('after choosing an eraser mode the arrow still closes the options', { todo: 'BUG: choosing rebuilds the toolbar; the options belong to the old arrow, so they close and open again' }, async () => {
+	it('after choosing an eraser mode the arrow still closes the options', async () => {
 		const o = await openView();
 		press(o.caret('eraser'));
 		press(row(o.popover()!, 0)[1]!);
@@ -759,7 +776,7 @@ describe('options of the pen', () => {
 		assert.equal(o.v.zoomController.stylusOnlyMode, true);
 		assert.deepEqual(Notice.shown, [t('notice_stylus_only_on')]);
 	});
-	it('in the view: "no smoothing" is still marked after reopening the notebook', { todo: 'BUG: a stored 0 counts as missing, so the menu shows "Medium" while the pen writes unsmoothed' }, async () => {
+	it('in the view: "no smoothing" is still marked after reopening the notebook', async () => {
 		const o = await openView({ smoothingFactor: 0 });
 		press(o.toolBtn('pen'));
 		assert.equal(row(o.popover()!, 1)[0]!.hasClass('is-active'), true);
@@ -1153,7 +1170,15 @@ describe('sidebar', () => {
 			assert.equal(s.el.findAll('betternotebook-empty-state').length, found ? 0 : 1);
 		});
 	}
-	it('searching for "it" does not find every page', { todo: 'BUG: every page is also searched as German "seite n", in any language' }, () => {
+	it('searching for "ei" in German finds no page by the word "Seite"', () => {
+		setLanguage('de');
+		const s = sidebar(['Einkauf', undefined as never]);
+		s.search('ei');
+		assert.deepEqual(s.names(), ['1. Einkauf']);
+		s.search('seite 2');
+		assert.equal(s.cards().length, 1);
+	});
+	it('searching for "it" does not find every page', () => {
 		const s = sidebar(['IT security', 'Maths']);
 		s.search('it');
 		assert.deepEqual(s.names(), ['1. IT security']);
@@ -1183,7 +1208,7 @@ describe('sidebar', () => {
 		s.search('alpha');
 		assert.deepEqual(s.names(), ['1. alpha 1']);
 	});
-	it('a topic named "ALL" can be filtered like any other', { todo: 'BUG: the name is also the internal mark for "no filter"' }, () => {
+	it('a topic named "ALL" can be filtered like any other', () => {
 		const s = sidebar(undefined, ['ALL']);
 		click(s.suggestions().slice(1).find((i) => textOf(i).startsWith('ALL')));
 		assert.equal(s.cards().length, 1);
@@ -1247,7 +1272,7 @@ describe('sidebar', () => {
 		s.side.setEngine(new NotebookEngine());
 		assert.equal(s.cards().length, 1);
 	});
-	it('a language change does not leave a search behind that nobody can see', { todo: 'BUG: the field is rebuilt empty while the list stays filtered' }, () => {
+	it('a language change does not leave a search behind that nobody can see', () => {
 		const s = sidebar();
 		s.search('analy');
 		s.side.refreshAll();
@@ -1300,7 +1325,7 @@ describe('colour dialog', () => {
 			assert.equal(modal!.isOpen, true);
 		});
 	}
-	it('refuses codes with 5 or 7 digits, which are no colours', { todo: 'BUG: the check allows any length from 3 to 8' }, () => {
+	it('refuses codes with 5 or 7 digits, which are no colours', () => {
 		for (const typed of ['#12345', '#1234567']) {
 			const d = open();
 			type(d.hex, typed);
@@ -1322,7 +1347,7 @@ describe('colour dialog', () => {
 		d.add();
 		assert.deepEqual(d.got, ['#00ff7f']);
 	});
-	it('headings are in the chosen language', { todo: 'BUG: two headings are German text in the code, the third is translated once when the plugin loads' }, () => {
+	it('headings are in the chosen language', () => {
 		const heads = (lang: string) => {
 			setLanguage(lang);
 			return every(open().el).filter((e) => e.tag === 'h4').map(textOf);
@@ -1483,7 +1508,7 @@ describe('settings tab', () => {
 		settingsTab();
 		assert.deepEqual(Object.keys(controlsOf(Setting.all[0]!)[0]!.options), SUPPORTED_LANGUAGES.map((l) => l.code));
 	});
-	it('an emptied folder field falls back to the default folder', { todo: 'BUG: it becomes "notebooks", the default is "Notebooks"' }, async () => {
+	it('an emptied folder field falls back to the default folder', async () => {
 		const s = settingsTab();
 		await s.row('settings_notebooks_folder')[0]!.change!('   ');
 		assert.equal(s.st.notebooksFolder, DEFAULT_SETTINGS.notebooksFolder);
@@ -1577,18 +1602,132 @@ describe('pages and settings of an open notebook', () => {
 		(TextFileView.prototype as unknown as { onClose: () => Promise<void> }).onClose = async () => {};
 		await o.view.onClose();
 		assert.equal(body.findAll('betternotebook-tool-popover').length + body.findAll('betternotebook-radial-backdrop').length, 0);
-		// Three listeners of the colour strip are Obsidian's to remove (registerDomEvent)
-		assert.equal(win.listenerCount(), n + 3);
+		assert.equal(win.listenerCount(), n);
+	});
+});
+
+describe('a notebook file that cannot be read', () => {
+	const DAMAGED = '{"id":"n","pages":[{"id":"p1","title":"Secret diary"';
+	const whole = (title = 'Whole', n = 1) => {
+		const e = new NotebookEngine();
+		for (let i = 1; i < n; i++) e.createPage('a4', 'portrait', 'ruled');
+		e.getPages()[0]!.title = title;
+		return e.serialize();
+	};
+	const message = (o: { root: RigElement }) => o.root.findAll('betternotebook-unreadable');
+	/** Opens the file and collects what goes to the console. */
+	const opened = async (data = DAMAGED) => {
+		const o = await openView();
+		o.v.file = Object.assign(new TFile(), { path: 'A.bnp', basename: 'A' });
+		let requested = 0;
+		Object.assign(o.view, { requestSave: () => void requested++ });
+		const logged: string[] = [];
+		const load = (text: string, clear: boolean) => {
+			const err = console.error;
+			console.error = (...a: unknown[]) => void logged.push(a.map(String).join(' '));
+			try {
+				o.view.setViewData(text, clear);
+			} finally {
+				console.error = err;
+			}
+		};
+		load(data, true);
+		return { ...o, load, logged, requested: () => requested };
+	};
+	for (const [name, data] of [['cut off', DAMAGED], ['with a sync conflict in it', `<<<<<<< HEAD\n${whole()}\n=======\n${whole('B')}\n>>>>>>> x`], ['without pages', '{"id":"n"}'], ['that is no notebook', 'hello'], ['holding null', 'null']] as const) {
+		it(`a file ${name} shows a message and keeps its text`, async () => {
+			const o = await opened(data);
+			assert.equal(message(o).length, 1);
+			assert.match(textOf(message(o)[0]!), /cannot be read/);
+			assert.equal(o.v.pageCanvases.size, 0);
+			assert.equal(o.view.getViewData(), data);
+		});
+	}
+	it('neither saving nor closing writes it', async () => {
+		const o = await opened();
+		await o.view.save();
+		click(o.root.findAll('betternotebook-action-btn').find((b) => b.title === t('toolbar_save_now')));
+		await settle();
+		await o.view.save(true);
+		assert.equal(o.log.fileSaves, 0);
+		assert.ok(!Notice.shown.some((n) => n.startsWith(t('notice_notebook_saved'))));
+	});
+	it('nothing can be added to it, and no save is asked for', async () => {
+		const o = await opened();
+		assert.equal(o.view.addNewPage(), null);
+		o.view.insertPdfPages('a.pdf', [{ page: 1, size: { width: 100, height: 100 } }]);
+		LassoManager.clipboard = { strokes: [ink([[5, 5], [50, 50]])], images: [], texts: [], tapes: [] } as never;
+		assert.equal(o.view.pasteLassoClipboard(), false);
+		LassoManager.clipboard = null;
+		o.view.clearActivePageStrokes();
+		o.view.openExport();
+		for (const key of ['Mod+z', 'Mod+y']) keys.get(key)!({ key: 'z', ctrlKey: true });
+		assert.equal(o.requested(), 0);
+		assert.equal(o.view.getViewData(), DAMAGED);
+		assert.equal(o.root.findAll('betternotebook-bottom-add-btn').length, 0);
+		assert.ok(Notice.shown.every((n) => n.startsWith('BetterNoteBooks: ')), Notice.shown.join());
+	});
+	it('the tool buttons still work without touching the file', async () => {
+		const o = await opened();
+		for (const tool of ['eraser', 'lasso', 'text', 'tape', 'pen'] as DrawingTool[]) o.pick(tool);
+		press(o.caret('pen'));
+		assert.equal(o.view.getViewData(), DAMAGED);
+	});
+	it('the console says who and what, but quotes nothing of the notebook', async () => {
+		const o = await opened('Secret diary');
+		assert.equal(o.logged.length, 1);
+		assert.match(o.logged[0]!, /^BetterNoteBooks: /);
+		assert.doesNotMatch(o.logged[0]!, /Secret|diary|"/);
+	});
+	it('once the whole file arrives, the notebook is there and can be written in', async () => {
+		const o = await opened();
+		o.load(whole('Whole', 3), false);
+		assert.equal(message(o).length, 0);
+		assert.equal(o.v.pageCanvases.size, 3);
+		assert.equal(o.v.activePageId, o.v.engine.getPages()[0]!.id);
+		o.draw([[100, 100], [200, 100]]);
+		assert.ok(o.requested() > 0);
+		await o.view.save();
+		assert.equal(o.log.fileSaves, 1);
+		assert.equal(NotebookEngine.deserialize(o.view.getViewData()).pages[0]!.strokes.length, 1);
+	});
+	it('a second damaged version replaces the kept text, so an old one is never written back', async () => {
+		const o = await opened();
+		o.load('{"pages":[', false);
+		assert.equal(o.view.getViewData(), '{"pages":[');
+		assert.equal(message(o).length, 1);
+	});
+	it('opening another notebook afterwards works, and a damaged one after a good one shows no old pages', async () => {
+		const o = await opened();
+		o.load(whole('Good'), true);
+		assert.equal(message(o).length, 0);
+		o.load(DAMAGED, true);
+		assert.equal(o.v.pageCanvases.size, 0);
+		assert.equal(o.view.getViewData(), DAMAGED);
+	});
+	it('a damaged version of a notebook that is open leaves the pages on screen', async () => {
+		const o = await opened(whole('Shown'));
+		o.load(DAMAGED, false);
+		assert.equal(message(o).length, 0);
+		assert.equal(NotebookEngine.deserialize(o.view.getViewData()).pages[0]!.title, 'Shown');
+	});
+	it('the message follows the language', async () => {
+		const o = await opened();
+		setLanguage('ar');
+		o.view.onLanguageChanged();
+		assert.equal(message(o).length, 1);
+		assert.equal(message(o)[0]!.attrs.get('dir'), 'rtl');
+		assert.ok(textOf(message(o)[0]!).startsWith(t('notebook_unreadable')));
 	});
 });
 
 describe('a damaged settings file', () => {
-	/** The notebook opens, the toolbar is there and the pen writes. */
+	/** Loaded as the plugin does it: the notebook opens, the toolbar is there and the pen writes. */
 	const usable = async (settings: Record<string, unknown>) => {
 		const err = console.error;
 		console.error = () => {};
 		try {
-			const o = await openView(settings as Partial<BetterNotebookSettings>);
+			const o = await openView(checkSettings(settings));
 			assert.equal(o.activeTools().length, 1);
 			o.draw([[100, 100], [200, 100]]);
 			assert.equal(o.page().page.strokes.length, 1);
@@ -1614,11 +1753,11 @@ describe('a damaged settings file', () => {
 		['a colour list with something that is no colour', { customColors: ['#111111', null, 5] }],
 		['a single text instead of the colour list', { customColors: '#111111' }],
 	] as [string, Record<string, unknown>][]) {
-		it(`with ${name} the notebook still opens and writes`, { todo: 'BUG: the settings are not checked when loaded; the toolbar throws and the notebook cannot be opened' }, async () => {
+		it(`with ${name} the notebook still opens and writes`, async () => {
 			await usable(settings);
 		});
 	}
-	it('a language name that every object has is not taken for a language', { todo: 'BUG: "constructor" passes the "in" check, so the language counts as set' }, () => {
+	it('a language name that every object has is not taken for a language', () => {
 		setLanguage('constructor');
 		assert.equal(getLanguageSetting(), 'auto');
 		assert.equal(getEffectiveLanguage(), 'en');

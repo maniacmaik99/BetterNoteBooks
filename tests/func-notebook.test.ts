@@ -680,19 +680,19 @@ describe('opening damaged files', () => {
 		const p = open(rawWith((x) => { x.format = 'b5'; })).getPages()[0]!;
 		assert.deepEqual(pageDimensions(p), { width: 794, height: 1123 });
 	});
-	it('a missing page entry (null) does not make the notebook unusable', { todo: 'BUG: deserialize keeps null pages; topics, page lookup and saving views crash on them' }, () => {
+	it('a missing page entry (null) does not make the notebook unusable', () => {
 		const raw = rawWith(() => undefined) as { pages: unknown[] };
 		raw.pages.unshift(null);
 		const e = open(raw);
 		assert.deepEqual(e.getGroups(), ['Standard']);
 		assert.equal(e.getPage('p2')?.strokes.length, 1);
 	});
-	it('a picture list that is no list costs the pictures, not the whole notebook', { todo: 'BUG: deserialize throws on images that are no list; the view then shows an empty notebook over the real file' }, () => {
+	it('a picture list that is no list costs the pictures, not the whole notebook', () => {
 		const e = open(rawWith((p) => { p.images = { a: 1 }; }));
 		assert.deepEqual(e.getPages()[0]!.images, []);
 		assert.equal(e.getPages()[0]!.strokes.length, 1);
 	});
-	it('a null picture is dropped, the other pictures stay', { todo: 'BUG: deserialize throws on a null picture, so the whole notebook does not open' }, () => {
+	it('a null picture is dropped, the other pictures stay', () => {
 		const e = open(rawWith((p) => { p.images = [null, photo('good')]; }));
 		assert.deepEqual(e.getPages()[0]!.images.map((i) => i.id), ['good']);
 	});
@@ -700,14 +700,14 @@ describe('opening damaged files', () => {
 		['null', null], ['a stroke without points', { id: 'x', style: { color: '#000000', width: 2, tool: 'pen', smoothing: 0 } }], ['a stroke without style', { id: 'x', points: [{ x: 1, y: 1 }] }],
 	];
 	for (const [name, bad] of badStrokes) {
-		it(`${name} among the strokes does not stop the page from being drawn`, { todo: 'BUG: strokes are not checked on load; one damaged stroke breaks drawing the page, its preview and the export' }, () => {
+		it(`${name} among the strokes does not stop the page from being drawn`, () => {
 			const p = open(rawWith((x) => { (x.strokes as unknown[]).unshift(bad); })).getPages()[0]!;
 			const rec = recordingContext(794, 1123);
 			drawWholePage(rec.ctx, p, 1, () => null, false);
 			assert.ok(rec.calls.some((c) => c.op === 'stroke' && c.strokeStyle === '#242424'));
 		});
 	}
-	it('pages whose saved numbers are wrong are numbered by their position', { todo: 'BUG: deserialize keeps doubled or wrong page numbers until a page is added or deleted' }, () => {
+	it('pages whose saved numbers are wrong are numbered by their position', () => {
 		const e = open(rawWith((p, d) => { p.pageNumber = 2; (d.pages as { pageNumber: number }[])[1]!.pageNumber = 2; }));
 		assert.deepEqual(numbers(e), [1, 2]);
 	});
@@ -717,7 +717,7 @@ describe('opening damaged files', () => {
 		e.undo();
 		assert.equal(e.getPages().length, 2);
 	});
-	it('deleting one of two pages with the same id, undo and redo removes only that one', { todo: 'BUG: doubled page ids are not repaired on load; redo of a delete removes both pages' }, () => {
+	it('deleting one of two pages with the same id, undo and redo removes only that one', () => {
 		const e = open(rawWith((_p, d) => { (d.pages as { id: string }[])[1]!.id = 'p1'; (d.pages as unknown[]).push({ ...notebook(1).getPages()[0], id: 'p3' }); }));
 		e.deletePage(ids(e)[0]!);
 		e.undo();
@@ -762,23 +762,41 @@ describe('hostile notebook files', () => {
 		['gigantic', { width: 1e12, height: 1e12 }], ['negative', { width: -100, height: -100 }], ['zero', { width: 0, height: 0 }], ['made of text', { width: 'a', height: 'b' }], ['empty', {}],
 	];
 	for (const [name, size] of sizes) {
-		it(`a page size that is ${name} becomes a usable size`, { todo: 'BUG: page.size is not checked on load; a huge one freezes Obsidian while the preview or export draws the paper lines, others give a page without size' }, () => {
+		it(`a page size that is ${name} becomes a usable size`, () => {
 			const p = open(rawWith((x) => { x.size = size; })).getPages()[0]!;
 			const { width, height } = pageDimensions(p);
 			assert.ok(width >= 1 && width <= 100000 && height >= 1 && height <= 100000, `${width} x ${height}`);
 		});
 	}
-	it('an infinite page height (1e999 in the file) becomes a usable size', { todo: 'BUG: page.size is not checked on load; the preview then draws paper lines forever' }, () => {
+	it('an infinite page height (1e999 in the file) becomes a usable size', () => {
 		const p = open(notebook(1).serialize().replace('"strokes"', '"size":{"width":794,"height":1e999},"strokes"')).getPages()[0]!;
 		assert.ok(Number.isFinite(pageDimensions(p).height));
 	});
-	it('the format "constructor" is an unknown format like any other', { todo: 'BUG: page format is looked up on a plain object; "constructor" gives a page without size' }, () => {
+	it('the format "constructor" is an unknown format like any other', () => {
 		const p = open(rawWith((x) => { x.format = 'constructor'; })).getPages()[0]!;
 		assert.deepEqual(pageDimensions(p), { width: 794, height: 1123 });
 	});
-	it('a picture that points at a web server is not loaded from there', { todo: 'BUG: image src may be any URL; opening a shared notebook then contacts that server, although the README promises offline use' }, () => {
+	it('a picture that points at a web server is not loaded from there', () => {
 		const p = open(rawWith((x) => { x.images = [photo('i', { src: 'https://evil.example/track.png' })]; })).getPages()[0]!;
 		assert.ok(!/^https?:/.test(p.images[0]!.src));
+	});
+	it('a refused picture address is still in the file after saving, also from a duplicated page', () => {
+		const remote = 'https://evil.example/track.png';
+		const e = open(rawWith((x) => { x.images = [photo('i', { src: remote, originalSrc: 'file:///a.png' }), photo('ok')]; }));
+		assert.ok(!JSON.stringify(e.getDocument()).includes('evil'));
+		e.duplicatePage('p1');
+		const saved = JSON.parse(e.serialize(false, (_k, v) => v)) as { pages: { images: PageImage[] }[] };
+		for (const page of saved.pages.slice(0, 2)) assert.deepEqual([page.images[0]!.src, page.images[0]!.originalSrc], [remote, 'file:///a.png']);
+		assert.equal(saved.pages[0]!.images[1]!.src, photo('ok').src);
+	});
+	it('a picture that replaces a refused address is saved, not the old address', () => {
+		const e = open(rawWith((x) => { x.images = [photo('i', { src: 'https://evil.example/track.png' })]; }));
+		e.getPages()[0]!.images[0]!.src = 'data:image/png;base64,AAAA';
+		assert.ok(!e.serialize().includes('evil'));
+	});
+	it('titles, topics and the topic list with other things than text do not stop the notebook', () => {
+		const e = open(rawWith((x, d) => { x.title = { toString: 1 }; x.group = 5; d.groups = [null, 'Mathe']; }));
+		assert.deepEqual([e.getPages()[0]!.title, e.getPages()[0]!.group, e.getGroups()], ['', '5', ['5', 'Mathe', 'Standard']]);
 	});
 	it('deeply nested rubbish in unknown fields does not stop the notebook from opening', () => {
 		const text = notebook(1).serialize().replace(/^\{/, `{"junk":${'['.repeat(500)}${']'.repeat(500)},`);
@@ -1251,12 +1269,12 @@ describe('pictures stored as files', () => {
 			assert.equal(saveOf(d.store, doc).pages[0]!.images[0]!.src, src);
 		});
 	}
-	it('a made-up image type cannot choose the file ending', { todo: 'BUG: EXT_BY_MIME is a plain object: "data:constructor,x" writes a file ending in function source text' }, async () => {
+	it('a made-up image type cannot choose the file ending', async () => {
 		const d = disk();
 		await d.store.externalize(docWith({ src: 'data:constructor,x' }), 'A.bnp', 'A');
 		assert.equal(d.files.size, 0);
 	});
-	it('one unreadable svg does not stop the other pictures from being stored', { todo: 'BUG: decodeURIComponent throws outside the try in ImageFiles.write; every later picture stays embedded' }, async () => {
+	it('one unreadable svg does not stop the other pictures from being stored', async () => {
 		const d = disk();
 		await d.store.externalize(docWith({ src: 'data:image/svg+xml,<svg width="100%"/>' }, {}), 'A.bnp', 'A').catch(() => undefined);
 		assert.ok([...d.files.keys()].some((p) => p.endsWith('.png')));
@@ -1290,7 +1308,7 @@ describe('pictures stored as files', () => {
 		await d.store.loadDocument(doc, 'A.bnp');
 		assert.deepEqual(doc.pages[0]!.images.map((i) => !!i.src), [false, true]);
 	});
-	it('a path that is no text does not stop the other pictures from loading', { todo: 'BUG: vaultPath is not checked on load; a number there makes loadDocument throw and later pictures stay blank' }, async () => {
+	it('a path that is no text does not stop the other pictures from loading', async () => {
 		const d = disk({ 'att/b.png': 'y' });
 		const doc = docWith({ src: '', vaultPath: 5 as never }, { src: '', vaultPath: 'att/b.png' });
 		await d.store.loadDocument(doc, 'A.bnp').catch(() => undefined);
@@ -1574,7 +1592,7 @@ describe('page previews in the sidebar', () => {
 			for (let i = 0; i < 5; i++) { s.thumbs.invalidate('p1'); settle(); }
 			assert.equal(attempts, 1);
 		});
-		it('a preview whose PDF was missing appears once the PDF is there', { todo: 'BUG: PageThumbnails remembers a failed PDF render for good; the preview stays white until the sidebar is rebuilt' }, async () => {
+		it('a preview whose PDF was missing appears once the PDF is there', async () => {
 			const s = pdfSidebar();
 			const t = s.get('p1');
 			answer = async () => { throw new Error('missing'); };

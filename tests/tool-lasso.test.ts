@@ -14,8 +14,10 @@ import {
 	duplicateSelectedItems,
 	isImageSelectedByLasso,
 	isStrokeSelectedByLasso,
+	polygonTester,
 	shapeOutline,
 } from '../src/utils/lasso-geometry';
+import { isPointInPolygon } from '../src/utils/geometry';
 
 type Mock = typeof Menu & { last: { titles(): string[]; pick(t: string): unknown } | null };
 const menu = () => (Menu as unknown as Mock).last;
@@ -565,12 +567,12 @@ describe('lasso: moving', () => {
 		r.drag([[150, 100], [190, 160]], { ...MOUSE, button: 2, buttons: 2, on: r.find('betternotebook-lasso-box')[0]! });
 		at(r.strokes[0]!.points[0], 100, 100);
 	});
-	it('a tap on the selection changes nothing and leaves no undo step', { todo: 'BUG: a tap on the selection records an empty undo step' }, () => {
+	it('a tap on the selection changes nothing and leaves no undo step', () => {
 		const r = selected();
 		r.tap([150, 100]);
 		assert.equal(r.steps(), 0);
 	});
-	it('a resting hand does not grab the selection while the pen drags it', { todo: 'BUG: moves of any pointer steer the drag, the selection jumps to the hand' }, () => {
+	it('a resting hand does not grab the selection while the pen drags it', () => {
 		const r = selected();
 		r.down([150, 100], { on: r.find('betternotebook-lasso-box')[0]! });
 		r.move([170, 100]);
@@ -582,7 +584,7 @@ describe('lasso: moving', () => {
 		r.move([180, 100]);
 		at(r.strokes[0]!.points[0], 130, 100);
 	});
-	it('a resting hand does not bend or end the loop while the pen draws it', { todo: 'BUG: moves and lifts of any pointer count for the loop' }, () => {
+	it('a resting hand does not bend or end the loop while the pen draws it', () => {
 		const r = lasso({ strokes: [ink([[100, 100], [200, 100]], { id: 'in' }), ink([[100, 400], [200, 400]], { id: 'out' })] });
 		r.down([80, 80]);
 		r.move([220, 120]);
@@ -594,7 +596,7 @@ describe('lasso: moving', () => {
 		r.up([220, 120]);
 		assert.deepEqual(chosen(r), ['in']);
 	});
-	it('a pinch that begins with the first finger on the page selects nothing', { todo: 'BUG: a pinch does not cancel the loop its first finger began' }, () => {
+	it('a pinch that begins with the first finger on the page selects nothing', () => {
 		const r = lasso({ strokes: [ink([[100, 100], [200, 100]])] });
 		r.down([80, 80], { ...FINGER, id: 1 });
 		r.move([210, 115], { ...FINGER, id: 1 });
@@ -735,7 +737,7 @@ describe('lasso: scaling at the corners', () => {
 		assert.equal(r.lasso.isScalingSelection, false);
 		assert.equal(r.steps(), 1);
 	});
-	it('touching a corner a little beside its centre does not make the content jump', { todo: 'BUG: scaling ignores where the handle was grabbed' }, () => {
+	it('touching a corner a little beside its centre does not make the content jump', () => {
 		const r = selected();
 		r.down([218, 118]);
 		r.move([218.2, 118]);
@@ -751,7 +753,7 @@ describe('lasso: scaling at the corners', () => {
 		const r = selected({ zoom: 0.5 });
 		assert.equal(r.lasso.hitTestCornerHandle(230, 130, 16), 'br');
 	});
-	it('on a flat selection at a low zoom, a press on the lower right corner takes that corner', { todo: 'BUG: the first corner in reach wins instead of the nearest' }, () => {
+	it('on a flat selection at a low zoom, a press on the lower right corner takes that corner', () => {
 		const r = selected({ zoom: 0.5 });
 		assert.equal(r.lasso.hitTestCornerHandle(210, 110, 16), 'br');
 	});
@@ -978,7 +980,7 @@ describe('lasso: the bar and its buttons', () => {
 		r.undo();
 		assert.deepEqual(r.strokes.map((s) => s.style.color), ['#111111', '#222222']);
 	});
-	it('with an empty own palette the standard colours are offered', { todo: 'BUG: an empty palette opens an empty popup, the fallback never applies' }, () => {
+	it('with an empty own palette the standard colours are offered', () => {
 		const r = selected({ events: { getCustomColors: () => [] } });
 		press(r, COLOR);
 		assert.ok(r.find('betternotebook-lasso-color-swatch').length > 0);
@@ -990,19 +992,19 @@ describe('lasso: the bar and its buttons', () => {
 		assert.equal(r.find('betternotebook-lasso-color-popup').length, 0);
 		assert.equal(r.strokes[0]!.style.color, '#242424');
 	});
-	it('the open colours go away together with the selection (undo by keyboard)', { todo: 'BUG: the colour popup stays on the page after its selection is gone' }, () => {
+	it('the open colours go away together with the selection (undo by keyboard)', () => {
 		const r = selected();
 		press(r, COLOR);
 		r.undo();
 		assert.equal(r.find('betternotebook-lasso-color-popup').length, 0);
 	});
-	it('closing the page with the colours open leaves no listener in the window', { todo: 'BUG: the colour popup leaves its window listener behind' }, () => {
+	it('closing the page with the colours open leaves no listener in the window', () => {
 		const r = selected();
 		press(r, COLOR);
 		r.destroy();
 		assert.equal(r.win.listenerCount(), 0);
 	});
-	it('recolouring only pictures changes nothing and leaves no undo step', { todo: 'BUG: recolouring a picture records an empty undo step' }, () => {
+	it('recolouring only pictures changes nothing and leaves no undo step', () => {
 		const r = lasso({ images: [picture(100, 100)] });
 		frame(r, [80, 80], [220, 200]);
 		recolour(r, 1);
@@ -1356,7 +1358,7 @@ describe('lasso: damaged and hostile content', () => {
 		r.undo();
 		assert.equal(r.strokes.length, 0);
 	});
-	it('deleting a stroke does not delete another one that has the same id', { todo: 'BUG: delete goes by id, a damaged notebook with double ids loses unselected ink' }, () => {
+	it('deleting a stroke does not delete another one that has the same id', () => {
 		const r = lasso({ strokes: [ink([[100, 100], [200, 100]], { id: 'x' }), ink([[100, 500], [200, 500]], { id: 'x' })] });
 		frame(r, [80, 80], [220, 120]);
 		press(r, DELETE);
@@ -1404,5 +1406,80 @@ describe('lasso geometry on its own', () => {
 		const b = computeCombinedBoundingBox([], [picture(100, 100, 100, 20, { rotation: Math.PI / 2 })], 0)!;
 		close(b.maxX - b.minX, 20);
 		close(b.maxY - b.minY, 100);
+	});
+});
+
+describe('lasso: long loops, other pointers and lost releases', () => {
+	it('the fast test of a long loop gives the same answer as the plain one, also on corners and edges', () => {
+		let seed = 7;
+		const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+		for (const n of [3, 31, 32, 200, 1500]) {
+			// Whole numbers: many points lie exactly at the height of a corner
+			const loop = Array.from({ length: n }, () => ({ x: Math.floor(rnd() * 60), y: Math.floor(rnd() * 60) }));
+			const fast = polygonTester(loop);
+			for (let y = -2; y <= 62; y += 0.5) for (let x = -2; x <= 62; x += 1.5) assert.equal(fast(x, y), isPointInPolygon(loop, x, y), `${n}: ${x}, ${y}`);
+		}
+	});
+	for (const [name, bad] of [['NaN', NaN], ['Infinity', Infinity], ['-Infinity', -Infinity]] as const) {
+		it(`a loop point of ${name} gives the same answers as before`, () => {
+			const loop = Array.from({ length: 100 }, (_, i) => ({ x: 50 + 40 * Math.cos(i / 16), y: i === 40 ? bad : 50 + 40 * Math.sin(i / 16) }));
+			const fast = polygonTester(loop);
+			for (let y = 0; y <= 100; y += 5) for (let x = 0; x <= 100; x += 5) assert.equal(fast(x, y), isPointInPolygon(loop, x, y));
+		});
+	}
+	it('5000 strokes and a loop of 3000 points take no noticeable time', () => {
+		const strokes = Array.from({ length: 5000 }, (_, i) => ink([[100 + (i % 500), 100 + i / 10], [110 + (i % 500), 100 + i / 10]]));
+		const r = lasso({ strokes }, 'freehand');
+		const start = process.hrtime.bigint();
+		r.down([350, 20]);
+		for (let i = 0; i < 3000; i++) r.lasso.updateDrawing(350 + 330 * Math.sin((i * Math.PI) / 1500), 350 - 330 * Math.cos((i * Math.PI) / 1500), 'freehand');
+		r.up([350, 20]);
+		assert.ok(count(r) > 3000);
+		assert.ok(Number(process.hrtime.bigint() - start) / 1e6 < 3000);
+	});
+	it('in stylus-only mode a finger on the box, a corner or the turn button moves nothing: it scrolls', () => {
+		const r = selected({ stylusOnly: true });
+		const before = JSON.stringify(r.strokes[0]!.points);
+		for (const [cls, from] of [['betternotebook-lasso-box', [150, 100]], ['role-br', [208, 108]], ['betternotebook-rotate-handle', [150, 62]]] as [string, XY][]) {
+			r.drag([from, [from[0] + 60, from[1] + 60]], { ...FINGER, on: r.find(cls)[0]! });
+		}
+		assert.equal(JSON.stringify(r.strokes[0]!.points), before);
+		assert.equal(r.steps(), 0);
+	});
+	it('a dot moves although its corner handles lie over it', () => {
+		const r = lasso({ strokes: [ink([[200, 200]])] });
+		frame(r, [150, 150], [250, 250]);
+		r.drag([[200, 200], [240, 210]], { on: r.find('role-br')[0]! });
+		at(r.strokes[0]!.points[0], 240, 210);
+	});
+	it('undo in the middle of a drag takes back only the drag, and the page follows the pointer no more', () => {
+		const r = selected();
+		const on = r.find('betternotebook-lasso-box')[0]!;
+		r.down([150, 100], { on });
+		r.move([190, 100], { on });
+		r.undo();
+		at(r.strokes[0]!.points[0], 100, 100);
+		r.move([250, 100], { on: r.canvas });
+		r.up([250, 100], { on: r.canvas });
+		at(r.strokes[0]!.points[0], 100, 100);
+		assert.equal(r.steps(), 0);
+	});
+	it('a finger dragging the selection stops when a second one begins to zoom; what was moved is one step', () => {
+		const r = selected();
+		const on = r.find('betternotebook-lasso-box')[0]!;
+		r.down([150, 100], { ...FINGER, id: 1, on });
+		r.move([170, 100], { ...FINGER, id: 1, on });
+		r.pc.cancelCurrentStroke();
+		r.move([250, 100], { ...FINGER, id: 1, on });
+		r.up([250, 100], { ...FINGER, id: 1, on });
+		at(r.strokes[0]!.points[0], 120, 100);
+		assert.equal(r.steps(), 1);
+	});
+	it('a pen whose lift was lost can draw a new loop', () => {
+		const r = lasso({ strokes: [ink([[100, 100], [200, 100]])] });
+		r.down([400, 400], { id: 1 });
+		r.move([420, 420], { id: 1 });
+		frame(r, [80, 80], [220, 120], { id: 2 });
+		assert.equal(count(r), 1);
 	});
 });

@@ -322,6 +322,8 @@ export interface TranslationDict {
 	shape_opt_fill_opacity: string;
 	shape_opt_fill_opacity_desc: string;
 	shape_opt_lock_desc: string;
+	color_picker_pastel: string;
+	color_picker_classic: string;
 	color_picker_vivid: string;
 	color_picker_title: string;
 	color_picker_eyedropper: string;
@@ -349,6 +351,8 @@ export interface TranslationDict {
 	diag_hint: string;
 	notebook_new_name: string;
 	notebook_name: string;
+	notebook_unreadable: string;
+	notebook_unreadable_desc: string;
 	page_copy_suffix: string;
 	notebook_rename: string;
 	notebook_pick: string;

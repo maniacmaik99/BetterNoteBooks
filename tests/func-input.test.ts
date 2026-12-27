@@ -393,7 +393,7 @@ describe('palm rejection', () => {
 		assert.equal(r.log.radial.length, 0);
 		r.up([100, 100]);
 	});
-	it('a palm next to the pen does not disturb a lasso that is being drawn', { todo: 'BUG: moves and releases of other pointers go into the running lasso' }, () => {
+	it('a palm next to the pen does not disturb a lasso that is being drawn', () => {
 		const { r } = view({ tool: 'lasso', style: { lassoMode: 'rectangle' }, page: { strokes: [lineAt(100, 'a')] } });
 		r.down([50, 50]);
 		r.move([200, 120]);
@@ -403,7 +403,7 @@ describe('palm rejection', () => {
 		r.up([350, 150]);
 		assert.deepEqual(r.lasso.getActiveSelection()?.strokes.map((s) => s.id), ['a']);
 	});
-	it('a palm next to the pen does not move a selection being dragged', { todo: 'BUG: moves of an ignored touch drag the selection' }, () => {
+	it('a palm next to the pen does not move a selection being dragged', () => {
 		const { r } = view({ tool: 'lasso', style: { lassoMode: 'rectangle' }, page: { strokes: [lineAt(100, 'a')] } });
 		r.drag([[50, 50], [350, 150]]);
 		r.down([200, 100]);
@@ -415,7 +415,7 @@ describe('palm rejection', () => {
 		r.up([200, 120]);
 		assert.equal(r.strokes[0]!.points[0]!.y, 120);
 	});
-	it('a palm next to the pen does not pull a shape handle', { todo: 'BUG: a shape handle follows every pointer in the window' }, () => {
+	it('a palm next to the pen does not pull a shape handle', () => {
 		const { r } = view({ page: { strokes: [rectShape(100, 100, 200, 200)] } });
 		r.tap([100, 150], MOUSE);
 		const br = r.find('betternotebook-shape-handle').find((h) => h.dataset.handleId === 'h_corner_2')!;
@@ -429,18 +429,26 @@ describe('palm rejection', () => {
 });
 
 describe('finger and view: one finger does one thing', () => {
-	it('dragging an image with a finger does not also scroll the view', { todo: 'BUG: DRAGGED_BY_FINGER leaves out images, so the view scrolls too' }, () => {
+	it('dragging an image with a finger does not also scroll the view', () => {
 		const { r, scroll } = view({ page: { images: [picture(100, 100)] } });
 		r.drag([[150, 140], [190, 200]], FINGER);
 		assert.ok(r.page.images[0]!.x > 100);
 		assert.deepEqual([scroll.scrollLeft, scroll.scrollTop], [500, 500]);
 	});
-	it('dragging a shape handle with a finger does not also scroll the view', { todo: 'BUG: DRAGGED_BY_FINGER leaves out shape handles, so the view scrolls too' }, () => {
-		const { r, scroll } = view({ page: { strokes: [rectShape(100, 100, 200, 200)] } });
-		r.tap([100, 150], FINGER);
-		const br = r.find('betternotebook-shape-handle').find((h) => h.dataset.handleId === 'h_corner_2')!;
-		r.drag([[200, 200], [240, 260]], { ...FINGER, on: br });
-		assert.deepEqual([scroll.scrollLeft, scroll.scrollTop], [500, 500]);
+	for (const stylusOnly of [false, true]) {
+		it(`dragging a shape handle with a finger does not also scroll the view${stylusOnly ? ', also in "pen only"' : ''}`, () => {
+			const { r, scroll } = view({ stylusOnly, page: { strokes: [rectShape(100, 100, 200, 200)] } });
+			r.pc.showShapeHandles(r.strokes[0]!);
+			const br = r.find('betternotebook-shape-handle').find((h) => h.dataset.handleId === 'h_corner_2')!;
+			r.drag([[200, 200], [240, 260]], { ...FINGER, on: br });
+			assert.deepEqual([scroll.scrollLeft, scroll.scrollTop], [500, 500]);
+		});
+	}
+	it('in stylus-only mode a finger on an image scrolls and moves nothing', () => {
+		const { r, scroll } = view({ stylusOnly: true, page: { images: [picture(100, 100)] } });
+		r.drag([[150, 140], [150, 100]], FINGER);
+		assert.deepEqual([r.page.images[0]!.x, r.page.images[0]!.y], [100, 100]);
+		assert.equal(scroll.scrollTop, 540);
 	});
 	it('a finger beside the page scrolls', () => {
 		const { r, scroll } = view();
@@ -520,7 +528,7 @@ describe('finger long press', () => {
 		r.win.wait(1000);
 		assert.equal(r.log.radial.length, 0);
 	});
-	it('zooming with one finger kept still opens no menu in the middle of the pinch', { todo: 'BUG: the first finger’s long press keeps running, because the second one is ignored before it is counted' }, () => {
+	it('zooming with one finger kept still opens no menu in the middle of the pinch', () => {
 		const { r } = view();
 		r.down([300, 300], finger(2));
 		r.down([500, 300], finger(3));
@@ -556,7 +564,7 @@ describe('finger long press', () => {
 		assert.equal(r.find('betternotebook-tape-bar').length, 1);
 		assert.equal(r.openTapes.size, 0, 'a long press does not uncover');
 	});
-	it('with the eraser it opens the menu without erasing what lies under the finger', { todo: 'BUG: the ink under the resting finger is gone (kept as an undo step)' }, () => {
+	it('with the eraser it opens the menu without erasing what lies under the finger', () => {
 		const r = pageRig({ tool: 'eraser', style: { eraserMode: 'stroke' }, page: { strokes: [lineAt(100, 'a')] } });
 		r.down([200, 100], FINGER);
 		r.win.wait(500);
@@ -652,7 +660,7 @@ describe('radial menu: press, drag, release', () => {
 		assert.equal(m.isOpen(), true);
 		assert.deepEqual(m.got.tools, []);
 	});
-	it('a finger lifted where it pressed near the edge chooses nothing', { todo: 'BUG: the menu moves away from the edge, and lifting in place picks the item now under the finger' }, () => {
+	it('a finger lifted where it pressed near the edge chooses nothing', () => {
 		const m = withMenu();
 		m.r.down([80, 400], FINGER);
 		m.r.win.wait(500);
@@ -1162,7 +1170,7 @@ describe('two fingers', () => {
 		assert.equal(zoom.zoom, 1);
 		r.up([100, 100]);
 	});
-	it('the pen writes at once although two parts of the hand already rest on the page', { todo: 'BUG: the pause after a pinch (150 ms) also blocks the pen, so its first line is lost' }, () => {
+	it('the pen writes at once although two parts of the hand already rest on the page', () => {
 		const { r } = pinch();
 		r.win.wait(400);
 		r.drag([[100, 100], [200, 100]]);
@@ -1185,7 +1193,7 @@ describe('two fingers', () => {
 		r.undo();
 		assert.deepEqual(r.strokes.map((s) => s.id), ['a']);
 	});
-	it('a pinch draws no lasso and selects nothing', { todo: 'BUG: cancelCurrentStroke leaves the finger lasso running, so lifting the fingers selects' }, () => {
+	it('a pinch draws no lasso and selects nothing', () => {
 		const { r } = view({ tool: 'lasso', style: { lassoMode: 'rectangle' }, page: { strokes: [lineAt(420, 'a')] } });
 		r.down([50, 380], finger(2));
 		r.down([350, 480], finger(3));
@@ -1312,14 +1320,18 @@ describe('interrupted gestures', () => {
 });
 
 describe('damaged settings and odd events do no harm', () => {
-	it('unknown or crafted button actions never become a drawing tool', { todo: 'BUG: any text in the settings is taken as the tool and saved with the stroke' }, () => {
-		for (const bad of ['format-disk', '__proto__', '<b>x</b>']) {
-			const r = pageRig({ ink: { penBarrelAction: bad as never, mouseRightAction: bad as never } });
-			r.drag([[100, 100], [200, 100]], BARREL);
-			r.drag([[100, 200], [200, 200]], RIGHT);
-			for (const tool of drawn(r)) assert.equal(tool, 'pen', bad);
-		}
-	});
+	for (const [name, button] of [
+		['right mouse', RIGHT],
+		['pen', BARREL],
+	] as const) {
+		it(`unknown or crafted ${name} button actions never become a drawing tool`, () => {
+			for (const bad of ['format-disk', '__proto__', '<b>x</b>']) {
+				const r = pageRig({ ink: { penBarrelAction: bad as never, mouseRightAction: bad as never } });
+				r.drag([[100, 200], [200, 200]], button);
+				for (const tool of drawn(r)) assert.equal(tool, 'pen', bad);
+			}
+		});
+	}
 	it('missing button settings mean the documented defaults', () => {
 		const r = pageRig({ ink: { penBarrelAction: undefined, penEraserAction: undefined, mouseRightAction: undefined, radialLongPress: undefined }, style: { eraserMode: 'stroke' }, page: { strokes: [lineAt(100, 'a')] } });
 		r.tap([400, 400], BARREL);

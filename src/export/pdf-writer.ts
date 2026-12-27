@@ -64,7 +64,8 @@ interface DrawState {
 /** Compact number without exponent notation (PDF does not know `1e-7`). */
 function num(v: number): string {
 	if (!Number.isFinite(v)) return '0';
-	const s = v.toFixed(3).replace(/\.?0+$/, '');
+	// toFixed itself writes an exponent from 1e21 on
+	const s = Math.max(-1e12, Math.min(1e12, v)).toFixed(3).replace(/\.?0+$/, '');
 	return s === '-0' || s === '' ? '0' : s;
 }
 

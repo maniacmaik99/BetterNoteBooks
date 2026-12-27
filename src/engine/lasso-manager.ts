@@ -23,6 +23,8 @@ import {
 	translateSelectedItems,
 	scaleSelectedItems,
 	duplicateSelectedItems,
+	polygonTester,
+	withoutItems,
 	selectableTexts,
 	textCenterInPolygon,
 	translateTextBox,
@@ -33,6 +35,7 @@ import {
 } from '../utils/lasso-geometry';
 import { rotateSelectedItems } from '../utils/lasso-geometry';
 import { rotateButtonPoint, snapAngle } from '../utils/rotation';
+import { releaseMissed } from './touch-ends';
 import { createRotateButton, placeRotateButton, ROTATE_BUTTON_OFFSET } from './rotate-button';
 import { invalidateStrokeCache, unionRect } from './stroke-renderer';
 import { cloneStroke, cloneImage } from '../utils/clone';
@@ -76,6 +79,8 @@ export interface LassoManagerCallbacks {
 	visibleArea?: () => BoundingBox;
 	/** Frames the selected area as an excerpt for a note. */
 	embedSelection?: (area: BoundingBox) => void;
+	/** A press that must not move the selection (a resting hand, a finger in stylus-only mode). */
+	ignores?: (e: PointerEvent) => boolean;
 }
 
 export interface ActiveLassoSelection {
@@ -130,10 +135,18 @@ export class LassoManager {
 		tapes: PageTape[];
 	} | null = null;
 	private lassoPoints: { x: number; y: number }[] = [];
+	/** The loop as SVG path, extended with each point. */
+	private lassoPath = '';
 	private activeSelection: ActiveLassoSelection | null = null;
 
 	// Current view zoom, to keep menus and handles at the same size on screen
 	private zoom = 1;
+
+	/** Whether the running drag or scaling has opened its undo step (with the first change). */
+	private gestureEditing = false;
+	/** Removes the listeners of a running press on the box or a handle. */
+	private stopPress: (() => void) | null = null;
+	private closeColorPopup: (() => void) | null = null;
 
 	// Drag & Scale temp state
 	private dragLastPt: { x: number; y: number } | null = null;
@@ -143,6 +156,8 @@ export class LassoManager {
 		initialBbox: BoundingBox;
 		initialWidth: number;
 		initialHeight: number;
+		/** Where the corner was grabbed; missing = exactly on it. */
+		grab?: { x: number; y: number };
 	} | null = null;
 	private scaleSnapshot: {
 		strokes: {
@@ -289,13 +304,18 @@ export class LassoManager {
 			{ role: 'bl', x: b.minX, y: b.maxY },
 		];
 
+		// The handles keep their size on screen, so the hit area does too. Inside a tiny
+		// selection it leaves the middle free, or the selection could not be moved
+		let reach = hitRadius / this.zoom;
+		if (this.isPointInsideSelection(x, y, 0)) reach = Math.min(reach, Math.max(b.maxX - b.minX, b.maxY - b.minY) / 3);
+		let nearest: 'tl' | 'tr' | 'br' | 'bl' | null = null;
 		for (const c of corners) {
-			// The handles keep their size on screen, so the hit area does too
-			if (Math.hypot(x - c.x, y - c.y) <= hitRadius / this.zoom) {
-				return c.role;
-			}
+			const distance = Math.hypot(x - c.x, y - c.y);
+			if (distance > reach) continue;
+			reach = distance;
+			nearest = c.role;
 		}
-		return null;
+		return nearest;
 	}
 
 	// ----------------------------------------------------
@@ -306,6 +326,7 @@ export class LassoManager {
 		this.clearSelection();
 		this.isLassoDrawing = true;
 		this.lassoPoints = [{ x, y }];
+		this.lassoPath = `M ${x} ${y}`;
 		this.svgPathEl.classList.remove('is-visible');
 		this.svgRectEl.classList.remove('is-visible');
 	}
@@ -320,6 +341,7 @@ export class LassoManager {
 	public updateDrawing(x: number, y: number, mode: LassoSelectionMode): void {
 		if (!this.isLassoDrawing) return;
 		this.lassoPoints.push({ x, y });
+		this.lassoPath += ` L ${x} ${y}`;
 
 		if (mode === 'rectangle') {
 			if (this.lassoPoints.length >= 2) {
@@ -339,12 +361,7 @@ export class LassoManager {
 		} else {
 			// Freehand
 			if (this.lassoPoints.length >= 2) {
-				let d = `M ${this.lassoPoints[0]!.x} ${this.lassoPoints[0]!.y}`;
-				for (let i = 1; i < this.lassoPoints.length; i++) {
-					const pt = this.lassoPoints[i]!;
-					d += ` L ${pt.x} ${pt.y}`;
-				}
-				this.svgPathEl.setAttribute('d', d);
+				this.svgPathEl.setAttribute('d', this.lassoPath);
 				this.svgPathEl.classList.add('is-visible');
 				this.svgRectEl.classList.remove('is-visible');
 			}
@@ -407,12 +424,14 @@ export class LassoManager {
 			rectBounds = { minX, minY, maxX, maxY };
 		}
 
+		const inLoop = polygonTester(this.lassoPoints);
+
 		// Filter matching strokes
 		const candidateStrokes = this.page.strokes.filter((s) =>
 			doesStrokeMatchFilter(s, filter),
 		);
 		const selectedStrokes = candidateStrokes.filter((s) =>
-			isStrokeSelectedByLasso(s, this.lassoPoints, mode, rectBounds),
+			isStrokeSelectedByLasso(s, this.lassoPoints, mode, rectBounds, inLoop),
 		);
 
 		// Filter matching images
@@ -420,7 +439,7 @@ export class LassoManager {
 			doesImageMatchFilter(img, filter),
 		);
 		const selectedImages = candidateImages.filter((img) =>
-			isImageSelectedByLasso(img, this.lassoPoints, mode, rectBounds),
+			isImageSelectedByLasso(img, this.lassoPoints, mode, rectBounds, inLoop),
 		);
 
 		// Text boxes: the centre must lie inside. The filter has no text
@@ -441,7 +460,7 @@ export class LassoManager {
 
 		// A strip counts like a stroke; what is written on it comes along
 		const selectedTapes = filter.all || filter.tapes !== false
-			? (this.page.tapes ?? []).filter((t) => isStrokeSelectedByLasso(tapeBody(t), this.lassoPoints, mode, rectBounds))
+			? (this.page.tapes ?? []).filter((t) => isStrokeSelectedByLasso(tapeBody(t), this.lassoPoints, mode, rectBounds, inLoop))
 			: [];
 
 		this.lassoPoints = [];
@@ -481,10 +500,30 @@ export class LassoManager {
 		});
 	}
 
-	public startDragging(x: number, y: number): void {
-		if (!this.activeSelection) return;
+	/** Opens the undo step with the first change, so a tap leaves none. */
+	private beginGestureEdit(): void {
+		if (this.gestureEditing) return;
+		this.gestureEditing = true;
 		this.callbacks.beginEdit();
 		this.detachSelection();
+	}
+
+	private endGestureEdit(): void {
+		if (!this.gestureEditing) return;
+		this.gestureEditing = false;
+		this.callbacks.endEdit();
+	}
+
+	/** Ends a running drag, scaling or turn; what was changed so far stays as one step. */
+	public finishGesture(): void {
+		this.stopPress?.();
+		this.finishDragging();
+		this.finishScaling();
+		this.finishRotating();
+	}
+
+	public startDragging(x: number, y: number): void {
+		if (!this.activeSelection) return;
 		this.isDraggingSelection = true;
 		this.dragLastPt = { x, y };
 		if (this.selectionBoxEl) {
@@ -499,6 +538,7 @@ export class LassoManager {
 		this.dragLastPt = { x, y };
 
 		if (dx === 0 && dy === 0) return;
+		this.beginGestureEdit();
 
 		const before = { ...this.activeSelection.bbox };
 		translateSelectedItems(
@@ -538,13 +578,11 @@ export class LassoManager {
 		}
 		this.recalculateBoundingBox();
 		this.updateSelectionBoxPosition();
-		this.callbacks.endEdit();
+		this.endGestureEdit();
 	}
 
-	public startScaling(handleRole: 'tl' | 'tr' | 'br' | 'bl'): void {
+	public startScaling(handleRole: 'tl' | 'tr' | 'br' | 'bl', grab?: { x: number; y: number }): void {
 		if (!this.activeSelection) return;
-		this.callbacks.beginEdit();
-		this.detachSelection();
 		this.isScalingSelection = true;
 		const b = this.activeSelection.bbox;
 
@@ -570,6 +608,7 @@ export class LassoManager {
 			initialBbox: { ...b },
 			initialWidth: Math.max(10, b.maxX - b.minX),
 			initialHeight: Math.max(10, b.maxY - b.minY),
+			grab,
 		};
 
 		this.scaleSnapshot = {
@@ -600,7 +639,14 @@ export class LassoManager {
 	public updateScaling(x: number, y: number): void {
 		if (!this.isScalingSelection || !this.scaleState || !this.activeSelection || !this.scaleSnapshot) return;
 
-		const { anchor, initialWidth, initialHeight } = this.scaleState;
+		const { anchor, initialWidth, initialHeight, initialBbox: b, handleRole, grab } = this.scaleState;
+		if (grab) {
+			if (!this.gestureEditing && x === grab.x && y === grab.y) return;
+			// A corner taken off its centre does not jump to the pointer
+			x += (handleRole === 'tl' || handleRole === 'bl' ? b.minX : b.maxX) - grab.x;
+			y += (handleRole === 'tl' || handleRole === 'tr' ? b.minY : b.maxY) - grab.y;
+		}
+		this.beginGestureEdit();
 		const before = { ...this.activeSelection.bbox };
 		const currentDistX = Math.abs(x - anchor.x);
 		const currentDistY = Math.abs(y - anchor.y);
@@ -745,7 +791,7 @@ export class LassoManager {
 		this.scaleSnapshot = null;
 		this.recalculateBoundingBox();
 		this.updateSelectionBoxPosition();
-		this.callbacks.endEdit();
+		this.endGestureEdit();
 	}
 
 	private recalculateBoundingBox(): void {
@@ -762,16 +808,9 @@ export class LassoManager {
 
 	public clearSelection(): void {
 		// Never leave an undo step open when the selection goes away mid-gesture
-		if (this.isDraggingSelection || this.isScalingSelection) {
-			this.callbacks.endEdit();
-		}
+		this.finishGesture();
 		this.clearSelectionBoxDOM();
 		this.activeSelection = null;
-		this.isDraggingSelection = false;
-		this.isScalingSelection = false;
-		this.dragLastPt = null;
-		this.scaleState = null;
-		this.scaleSnapshot = null;
 	}
 
 	private renderSelectionUI(): void {
@@ -783,48 +822,7 @@ export class LassoManager {
 			cls: 'betternotebook-lasso-box',
 		});
 
-		this.selectionBoxEl.addEventListener('pointerdown', (e: PointerEvent) => {
-			if (e.button !== 0 && e.pointerType === 'mouse') return;
-			e.stopPropagation();
-			e.preventDefault();
-
-			const pt = this.callbacks.getCanvasPoint(e);
-			this.startDragging(pt.x, pt.y);
-
-			try {
-				this.selectionBoxEl?.setPointerCapture(e.pointerId);
-			} catch {
-				// Ignore capture error
-			}
-
-			const onMove = (moveEv: PointerEvent) => {
-				if (!this.isDraggingSelection) return;
-				const currentPt = this.callbacks.getCanvasPoint(moveEv);
-				this.updateDragging(currentPt.x, currentPt.y);
-			};
-
-			const onUp = (upEv: PointerEvent) => {
-				try {
-					this.selectionBoxEl?.releasePointerCapture(upEv.pointerId);
-				} catch {
-					// Ignore release error
-				}
-				window.removeEventListener('pointermove', onMove);
-				window.removeEventListener('pointerup', onUp);
-				window.removeEventListener('pointercancel', onUp);
-				this.selectionBoxEl?.removeEventListener('pointermove', onMove);
-				this.selectionBoxEl?.removeEventListener('pointerup', onUp);
-				this.selectionBoxEl?.removeEventListener('pointercancel', onUp);
-				this.finishDragging();
-			};
-
-			window.addEventListener('pointermove', onMove);
-			window.addEventListener('pointerup', onUp);
-			window.addEventListener('pointercancel', onUp);
-			this.selectionBoxEl?.addEventListener('pointermove', onMove);
-			this.selectionBoxEl?.addEventListener('pointerup', onUp);
-			this.selectionBoxEl?.addEventListener('pointercancel', onUp);
-		});
+		this.selectionBoxEl.addEventListener('pointerdown', (e: PointerEvent) => this.onPress(e, null));
 
 		// 4 Corner Handles
 		const handleRoles: ('tl' | 'tr' | 'br' | 'bl')[] = ['tl', 'tr', 'br', 'bl'];
@@ -835,52 +833,13 @@ export class LassoManager {
 			});
 			this.handlesElMap.set(role, hEl);
 
-			hEl.addEventListener('pointerdown', (e: PointerEvent) => {
-				if (e.button !== 0 && e.pointerType === 'mouse') return;
-				e.stopPropagation();
-				e.preventDefault();
-
-				this.startScaling(role);
-
-				try {
-					hEl.setPointerCapture(e.pointerId);
-				} catch {
-					// Ignore capture error
-				}
-
-				const onMove = (moveEv: PointerEvent) => {
-					if (!this.isScalingSelection) return;
-					const currentPt = this.callbacks.getCanvasPoint(moveEv);
-					this.updateScaling(currentPt.x, currentPt.y);
-				};
-
-				const onUp = (upEv: PointerEvent) => {
-					try {
-						hEl.releasePointerCapture(upEv.pointerId);
-					} catch {
-						// Ignore release error
-					}
-					window.removeEventListener('pointermove', onMove);
-					window.removeEventListener('pointerup', onUp);
-					window.removeEventListener('pointercancel', onUp);
-					hEl.removeEventListener('pointermove', onMove);
-					hEl.removeEventListener('pointerup', onUp);
-					hEl.removeEventListener('pointercancel', onUp);
-					this.finishScaling();
-				};
-
-				window.addEventListener('pointermove', onMove);
-				window.addEventListener('pointerup', onUp);
-				window.addEventListener('pointercancel', onUp);
-				hEl.addEventListener('pointermove', onMove);
-				hEl.addEventListener('pointerup', onUp);
-				hEl.addEventListener('pointercancel', onUp);
-			});
+			hEl.addEventListener('pointerdown', (e: PointerEvent) => this.onPress(e, role));
 		}
 
 		// Rotate button, centred above the box
 		this.rotateButtonEl = createRotateButton(this.overlayEl, {
 			toPage: (e) => this.callbacks.getCanvasPoint(e),
+			ignores: (e) => this.callbacks.ignores?.(e) ?? false,
 			center: () => this.rotateState?.center ?? this.selectionCenter(),
 			begin: () => this.startRotating(),
 			turn: (delta) => this.updateRotating(delta),
@@ -894,7 +853,67 @@ export class LassoManager {
 		this.updateSelectionBoxPosition();
 	}
 
+	/** A press on the box (role null) or on a corner handle drags or scales until this pointer lets go. */
+	private onPress(e: PointerEvent, role: 'tl' | 'tr' | 'br' | 'bl' | null): void {
+		if (e.button !== 0 && e.pointerType === 'mouse') return;
+		if (this.callbacks.ignores?.(e)) return;
+		e.stopPropagation();
+		e.preventDefault();
+		if (this.isDraggingSelection || this.isScalingSelection || this.isRotatingSelection) {
+			// A second finger or the hand leaves the drag alone; the pen takes over
+			if (e.pointerType !== 'pen') return;
+			this.finishGesture();
+		}
+
+		const el = e.currentTarget as HTMLElement;
+		const at = this.callbacks.getCanvasPoint(e);
+		// The handles of a tiny selection cover all of it: its middle still moves it
+		const inMiddle = this.isPointInsideSelection(at.x, at.y, 0) && !this.hitTestCornerHandle(at.x, at.y, 16);
+		if (role && !inMiddle) this.startScaling(role, at);
+		else this.startDragging(at.x, at.y);
+
+		try {
+			el.setPointerCapture(e.pointerId);
+		} catch {
+			// Ignore capture error
+		}
+
+		const win = this.pageEl.ownerDocument.defaultView ?? window;
+		const onMove = (ev: PointerEvent) => {
+			if (ev.pointerId !== e.pointerId) return;
+			if (releaseMissed(ev)) {
+				onUp(ev);
+				return;
+			}
+			const p = this.callbacks.getCanvasPoint(ev);
+			this.updateDragging(p.x, p.y);
+			this.updateScaling(p.x, p.y);
+		};
+		const onUp = (ev: PointerEvent) => {
+			if (ev.pointerId !== e.pointerId) return;
+			this.stopPress?.();
+			try {
+				el.releasePointerCapture(ev.pointerId);
+			} catch {
+				// Ignore release error
+			}
+			this.finishDragging();
+			this.finishScaling();
+		};
+		this.stopPress?.();
+		win.addEventListener('pointermove', onMove);
+		win.addEventListener('pointerup', onUp);
+		win.addEventListener('pointercancel', onUp);
+		this.stopPress = () => {
+			this.stopPress = null;
+			win.removeEventListener('pointermove', onMove);
+			win.removeEventListener('pointerup', onUp);
+			win.removeEventListener('pointercancel', onUp);
+		};
+	}
+
 	private clearSelectionBoxDOM(): void {
+		this.closeColorPopup?.();
 		if (this.selectionBoxEl) {
 			this.selectionBoxEl.remove();
 			this.selectionBoxEl = null;
@@ -1061,7 +1080,9 @@ export class LassoManager {
 		if (!this.activeSelection) return;
 
 		// Create quick popup menu of palette colors
-		const colors = (this.onlyTapes() ? this.callbacks.getTapeColors?.() : this.callbacks.getColors?.()) || DEFAULT_PALETTE_COLORS;
+		const own = this.onlyTapes() ? this.callbacks.getTapeColors?.() : this.callbacks.getColors?.();
+		const colors = own?.length ? own : DEFAULT_PALETTE_COLORS;
+		this.closeColorPopup?.();
 		const popup = this.overlayEl.createDiv({
 			cls: 'betternotebook-lasso-color-popup',
 		});
@@ -1082,19 +1103,21 @@ export class LassoManager {
 			swatch.addEventListener('click', (e) => {
 				e.stopPropagation();
 				this.applyColorToSelection(color);
-				popup.remove();
+				this.closeColorPopup?.();
 			});
 		});
 
 		// Close popup when tapping outside
 		const onOutside = (e: MouseEvent) => {
-			if (!popup.contains(e.target as Node)) {
-				popup.remove();
-				win.removeEventListener('pointerdown', onOutside, true);
-			}
+			if (!popup.contains(e.target as Node)) this.closeColorPopup?.();
 		};
 		const win = this.pageEl.ownerDocument.defaultView ?? window;
 		win.addEventListener('pointerdown', onOutside, true);
+		this.closeColorPopup = () => {
+			this.closeColorPopup = null;
+			popup.remove();
+			win.removeEventListener('pointerdown', onOutside, true);
+		};
 	}
 
 	/** Whether the selection is study tape and nothing else. */
@@ -1104,11 +1127,13 @@ export class LassoManager {
 	}
 
 	private applyColorToSelection(color: string): void {
-		if (!this.activeSelection) return;
+		const sel = this.activeSelection;
+		// Pictures have no colour
+		if (!sel || (sel.strokes.length + sel.texts.length === 0 && !this.onlyTapes())) return;
 		this.callbacks.beginEdit();
 		this.detachSelection();
 
-		for (const stroke of this.activeSelection.strokes) {
+		for (const stroke of sel.strokes) {
 			stroke.style.color = color;
 			if (stroke.shape) {
 				if (stroke.shape.hasFill) {
@@ -1116,11 +1141,11 @@ export class LassoManager {
 				}
 			}
 		}
-		this.replaceSelectedTexts(this.activeSelection.texts.map((t) => recolorTextBox(t, color)));
+		this.replaceSelectedTexts(sel.texts.map((t) => recolorTextBox(t, color)));
 		// Together with other things the colour is a pen colour: strips keep their own
-		if (this.onlyTapes()) this.replaceSelectedTapes(this.activeSelection.tapes.map((t) => recolorTape(t, color)));
+		if (this.onlyTapes()) this.replaceSelectedTapes(sel.tapes.map((t) => recolorTape(t, color)));
 
-		this.callbacks.requestRedraw(this.activeSelection.bbox);
+		this.callbacks.requestRedraw(sel.bbox);
 		this.callbacks.endEdit();
 		new Notice(t('lasso_color_applied'), 1500);
 	}
@@ -1190,23 +1215,19 @@ export class LassoManager {
 	public deleteSelection(): void {
 		if (!this.activeSelection) return;
 
-		const strokeIds = new Set(this.activeSelection.strokes.map((s) => s.id));
-		const imageIds = new Set(this.activeSelection.images.map((i) => i.id));
-		const textIds = new Set(this.activeSelection.texts.map((t) => t.id));
-		const tapeIds = new Set(this.activeSelection.tapes.map((t) => t.id));
-
+		const { strokes, images, texts, tapes } = this.activeSelection;
 		const bounds = { ...this.activeSelection.bbox };
 
 		this.callbacks.beginEdit();
-		this.page.strokes = this.page.strokes.filter((s) => !strokeIds.has(s.id));
-		this.page.images = this.page.images.filter((i) => !imageIds.has(i.id));
-		if (textIds.size && this.page.texts) this.page.texts = this.page.texts.filter((t) => !textIds.has(t.id));
-		if (tapeIds.size && this.page.tapes) this.page.tapes = this.page.tapes.filter((t) => !tapeIds.has(t.id));
+		this.page.strokes = withoutItems(this.page.strokes, strokes);
+		this.page.images = withoutItems(this.page.images, images);
+		if (texts.length && this.page.texts) this.page.texts = withoutItems(this.page.texts, texts);
+		if (tapes.length && this.page.tapes) this.page.tapes = withoutItems(this.page.tapes, tapes);
 		this.callbacks.endEdit();
 
 		this.clearSelection();
 		this.callbacks.renderImages();
-		if (tapeIds.size) this.callbacks.renderTapes?.();
+		if (tapes.length) this.callbacks.renderTapes?.();
 		this.callbacks.requestRedraw(bounds);
 		new Notice(t('lasso_deleted_notice'), 1500);
 	}

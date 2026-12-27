@@ -454,7 +454,7 @@ describe('a notebook with many pages', () => {
 		assert.deepEqual(n.inMemory(), [1]);
 		assert.ok(inkCalls(n.canvasOf(1)).length > 0);
 	});
-	it('pages that were replaced are no longer watched, so the browser can free them', { todo: 'BUG: renderAllPages destroys page canvases without unobserve; reload, duplicate and undo leave the old pages in the IntersectionObserver' }, async () => {
+	it('pages that were replaced are no longer watched, so the browser can free them', async () => {
 		const n = await openView({ text: notebookFile(3) });
 		const old = [...n.v.pageCanvases.values()].map((pc) => pc.pageEl as unknown as RigElement);
 		await n.sync(notebookFile(3, (p) => (p[0]!.title = 'x')));
@@ -523,7 +523,7 @@ describe('a sync replaces the file while the notebook is open', () => {
 		assert.equal(n.v.activePageId, 'page-3');
 		assert.deepEqual(n.root.findAll('betternotebook-page-card').filter((c) => c.hasClass('is-active')).map((c) => c.attrs.get('data-page-id')), ['page-3']);
 	});
-	it('the page counter shows pages the other device added', { todo: 'BUG: setViewData does not update the page indicator; it keeps the old total until the current page changes' }, async () => {
+	it('the page counter shows pages the other device added', async () => {
 		const n = await openView({ text: notebookFile(2) });
 		n.show(0);
 		await n.sync(notebookFile(5));
@@ -711,7 +711,7 @@ describe('saving while working', () => {
 		assert.equal(again.disk.writes, 0);
 		assert.equal(again.disk.text, seen);
 	});
-	it('only looking at a notebook whose strokes have no stored frame does not rewrite it', { todo: 'BUG: PageCanvas.strokeBounds stores the frame it computes for drawing in the stroke itself, so it is saved: just viewing changes the file' }, async () => {
+	it('only looking at a notebook whose strokes have no stored frame does not rewrite it', async () => {
 		const n = await openView({ text: notebookFile(1) });
 		n.show(0);
 		await n.close();
@@ -898,7 +898,7 @@ describe('adding, removing and undoing pages', () => {
 			assert.equal(n.root.findAll('betternotebook-bottom-add-container').length, 1);
 		}
 	});
-	it('undoing a new page marks a page that is still there', { todo: 'BUG: applyHistory does not call sidebar.setActivePageId, so no page is marked after undoing the current page' }, async () => {
+	it('undoing a new page marks a page that is still there', async () => {
 		const n = await openView({ text: notebookFile(2) });
 		n.view.addNewPage();
 		n.v.historyStep(false);
@@ -1206,7 +1206,7 @@ describe('a release that never arrives', () => {
 		assert.equal(r.strokes.length, 1);
 		assert.equal(r.strokes[0]!.points[0]!.y, 300);
 	});
-	it('a pen line left hanging does not stop the next pen line', { todo: 'BUG: onPointerDown ignores every pen press while a pen stroke is open, also of a new pointer; after one lost release the pen is dead until the window loses focus' }, () => {
+	it('a pen line left hanging does not stop the next pen line', () => {
 		const r = pageRig();
 		r.down([10, 10], { id: 1 });
 		r.move([50, 50], { id: 1 });
@@ -1259,7 +1259,7 @@ describe('a release that never arrives', () => {
 		}],
 	];
 	for (const [name, setup] of HOVER) {
-		it(`${name} does not follow the mouse once its button is up`, { todo: 'BUG: drags on pictures, selections and shapes ignore that a move reports no pressed button; after a lost release the object sticks to the mouse' }, () => {
+		it(`${name} does not follow the mouse once its button is up`, () => {
 			const { el, from, state } = setup();
 			dragWithoutRelease(el, from, [from[0] + 40, from[1] + 40]);
 			const dropped = state();
@@ -1357,7 +1357,7 @@ describe('a notebook in a popout window', () => {
 			assert.equal(p.isOpen(), false);
 		}
 	});
-	it('a press beside the tool options closes them', { todo: 'BUG: tool-popovers.ts and lasso-popover.ts listen on the global window; in a popout window outside presses never arrive there' }, () => {
+	it('a press beside the tool options closes them', () => {
 		popout();
 		const p = penOptions(body.createDiv());
 		p.open();
@@ -1365,7 +1365,7 @@ describe('a notebook in a popout window', () => {
 		dispatch(body, 'pointerdown');
 		assert.equal(p.isOpen(), false);
 	});
-	it('Escape closes the lasso options', { todo: 'BUG: tool-popovers.ts and lasso-popover.ts listen on the global window; in a popout window Escape never arrives there' }, () => {
+	it('Escape closes the lasso options', () => {
 		popout();
 		const p = new LassoPopover({ anchorEl: body.createDiv(), currentStyle: { lassoFilter: { ...DEFAULT_LASSO_FILTER } }, clipsShown: true, onClose() {} } as never);
 		p.open();
@@ -1373,7 +1373,7 @@ describe('a notebook in a popout window', () => {
 		dispatch(body, 'keydown', { key: 'Escape' });
 		assert.equal(p.isOpen(), false);
 	});
-	it('the tool options stay inside a small window', { todo: 'BUG: updatePosition measures the global window, not the one the options are in' }, () => {
+	it('the tool options stay inside a small window', () => {
 		popout();
 		win.innerWidth = 600;
 		const anchor = body.createDiv();
@@ -1394,7 +1394,7 @@ describe('a notebook in a popout window', () => {
 		assert.equal(menu.isOpen(), false);
 		assert.equal(win.listenerCount(), before);
 	});
-	it('swiping along the colours scrolls them', { todo: 'BUG: DrawingView registers the swipe on the global window (onOpen), so it does nothing in a popout window' }, async () => {
+	it('swiping along the colours scrolls them', async () => {
 		popout();
 		const n = await openView();
 		const strip = (n.view as unknown as { colorSliderViewportEl: RigElement }).colorSliderViewportEl;
@@ -1402,7 +1402,7 @@ describe('a notebook in a popout window', () => {
 		dispatch(strip, 'pointermove', { clientX: 60 });
 		assert.equal(strip.scrollLeft, 40);
 	});
-	it('a page moved to another window leaves no listener in the old one when it closes', { todo: 'BUG: PageCanvas removes its window listeners from the window it is in now; after "Move to new window" those in the old window stay and keep the page alive' }, () => {
+	it('a page moved to another window leaves no listener in the old one when it closes', () => {
 		const r = pageRig();
 		const old = r.win;
 		const getter = Object.getOwnPropertyDescriptor(RigElement.prototype, 'ownerDocument')!;
@@ -1842,7 +1842,7 @@ describe('pages shown in notes', () => {
 		x.e.onunload();
 		assert.deepEqual([x.canvas.width, x.canvas.height, x.io.seen.size, x.ro.seen.size], [0, 0, 0, 0]);
 	});
-	it('a note closed while its page is still loading does not take memory afterwards', { todo: 'BUG: loadFile does not notice onunload; it draws into the freed canvas and keeps picture URLs' }, async () => {
+	it('a note closed while its page is still loading does not take memory afterwards', async () => {
 		const n = note();
 		const x = await n.embed('#1', false);
 		x.see();

@@ -118,7 +118,7 @@ describe('NotebookEngine', () => {
 		});
 		const img: PageImage = {
 			id: 'img_ser',
-			src: 'resource://vault/image.png',
+			src: 'app://local/vault/image.png',
 			x: 100,
 			y: 150,
 			width: 200,
@@ -136,7 +136,7 @@ describe('NotebookEngine', () => {
 		assert.equal(restoredP1.strokes[0]?.id, 'strk_ser');
 		assert.equal(restoredP1.strokes[0]?.points.length, 2);
 		assert.equal(restoredP1.images.length, 1);
-		assert.equal(restoredP1.images[0]?.src, 'resource://vault/image.png');
+		assert.equal(restoredP1.images[0]?.src, 'app://local/vault/image.png');
 	});
 
 	it('throws on corrupted or invalid json input in deserialize', () => {

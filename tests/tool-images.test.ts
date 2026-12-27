@@ -229,7 +229,7 @@ describe('pictures: moving', () => {
 		r.drag([[150, 140], [190, 160]], MOUSE);
 		assert.equal(r.log.changed, 1);
 	});
-	it('a finger that joins a running drag does not switch off undo for the rest of the session', { todo: 'BUG: the second press forgets the open edit, no later change can be undone' }, () => {
+	it('a finger that joins a running drag does not switch off undo for the rest of the session', () => {
 		const r = one({ width: 300, height: 300 });
 		const on = wrapper(r);
 		r.down([150, 150], { ...FINGER, id: 1, on });
@@ -241,7 +241,7 @@ describe('pictures: moving', () => {
 		r.drag([[500, 600], [600, 600]]);
 		assert.ok(r.steps() >= 1, 'the new stroke can be undone');
 	});
-	it('zooming with two fingers on a picture does not move it', { todo: 'BUG: a pinch that begins on a picture drags it' }, () => {
+	it('zooming with two fingers on a picture does not move it', () => {
 		const r = one({ width: 300, height: 300 });
 		const on = wrapper(r);
 		r.down([150, 150], { ...FINGER, id: 1, on });
@@ -256,18 +256,39 @@ describe('pictures: moving', () => {
 		r.up([340, 340], { ...FINGER, id: 2, on });
 		assert.deepEqual(place(r), [100, 100]);
 	});
-	it('a resting hand does not push a picture away', { todo: 'BUG: pictures do not ask whether a touch is a resting hand' }, () => {
+	it('a resting hand does not push a picture away', () => {
 		const r = one();
 		r.log.ignored.add(1);
 		r.drag([[150, 140], [190, 160]], FINGER);
 		assert.deepEqual(place(r), [100, 100]);
 	});
-	it('a wobbly right click opens the menu without moving the picture', { todo: 'BUG: the right mouse button drags pictures' }, () => {
+	it('a wobbly right click opens the menu without moving the picture', () => {
 		const r = one();
 		r.drag([[150, 140], [164, 146]], { ...MOUSE, button: 2, buttons: 2 });
 		assert.deepEqual(place(r), [100, 100]);
 	});
-	it('a finger that drags a picture does not scroll the notebook as well', { todo: 'BUG: the view pans while a finger drags a picture (zoom-controller DRAGGED_BY_FINGER)' }, () => {
+	it('in stylus-only mode a finger does not move or resize a picture (it scrolls), but resting it opens the bar', () => {
+		const r = pageRig({ stylusOnly: true, page: { images: [picture(100, 100)] } });
+		r.drag([[150, 140], [190, 160]], FINGER);
+		r.drag([[200, 180], [260, 230]], { ...FINGER, on: r.find('betternotebook-image-resize-handle')[0]! });
+		assert.deepEqual([r.page.images[0]!.x, r.page.images[0]!.y, r.page.images[0]!.width], [100, 100, 100]);
+		r.down([150, 140], FINGER);
+		r.win.wait(600);
+		r.up([150, 140], FINGER);
+		assert.equal(r.find('betternotebook-shape-floating-bar').length, 1);
+	});
+	it('a palm that lands while the pen drags a picture does not end the drag', () => {
+		const r = one();
+		r.tap([600, 600], FINGER);
+		r.down([150, 140]);
+		r.move([180, 140]);
+		r.log.ignored.add(7);
+		r.down([400, 600], { ...FINGER, id: 7, on: r.canvas });
+		r.move([190, 160]);
+		r.up([190, 160]);
+		assert.deepEqual(place(r), [140, 120]);
+	});
+	it('a finger that drags a picture does not scroll the notebook as well', () => {
 		const r = one();
 		const scroller = r.pageEl.parent as RigElement & { scrollTop: number };
 		resetPenActivity();
@@ -765,7 +786,7 @@ describe('pictures: adding and deleting', () => {
 		r.click(part(r, 'delete-btn'));
 		assert.equal(r.strokes.length, 1);
 	});
-	it('deleting does not delete another picture with the same id', { todo: 'BUG: delete goes by id, a damaged notebook with double ids loses the other picture' }, () => {
+	it('deleting does not delete another picture with the same id', () => {
 		const r = page([picture(100, 100, 100, 80, { id: 'x' }), picture(400, 400, 100, 80, { id: 'x' })]);
 		r.click(part(r, 'delete-btn'));
 		assert.equal(r.page.images.length, 1);
@@ -1360,12 +1381,12 @@ describe('pictures: stored as files in the vault', () => {
 		assert.equal(await f.externalize(d, 'A.bnp', 'A'), false);
 		assert.deepEqual(v.asked, []);
 	});
-	it('a kind named like a built-in property is no picture either', { todo: 'BUG: "data:constructor,…" is written with a nonsense file ending' }, async () => {
+	it('a kind named like a built-in property is no picture either', async () => {
 		const v = vault();
 		await new ImageFiles(v.app).externalize(doc(['data:constructor,1', 'data:__proto__,1', 'data:toString,1'].map((src) => pic({ src }))), 'A.bnp', 'A');
 		assert.deepEqual(v.asked, []);
 	});
-	it('one picture with damaged data does not keep the others from being stored', { todo: 'BUG: a broken %-code throws out of externalize, every later picture is skipped on each save' }, async () => {
+	it('one picture with damaged data does not keep the others from being stored', async () => {
 		const v = vault();
 		const d = doc([pic({ src: 'data:image/svg+xml,%' }), pic({})]);
 		await new ImageFiles(v.app).externalize(d, 'A.bnp', 'A').catch(() => undefined);
@@ -1395,10 +1416,10 @@ describe('pictures: damaged and hostile notebooks', () => {
 	it('a picture without data opens as an empty place, not as an error', () => {
 		assert.deepEqual(open([{ id: 'a' }, { id: 'b', src: 5 }, { id: 'c', src: null }]).images.map((i) => i.src), ['', '', '']);
 	});
-	it('an empty entry in the picture list does not keep the notebook from opening', { todo: 'BUG: a null in images makes the whole notebook unreadable' }, () => {
+	it('an empty entry in the picture list does not keep the notebook from opening', () => {
 		assert.doesNotThrow(() => open([null, { id: 'a', src: '' }]));
 	});
-	it('a picture list that is no list does not keep the notebook from opening', { todo: 'BUG: images: {} or a number throws on open' }, () => {
+	it('a picture list that is no list does not keep the notebook from opening', () => {
 		for (const bad of [{}, 7, true]) assert.doesNotThrow(() => open(bad));
 	});
 	for (const [name, v] of [['NaN', NaN], ['Infinity', Infinity], ['1e308', 1e308], ['a negative size', -500]] as const) {
@@ -1421,7 +1442,7 @@ describe('pictures: damaged and hostile notebooks', () => {
 		assert.equal(img(r).isLocked, true);
 		assert.ok(r.pageEl.querySelectorAll('*').every((e) => e.tag !== 'img' && !e.textContent.includes('onerror')));
 	});
-	it('a picture address in a crafted notebook is not fetched from the internet', { todo: 'BUG: src "https://…" is loaded, although the plugin promises to work offline' }, () => {
+	it('a picture address in a crafted notebook is not fetched from the internet', () => {
 		const r = page([]);
 		const asked: string[] = [];
 		g.Image = class { dataset = {}; complete = false; naturalWidth = 0; set src(v: string) { asked.push(v); } };
@@ -1430,6 +1451,22 @@ describe('pictures: damaged and hostile notebooks', () => {
 		r.pc.redrawAll();
 		r.win.frame();
 		assert.deepEqual(asked, []);
+	});
+	it('the page asks for no address outside the device, however it is written, but still for vault files', () => {
+		const asked: string[] = [];
+		const outside = ['https://evil.example/a.png', ' https://evil.example/a.png', '//evil.example/a.png', '\\\\evil.example\\a.png', 'ht\ntps://evil.example/a.png', 'http://localhost/other', 'file:///etc/passwd'];
+		const inside = ['data:image/png;base64,AAAA', 'blob:app://obsidian.md/1', 'app://x/pic.png', 'capacitor://localhost/_capacitor_file_/a.png', 'http://localhost/_capacitor_file_/a.png'];
+		const draw = (list: string[]) => {
+			asked.length = 0;
+			const r = page([]);
+			g.Image = class { dataset = {}; complete = false; naturalWidth = 0; set src(v: string) { asked.push(v); } };
+			for (const src of list) r.pc.addImage(picture(100, 100, 50, 50, { src }));
+			r.pc.redrawAll();
+			r.win.frame();
+			return asked.slice();
+		};
+		assert.deepEqual(draw(outside), []);
+		assert.deepEqual([...new Set(draw(inside))].sort(), inside.slice().sort());
 	});
 	it('2000 pictures on one page are shown and one of them moves without a freeze', () => {
 		const r = page(Array.from({ length: 2000 }, (_, i) => picture(i % 700, i % 1000, 20, 20)));

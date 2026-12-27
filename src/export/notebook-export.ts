@@ -72,7 +72,7 @@ export async function exportPages(app: App, notebook: TFile, options: ExportOpti
 			const pictures = usesPdf ? await unreadablePdfs(options.pages, read) : new Set<string>();
 			let data = await buildPdf(app, notebook.basename, images, options, pictures);
 			// PDF pages: the original page goes under the annotations
-			if (usesPdf) data = await mergeWithOriginals(data, options.pages, read);
+			if (usesPdf) data = await mergeWithOriginals(data, options.pages, read, true);
 			await target.write(`${exportName(notebook, options)}.pdf`, toArrayBuffer(data));
 			return;
 		}
@@ -263,11 +263,13 @@ class ExportImages {
 	}
 
 	forPdf(img: PageImage, shownWidth: number): Promise<PdfImage | null> {
-		const key = img.vaultPath ?? img.src;
+		const isSvg = /\.svg$/i.test(img.vaultPath ?? '') || img.src.startsWith('data:image/svg');
+		// A vector picture is drawn for the size it is shown at, so each size is its own picture
+		const width = Math.min(shownWidth * 3, MAX_EXPORT_SIDE);
+		const key = (img.vaultPath ?? img.src) + (isSvg ? `@${width}` : '');
 		let image = this.encoded.get(key);
 		if (!image) {
-			const isSvg = /\.svg$/i.test(img.vaultPath ?? '') || img.src.startsWith('data:image/svg');
-			image = this.element(img).then((el) => (el ? encodeImage(el, isSvg ? shownWidth * 3 : el.naturalWidth) : null));
+			image = this.element(img).then((el) => (el ? encodeImage(el, isSvg ? width : el.naturalWidth) : null));
 			this.encoded.set(key, image);
 		}
 		return image;
@@ -280,11 +282,16 @@ class ExportImages {
 	private async load(img: PageImage): Promise<HTMLImageElement | null> {
 		const file = img.vaultPath ? this.app.vault.getAbstractFileByPath(img.vaultPath) : null;
 		if (file instanceof TFile) {
-			const data = await this.app.vault.readBinary(file);
-			const url = URL.createObjectURL(new Blob([data], { type: mimeForExtension(file.extension) }));
-			this.urls.push(url);
-			const el = await loadElement(url);
-			if (el) return el;
+			try {
+				const data = await this.app.vault.readBinary(file);
+				const url = URL.createObjectURL(new Blob([data], { type: mimeForExtension(file.extension) }));
+				this.urls.push(url);
+				const el = await loadElement(url);
+				if (el) return el;
+			} catch (err) {
+				// E.g. not downloaded yet: use the copy in memory
+				console.error('BetterNoteBooks: could not read image file', file.path, err);
+			}
 		}
 		return img.src ? loadElement(img.src) : null;
 	}

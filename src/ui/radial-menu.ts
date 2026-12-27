@@ -295,6 +295,10 @@ export class RadialMenu {
 		this.close();
 	}
 
+	private noteDrag(e: PointerEvent): void {
+		if (this.pressStart && Math.hypot(e.clientX - this.pressStart.x, e.clientY - this.pressStart.y) > DRAG_SLOP) this.dragged = true;
+	}
+
 	private onPointerMove = (e: PointerEvent): void => {
 		if (!this.backdropEl) return;
 		// Some drivers never send pointerup for a pen button: no buttons held = released
@@ -303,9 +307,7 @@ export class RadialMenu {
 			return;
 		}
 		if (this.pressPointerId !== null && e.pointerId === this.pressPointerId && this.pressStart) {
-			if (Math.hypot(e.clientX - this.pressStart.x, e.clientY - this.pressStart.y) > DRAG_SLOP) {
-				this.dragged = true;
-			}
+			this.noteDrag(e);
 			e.preventDefault();
 		}
 		this.setHovered(this.hitTest(e.clientX, e.clientY));
@@ -319,13 +321,13 @@ export class RadialMenu {
 			this.pressPointerId = null;
 			e.preventDefault();
 			e.stopPropagation();
+			this.noteDrag(e);
+			// Released where it pressed: stay open for tapping. Near an edge the menu is moved inwards,
+			// so an item can lie under a finger that never chose it
+			if (!this.dragged) return;
 			const target = this.hitTest(e.clientX, e.clientY);
-			if (target !== 'center' && target !== 'outside') {
-				this.activate(target, false);
-			} else if (this.dragged && target === 'outside') {
-				this.close();
-			}
-			// Released in the middle without choosing: stay open for tapping
+			if (target === 'outside') this.close();
+			else if (target !== 'center') this.activate(target, false);
 			return;
 		}
 

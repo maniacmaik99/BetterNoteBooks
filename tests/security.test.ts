@@ -350,7 +350,7 @@ describe('a file cannot change built-in objects', () => {
 		});
 	}
 
-	it('a language named like an object member counts as unknown', { todo: 'BUG: `lang in TRANSLATIONS` accepts inherited names such as "constructor" (i18n/index.ts setLanguage)' }, () => {
+	it('a language named like an object member counts as unknown', () => {
 		try {
 			setLanguage('constructor');
 			assert.equal(getLanguageSetting(), 'auto');
@@ -366,7 +366,7 @@ describe('a file cannot change built-in objects', () => {
 		setLanguage('en');
 		assert.equal(getEffectiveLanguage(), 'en');
 	});
-	it('a file type named like an object member is shown as a PNG, not as code', { todo: 'BUG: MIME_BY_EXT[ext] finds inherited members, "constructor" gives a function (image-files.ts mimeForExtension)' }, () => {
+	it('a file type named like an object member is shown as a PNG, not as code', () => {
 		assert.equal(mimeForExtension('constructor'), 'image/png');
 	});
 	it('unknown and script file types get a picture type, never HTML or JavaScript', () => {
@@ -467,7 +467,7 @@ describe('names typed or taken from files stay inside their folder', () => {
 			assert.equal((await store.resolveOrCreateActiveNotebook()).path, 'Notebooks/A.bnp', lastActiveNotebookPath);
 		}
 	});
-	it('a notebooks folder of "../x" in synced settings is not used', { todo: 'BUG: settings.notebooksFolder is passed on with ".." (notebook-store.ts getFolder); only Obsidian itself refuses it' }, async () => {
+	it('a notebooks folder of "../x" in synced settings is not used', async () => {
 		const asked: string[] = [];
 		const v = fakeVault();
 		(v.app as unknown as { vault: { createFolder: (p: string) => Promise<unknown> } }).vault.createFolder = async (p) => void asked.push(p);
@@ -503,7 +503,7 @@ describe('PDF paths in shared notebooks', () => {
 		assert.equal(await new NotebookStore(v.app).rewritePdfReferences('Notebooks/a.pdf', 'x.pdf'), 0);
 		assert.equal(v.read('Notebooks/A.bnp'), raw);
 	});
-	it('one notebook with a senseless PDF entry does not stop the others from following a rename', { todo: 'BUG: path.startsWith / pages null throws in rewritePdfPaths, so later notebooks keep the old path (pdf-references.ts)' }, async () => {
+	it('one notebook with a senseless PDF entry does not stop the others from following a rename', async () => {
 		const v = fakeVault();
 		v.write('Notebooks/A.bnp', notebook([null, { id: 'p', pdf: { path: 5, x: 'a.pdf' } }]));
 		v.write('Notebooks/B.bnp', notebook([{ id: 'p', pdf: { path: 'a.pdf', page: 1 } }]));
@@ -562,12 +562,12 @@ describe('pictures in shared notebooks', () => {
 			assert.match(JSON.stringify(doc, a.files.replacer()), new RegExp(src.slice(0, 12)));
 		});
 	}
-	it('a type named like an object member writes no file', { todo: 'BUG: EXT_BY_MIME[mime] finds inherited members: "data:constructor,x" writes "A-….function Object() …" (image-files.ts write)' }, async () => {
+	it('a type named like an object member writes no file', async () => {
 		const a = imageApp();
 		await a.files.externalize({ pages: [page({ images: [img({ src: 'data:constructor,x' })] })] } as never, 'A.bnp', 'A');
 		assert.deepEqual(a.written, []);
 	});
-	it('one picture with a damaged address does not keep the others from being stored', { todo: 'BUG: decodeURIComponent is outside the try in ImageFiles.write, "%" rejects the whole run (image-files.ts)' }, async () => {
+	it('one picture with a damaged address does not keep the others from being stored', async () => {
 		const a = imageApp();
 		await a.files.externalize({ pages: [page({ images: [img({ src: 'data:image/svg+xml,%' }), img({ id: 'j' })] })] } as never, 'A.bnp', 'A').catch(() => undefined);
 		assert.equal(a.written.length, 1);
@@ -599,7 +599,7 @@ describe('pictures in shared notebooks', () => {
 		['a file of the computer', { images: [img({ src: 'file:///etc/passwd' })] }],
 	];
 	for (const [what, over] of remote) {
-		it(`${what} pointing outside the vault is dropped on load, so opening a notebook contacts nobody`, { todo: 'BUG: image addresses are not checked on load; https:/file: sources are fetched when the notebook or an embed is shown (notebook-engine.ts deserialize)' }, () => {
+		it(`${what} pointing outside the vault is dropped on load, so opening a notebook contacts nobody`, () => {
 			assert.doesNotMatch(JSON.stringify(load([page(over)])), /evil|passwd/);
 		});
 	}
@@ -648,7 +648,7 @@ describe('export: names and places', () => {
 			d.done();
 		}
 	});
-	it('a page number that is a path cannot write outside the chosen folder', { todo: 'BUG: pageNumber from the file goes into the export file name unchecked: "/../../x" escapes the folder (notebook-export.ts pageLabel, export-target.ts write)' }, async () => {
+	it('a page number that is a path cannot write outside the chosen folder', async () => {
 		const d = desktop({ folder: '/home/u' });
 		try {
 			const [evil] = load([{ ...page(), pageNumber: '/../../../.config/autostart/x' }]).pages;
@@ -659,7 +659,7 @@ describe('export: names and places', () => {
 			d.done();
 		}
 	});
-	it('on a phone a page number that is a path stays in the export folder too', { todo: 'BUG: same as above for exports into the vault; only Obsidian refuses ".." (export-target.ts vaultTarget)' }, async () => {
+	it('on a phone a page number that is a path stays in the export folder too', async () => {
 		const written: string[] = [];
 		const app = { vault: { getAbstractFileByPath: () => null, createFolder: async () => {}, createBinary: async (p: string) => void written.push(p) } } as unknown as App;
 		const target = (await chooseExportTarget(app, file(), 'Mathe', 'png', true))!;
@@ -786,7 +786,7 @@ describe('export: what gets into a PDF', () => {
 		assert.doesNotMatch(p.content, /NaN|Infinity|e[-+]\d/);
 		assert.match(p.content, /0 0 m\n0 0 l\n123456789\.123 0 l/);
 	});
-	it('coordinates like 1e300 do not make the PDF unreadable', { todo: 'BUG: toFixed gives "1e+300" for numbers from 1e21 on, which PDF does not know (pdf-writer.ts num)' }, () => {
+	it('coordinates like 1e300 do not make the PDF unreadable', () => {
 		const p = new PdfDocument('x').addPage(100, 100);
 		p.beginPath();
 		p.moveTo(1e300, 1);
@@ -880,7 +880,7 @@ describe('embed links in notes', () => {
 		assert.equal(findEmbeddedPage(doc, `#${SCRIPT}`)?.id, 'p3');
 	});
 	for (const ref of ['#100%', '#%E0%A4%A', '#%']) {
-		it(`the damaged escape in ${ref} does not throw`, { todo: 'BUG: decodeURIComponent throws on "%" in a link: the embed stays empty without a message (page-embed.ts findEmbeddedPage)' }, () => {
+		it(`the damaged escape in ${ref} does not throw`, () => {
 			assert.doesNotThrow(() => findEmbeddedPage(doc, ref));
 		});
 	}
@@ -936,7 +936,7 @@ describe('embed links in notes', () => {
 		e.render();
 		assert.deepEqual([e.canvas.width, e.canvas.height], [1600, 1600]);
 	});
-	it('a page a thousand times higher than wide does not ask for a gigantic canvas', { todo: 'BUG: only the width of the embed canvas is limited; a crafted page size gives any height (page-embed.ts render)' }, async () => {
+	it('a page a thousand times higher than wide does not ask for a gigantic canvas', async () => {
 		const e = await embed(notebook([page({ size: { width: 100, height: 100_000_000 } })]));
 		e.render();
 		assert.ok(e.canvas.width * e.canvas.height <= 64e6, String(e.canvas.height));
@@ -996,21 +996,20 @@ describe('damaged entries on a page', () => {
 		assert.deepEqual(engine.getGroups(), [SCRIPT, 'Standard', '__proto__'].sort());
 	});
 
-	const STRUCTURE = 'BUG: entries of a page are not checked on load; one damaged entry makes the whole notebook unreadable or crashes later (notebook-engine.ts deserialize)';
-	const crash: [string, () => unknown, true?][] = [
+	const crash: [string, () => unknown][] = [
 		['an empty picture entry', () => load([page({ images: [null] as never })])],
 		['pictures that are no list', () => load([page({ images: { length: 1 } as never })])],
 		['an empty page entry', () => new NotebookEngine(load([null, page()])).getPage('p1')!.id],
-		['a stroke without style', () => drawWholePage(recordingContext().ctx, load([page({ strokes: [{ id: 's', points: [{ x: 1, y: 1 }] }] as never })]).pages[0]!, 1, () => null, false), true],
-		['strokes that are no list', () => new NotebookEngine(load([page({ strokes: { length: 1 } as never })])).snapshotPage('p1'), true],
+		['a stroke without style', () => drawWholePage(recordingContext().ctx, load([page({ strokes: [{ id: 's', points: [{ x: 1, y: 1 }] }] as never })]).pages[0]!, 1, () => null, false)],
+		['strokes that are no list', () => new NotebookEngine(load([page({ strokes: { length: 1 } as never })])).snapshotPage('p1')],
 	];
-	for (const [what, run, fixed] of crash) {
-		it(`${what} does not make the rest of the notebook unusable`, fixed ? {} : { todo: STRUCTURE }, () => {
+	for (const [what, run] of crash) {
+		it(`${what} does not make the rest of the notebook unusable`, () => {
 			assert.doesNotThrow(run);
 		});
 	}
 	for (const [what, size] of [['zero', { width: 0, height: 0 }], ['negative', { width: -5, height: -5 }], ['a text', { width: 'x', height: 'y' }], ['1e9', { width: 1e9, height: 1e9 }]] as const) {
-		it(`a page size of ${what} is replaced by one that can be shown`, { todo: 'BUG: page.size is not checked on load; huge values freeze pattern drawing and ask for gigantic canvases (notebook-engine.ts deserialize)' }, () => {
+		it(`a page size of ${what} is replaced by one that can be shown`, () => {
 			const p = load([page({ size: size as never })]).pages[0]!;
 			const s = p.size ?? { width: 794, height: 1123 };
 			assert.ok(s.width > 0 && s.height > 0 && s.width <= 20_000 && s.height <= 20_000, JSON.stringify(s));
@@ -1043,15 +1042,21 @@ describe('a damaged notebook is never overwritten', () => {
 	const files: [string, string][] = [
 		['cut off by an interrupted sync', notebook([page({ title: 'Precious' })]).slice(0, -40)],
 		['with a sync conflict marker inside', `<<<<<<< HEAD\n${notebook([page()])}\n=======`],
-		['with one empty picture entry', notebook([page({ title: 'Precious', images: [null] as never })])],
 	];
 	for (const [what, data] of files) {
-		it(`a file ${what} is the same after opening and closing it`, { todo: 'BUG (data loss): setViewData puts an empty notebook in place of an unreadable file, and closing the tab saves it over the file (drawing-view.ts setViewData)' }, () => {
+		it(`a file ${what} is the same after opening and closing it`, () => {
 			const v = opened(data);
 			v.save();
 			assert.equal(v.disk.text, data);
 		});
 	}
+	it('a file with one empty picture entry loses only that entry', () => {
+		const v = opened(notebook([page({ title: 'Precious', images: [null, img()] as never })]));
+		v.save();
+		const [saved] = NotebookEngine.deserialize(v.disk.text).pages;
+		assert.equal(saved.title, 'Precious');
+		assert.equal(saved.images?.length, 1);
+	});
 	it('a good notebook keeps its pages when it is opened and closed', () => {
 		const v = opened(notebook([page({ title: 'A' }), page({ id: 'p2', title: 'B' })]));
 		v.save();
@@ -1123,7 +1128,7 @@ describe('huge content does not freeze the app', () => {
 		const points = pieces.reduce((n, s) => n + s.points.length, 0);
 		assert.ok(points < 20_000, `${points} points`);
 	});
-	it('writing across tape with a jump of millions of pixels looks only at the tape', { todo: 'BUG: splitByLayer samples every 2 px of a segment however long it is; crafted distances freeze the app (page-tapes.ts)' }, () => {
+	it('writing across tape with a jump of millions of pixels looks only at the tape', () => {
 		const [tape] = sanitizeTapes([{ id: 'a', width: 40, points: [{ x: 100, y: 0 }, { x: 200, y: 0 }] }]);
 		// Every look at a strip asks a WeakMap for its body: count that
 		const get = WeakMap.prototype.get;
@@ -1136,7 +1141,7 @@ describe('huge content does not freeze the app', () => {
 		}
 		assert.ok(looked < 100_000, `${looked} looks`);
 	});
-	it('a dotted page of 24 000 × 24 000 does not draw millions of dots for its thumbnail', { todo: 'BUG: drawBackgroundPattern draws every dot of the page size from the file (stroke-renderer.ts, page.size unchecked)' }, () => {
+	it('a dotted page of 24 000 × 24 000 does not draw millions of dots for its thumbnail', () => {
 		const rec = recordingContext(56, 79);
 		drawWholePage(rec.ctx, load([page({ background: 'dotted', size: { width: 24_000, height: 24_000 } })]).pages[0]!, 0.001, () => null, true);
 		assert.ok(rec.calls.length < 200_000, `${rec.calls.length} calls`);
@@ -1229,7 +1234,7 @@ describe('the source has no way to run foreign code or to phone home', () => {
 	it('holds no keys, tokens or passwords', () => {
 		assert.deepEqual(hits(/(?:gh[pousr]_|sk-|AKIA|xox[bap]-|AIza)[A-Za-z0-9_-]{10,}|-----BEGIN|(?:api_?key|secret|password|token)\s*[:=]\s*['"][^'"]{6,}/i), []);
 	});
-	it('error messages say who they come from and carry no notebook text', { todo: 'BUG (minor): "Failed to parse notebook data" has no plugin name, and a JSON error quotes a piece of the notebook in the console (drawing-view.ts setViewData)' }, () => {
+	it('error messages say who they come from and carry no notebook text', () => {
 		assert.deepEqual(hits(/console\.error\((?!\s*['"]BetterNoteBooks:)[^\n]*/), []);
 	});
 	it('files are changed in place only through vault.process, which cannot lose a parallel change', () => {

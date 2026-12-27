@@ -103,7 +103,7 @@ export function setLanguage(lang: string | undefined): void {
 	if (!lang || lang === 'auto') {
 		currentLanguageSetting = 'auto';
 		effectiveLanguage = detectLanguage();
-	} else if (lang in TRANSLATIONS) {
+	} else if (Object.prototype.hasOwnProperty.call(TRANSLATIONS, lang)) {
 		currentLanguageSetting = lang as SupportedLanguage;
 		effectiveLanguage = lang as SupportedLanguage;
 	} else {

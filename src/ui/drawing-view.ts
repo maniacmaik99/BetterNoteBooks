@@ -16,6 +16,7 @@ import {
 	LassoSelectionMode,
 	DEFAULT_LASSO_FILTER,
 	DEFAULT_PALETTE_COLORS,
+	DEFAULT_SETTINGS,
 	PageDimensions,
 	PageText,
 } from '../types';
@@ -108,10 +109,15 @@ export class DrawingView extends TextFileView {
 	private radialMenu: RadialMenu | null = null;
 	private imageFiles = new ImageFiles(this.app);
 	private selectToolFn: ((tool: DrawingTool) => void) | null = null;
+	/** Updates what the tool buttons say. They stay the same elements: an open popover hangs on them. */
+	private refreshToolItems: (() => void) | null = null;
 	private floatingControlsEl: HTMLElement | null = null;
 	private scrollFrame: number | null = null;
 	private isSaving = false;
 	private hasUnsavedChanges = false;
+	/** The text of a file that could not be read. While it is set nothing is shown or written. */
+	private unreadable: string | null = null;
+	private unreadableEl: HTMLElement | null = null;
 
 	// Page navigation controls
 	private pageIndicatorEl: HTMLElement | null = null;
@@ -194,7 +200,7 @@ export class DrawingView extends TextFileView {
 			color: plugin.settings?.defaultColor || '#242424',
 			width: penSlots[penActiveIdx] || plugin.settings?.defaultWidth || 2.5,
 			tool: 'pen',
-			smoothing: plugin.settings?.smoothingFactor || 0.35,
+			smoothing: plugin.settings?.smoothingFactor ?? 0.35,
 			eraserMode: plugin.settings?.eraserMode || 'precision',
 			eraserRadius: eraserSlots[eraserActiveIdx] || plugin.settings?.eraserRadius || 16,
 			dashStyle: this.penDashStyle,
@@ -221,6 +227,7 @@ export class DrawingView extends TextFileView {
 	}
 
 	public getViewData(): string {
+		if (this.unreadable !== null) return this.unreadable;
 		// Text typed into an open box is saved too (the box stays open)
 		this.pageCanvases.forEach((pc) => pc.syncTextForSave());
 		return this.engine.serialize(false, this.imageFiles.replacer());
@@ -271,22 +278,23 @@ export class DrawingView extends TextFileView {
 		// Another file is opened; a reload of the same one keeps what is uncovered
 		if (clear) this.openTapes.clear();
 		const oldEngine = this.engine;
+		// Without readable content on screen there is nothing a damaged or empty file could replace
+		const fresh = clear || this.unreadable !== null;
+		this.unreadable = null;
 		if (data && data.trim()) {
 			try {
 				const doc = NotebookEngine.deserialize(data);
 				this.engine = new NotebookEngine(doc);
 			} catch (e) {
-				console.error('Failed to parse notebook data:', e);
-				if (clear) {
-					this.engine = new NotebookEngine(
-						undefined,
-						this.plugin.settings?.defaultPageFormat || 'a4',
-						this.plugin.settings?.defaultOrientation || 'portrait',
-						this.plugin.settings?.defaultBackground || 'ruled',
-					);
+				// Only the kind of error: a JSON error message quotes the notebook
+				console.error('BetterNoteBooks: the notebook file cannot be read:', e instanceof Error ? e.name : 'unknown error');
+				if (fresh) {
+					this.unreadable = data;
+					this.engine = new NotebookEngine();
+					this.engine.getDocument().pages = [];
 				}
 			}
-		} else if (clear) {
+		} else if (fresh) {
 			this.engine = new NotebookEngine(
 				undefined,
 				this.plugin.settings?.defaultPageFormat || 'a4',
@@ -308,7 +316,10 @@ export class DrawingView extends TextFileView {
 		if (this.rootContainerEl) {
 			this.sidebar?.setEngine(this.engine);
 			this.updateNotebookTitleUI();
+			if (this.activePageId && !this.engine.getPage(this.activePageId)) this.activePageId = null;
 			this.renderAllPages();
+			this.sidebar?.setActivePageId(this.activePageId);
+			this.updatePageIndicator();
 			this.updateSaveStatus('saved');
 			this.applyPendingSubpath();
 		}
@@ -324,8 +335,9 @@ export class DrawingView extends TextFileView {
 			this.plugin.settings?.defaultOrientation || 'portrait',
 			this.plugin.settings?.defaultBackground || 'ruled',
 		);
-		this.pageCanvases.forEach((pc) => pc.destroy());
-		this.pageCanvases.clear();
+		this.unreadable = null;
+		this.renderUnreadableMessage();
+		this.destroyPages();
 		releaseUnusedPdfs(this.app);
 	}
 
@@ -496,11 +508,6 @@ export class DrawingView extends TextFileView {
 			}
 		});
 
-		// Color slider drag uses window listeners: register them once for the view's lifetime
-		this.registerDomEvent(window, 'pointermove', (e: PointerEvent) => this.onColorSliderDragMove(e));
-		this.registerDomEvent(window, 'pointerup', () => this.stopColorSliderDrag());
-		this.registerDomEvent(window, 'pointercancel', () => this.stopColorSliderDrag());
-
 		this.applyToolbarVisibility();
 
 		// Render all pages
@@ -545,6 +552,7 @@ export class DrawingView extends TextFileView {
 		});
 		this.updateNotebookTitleUI();
 		this.updatePageIndicator();
+		this.renderUnreadableMessage();
 	}
 
 	private renderToolbar(): void {
@@ -608,12 +616,13 @@ export class DrawingView extends TextFileView {
 			btn: HTMLElement;
 			/** Missing for a tool without options. */
 			caret: HTMLElement | null;
+			refresh: () => void;
 		}
 
 		const createToolItem = (
 			tool: DrawingTool,
 			iconName: string,
-			tooltip: string,
+			tooltip: () => string,
 			hasOptions = true,
 		) => {
 			const isActive = this.currentStyle.tool === tool;
@@ -621,8 +630,7 @@ export class DrawingView extends TextFileView {
 				cls: `betternotebook-tool-dropdown-wrapper ${isActive ? 'is-active' : ''}`,
 			});
 			const btn = wrapper.createEl('button', {
-				cls: `betternotebook-tool-btn ${isActive ? 'is-active' : ''} ${tool === 'pen' && this.stylusOnlyMode ? 'has-stylus-mode' : ''}`,
-				title: hasOptions ? `${tooltip} (${t('toolbar_tool_hint')})` : tooltip,
+				cls: `betternotebook-tool-btn ${isActive ? 'is-active' : ''}`,
 			});
 			btn.type = 'button';
 			try {
@@ -637,40 +645,47 @@ export class DrawingView extends TextFileView {
 
 			const caret = wrapper.createEl('button', {
 				cls: `betternotebook-tool-caret-btn ${isActive ? 'is-active' : ''}`,
-				title: `${tooltip} – ${t('toolbar_tool_options')}`,
 			});
 			caret.type = 'button';
 			setIcon(caret, 'chevron-down');
 
-			return { tool, wrapper, btn, caret };
+			const refresh = () => {
+				btn.title = hasOptions ? `${tooltip()} (${t('toolbar_tool_hint')})` : tooltip();
+				caret.title = `${tooltip()} – ${t('toolbar_tool_options')}`;
+				btn.toggleClass('has-stylus-mode', tool === 'pen' && this.stylusOnlyMode);
+			};
+			refresh();
+
+			return { tool, wrapper, btn, caret, refresh };
 		};
 
 		const penItem = createToolItem(
 			'pen',
 			'pen-tool',
-			`${t('toolbar_pen')}${this.stylusOnlyMode ? ` • ${t('popover_pen_stylus_only')}` : ''}`,
+			() => `${t('toolbar_pen')}${this.stylusOnlyMode ? ` • ${t('popover_pen_stylus_only')}` : ''}`,
 		);
-		const highlighterItem = createToolItem('highlighter', 'highlighter', t('toolbar_highlighter'));
+		const highlighterItem = createToolItem('highlighter', 'highlighter', () => t('toolbar_highlighter'));
 		const eraserItem = createToolItem(
 			'eraser',
 			'eraser',
-			`${t('toolbar_eraser')} (${this.currentStyle.eraserMode === 'stroke' ? t('popover_eraser_stroke') : t('popover_eraser_precision')})`,
+			() => `${t('toolbar_eraser')} (${this.currentStyle.eraserMode === 'stroke' ? t('popover_eraser_stroke') : t('popover_eraser_precision')})`,
 		);
-		const shapeItem = createToolItem('shape', 'shapes', t('toolbar_shapes'));
-		const textItem = createToolItem('text', 'type', t('toolbar_text'));
+		const shapeItem = createToolItem('shape', 'shapes', () => t('toolbar_shapes'));
+		const textItem = createToolItem('text', 'type', () => t('toolbar_text'));
 		const lassoItem = createToolItem(
 			'lasso',
 			'lasso-select',
-			`${t('toolbar_lasso')} (${(this.currentStyle.lassoMode ?? 'freehand') === 'rectangle' ? t('lasso_rectangle') : t('lasso_freehand')})`,
+			() => `${t('toolbar_lasso')} (${(this.currentStyle.lassoMode ?? 'freehand') === 'rectangle' ? t('lasso_rectangle') : t('lasso_freehand')})`,
 		);
 
-		const tapeItem = createToolItem('tape', 'sticky-note', t('toolbar_tape'), false);
+		const tapeItem = createToolItem('tape', 'sticky-note', () => t('toolbar_tape'), false);
 		tapeItem.caret.remove();
 		tapeItem.btn.addEventListener('click', () => {
 			if (this.currentStyle.tool !== 'tape') updateToolState('tape');
 		});
 
 		const allToolItems: ToolItem[] = [penItem, highlighterItem, eraserItem, shapeItem, textItem, lassoItem, { ...tapeItem, caret: null }];
+		this.refreshToolItems = () => allToolItems.forEach((item) => item.refresh());
 
 		const updateToolState = (tool: DrawingTool) => {
 			const paletteChanges = (this.currentStyle.tool === 'tape') !== (tool === 'tape');
@@ -1318,17 +1333,27 @@ export class DrawingView extends TextFileView {
 			vp.scrollBy({ left: 64, behavior: 'smooth' });
 		});
 
-		// 4. Pointer dragging for touch / stylus / mouse swiping (move/up handled by
-		//    window listeners registered once in onOpen)
+		// 4. Pointer dragging for touch / stylus / mouse swiping. Move and release are heard in the
+		//    window the toolbar is in now: a notebook can be moved to a window of its own
 		vp.addEventListener('pointerdown', (e: PointerEvent) => {
-			this.colorDrag = { startX: e.clientX, startScrollLeft: vp.scrollLeft };
+			this.colorDrag?.unlisten();
+			const win = vp.ownerDocument.defaultView ?? window;
+			win.addEventListener('pointermove', this.onColorSliderDragMove);
+			win.addEventListener('pointerup', this.stopColorSliderDrag);
+			win.addEventListener('pointercancel', this.stopColorSliderDrag);
+			const unlisten = () => {
+				win.removeEventListener('pointermove', this.onColorSliderDragMove);
+				win.removeEventListener('pointerup', this.stopColorSliderDrag);
+				win.removeEventListener('pointercancel', this.stopColorSliderDrag);
+			};
+			this.colorDrag = { startX: e.clientX, startScrollLeft: vp.scrollLeft, unlisten };
 			this.isColorDragging = false;
 		});
 	}
 
-	private colorDrag: { startX: number; startScrollLeft: number } | null = null;
+	private colorDrag: { startX: number; startScrollLeft: number; unlisten: () => void } | null = null;
 
-	private onColorSliderDragMove(e: PointerEvent): void {
+	private onColorSliderDragMove = (e: PointerEvent): void => {
 		const drag = this.colorDrag;
 		const vp = this.colorSliderViewportEl;
 		if (!drag || !vp) return;
@@ -1337,15 +1362,16 @@ export class DrawingView extends TextFileView {
 			this.isColorDragging = true;
 			vp.scrollLeft = drag.startScrollLeft - dx;
 		}
-	}
+	};
 
-	private stopColorSliderDrag(): void {
+	private stopColorSliderDrag = (): void => {
 		if (!this.colorDrag) return;
+		this.colorDrag.unlisten();
 		this.colorDrag = null;
 		window.setTimeout(() => {
 			this.isColorDragging = false;
 		}, 50);
-	}
+	};
 
 	private updateColorSliderNavState(): void {
 		if (!this.colorSliderViewportEl) return;
@@ -1382,7 +1408,7 @@ export class DrawingView extends TextFileView {
 							(c) => c.toLowerCase() === selectedHex.toLowerCase(),
 						)
 					) {
-						this.plugin.settings.customColors.push(selectedHex);
+						this.plugin.settings.customColors = [...this.plugin.settings.customColors, selectedHex];
 						await this.plugin.saveSettings();
 					}
 					this.renderColorPalette();
@@ -1456,10 +1482,43 @@ export class DrawingView extends TextFileView {
 		}
 	}
 
-	private renderAllPages(): void {
-		this.pageCanvases.forEach((pc) => pc.destroy());
+	private destroyPages(): void {
+		this.pageCanvases.forEach((pc) => {
+			this.intersectionObserver?.unobserve(pc.pageEl);
+			pc.destroy();
+		});
 		this.pageCanvases.clear();
+	}
+
+	/** Says in place of the pages that the file cannot be read; removes the message otherwise. */
+	private renderUnreadableMessage(): void {
+		this.unreadableEl?.remove();
+		this.unreadableEl = null;
+		if (this.unreadable === null || !this.scrollContainerEl) return;
+		this.unreadableEl = this.scrollContainerEl.createDiv({
+			cls: 'betternotebook-unreadable',
+			attr: { role: 'alert', dir: isRtl() ? 'rtl' : 'ltr' },
+		});
+		this.unreadableEl.createEl('h3', { text: t('notebook_unreadable') });
+		this.unreadableEl.createEl('p', { text: t('notebook_unreadable_desc') });
+	}
+
+	/** For actions that would change the notebook: says why nothing happens. */
+	private refuseUnreadable(): boolean {
+		if (this.unreadable === null) return false;
+		new Notice(`BetterNoteBooks: ${t('notebook_unreadable')}`);
+		return true;
+	}
+
+	/** False while the file is damaged: nothing can be added to it. */
+	public isReadable(): boolean {
+		return this.unreadable === null;
+	}
+
+	private renderAllPages(): void {
+		this.destroyPages();
 		this.zoomContentEl.empty();
+		this.renderUnreadableMessage();
 
 		const pages = this.engine.getPages();
 		for (const page of pages) {
@@ -1475,6 +1534,7 @@ export class DrawingView extends TextFileView {
 			this.bottomAddButtonEl.remove();
 			this.bottomAddButtonEl = null;
 		}
+		if (this.unreadable !== null) return;
 
 		this.bottomAddButtonEl = this.zoomContentEl.createDiv({
 			cls: 'betternotebook-bottom-add-container',
@@ -1547,7 +1607,8 @@ export class DrawingView extends TextFileView {
 		formatOverride?: PageFormat,
 		bgOverride?: PageBackground,
 		template?: { image: PageImage; orientation: PageOrientation },
-	): NotebookPage {
+	): NotebookPage | null {
+		if (this.refuseUnreadable()) return null;
 		// Strict adherence to user's configured defaults in settings
 		const format = formatOverride || this.plugin.settings?.defaultPageFormat || 'a4';
 		const orientation = template?.orientation ?? (this.plugin.settings?.defaultOrientation || 'portrait');
@@ -1627,7 +1688,7 @@ export class DrawingView extends TextFileView {
 
 	/** Opens the export dialog, for one page if `pageId` is given. */
 	public openExport(pageId?: string): void {
-		if (!this.file) return;
+		if (!this.file || this.refuseUnreadable()) return;
 		// The export reads the pages: the text being typed into an open box goes in too
 		this.pageCanvases.forEach((pc) => pc.syncTextForSave());
 		const current = this.engine.getPage(pageId ?? this.activePageId ?? '');
@@ -1874,7 +1935,7 @@ export class DrawingView extends TextFileView {
 			pc.setStylusOnlyMode(enabled);
 		});
 
-		this.renderToolbar();
+		this.refreshToolItems?.();
 
 		if (enabled) {
 			new Notice(
@@ -2033,6 +2094,13 @@ export class DrawingView extends TextFileView {
 		}
 	}
 
+	/** Always a new array: the stored one may still be that of DEFAULT_SETTINGS. */
+	private setSlot(key: 'penWidthSlots' | 'eraserRadiusSlots', index: number, value: number): void {
+		const slots: [number, number] = [...(this.plugin.settings[key] ?? DEFAULT_SETTINGS[key])];
+		slots[index === 1 ? 1 : 0] = value;
+		this.plugin.settings[key] = slots;
+	}
+
 	private openSizeAdjustmentPopover(
 		buttonEl: HTMLElement,
 		mode: 'stroke' | 'eraser' | 'tape',
@@ -2054,24 +2122,24 @@ export class DrawingView extends TextFileView {
 			slotLabel: String(slotIndex + 1),
 			onChange: (newVal) => {
 				if (mode === 'eraser') {
-					if (!this.plugin.settings.eraserRadiusSlots) {
-						this.plugin.settings.eraserRadiusSlots = [12, 28];
+					this.setSlot('eraserRadiusSlots', slotIndex, newVal);
+					if (slotIndex === (this.plugin.settings.eraserActiveSlotIndex ?? 0)) {
+						this.currentStyle.eraserRadius = newVal;
+						this.pageCanvases.forEach((pc) => pc.setStyle({ eraserRadius: newVal }));
 					}
-					this.plugin.settings.eraserRadiusSlots[slotIndex] = newVal;
-					this.currentStyle.eraserRadius = newVal;
-					this.pageCanvases.forEach((pc) => pc.setStyle({ eraserRadius: newVal }));
 				} else if (mode === 'tape') {
 					setTapeWidth(this.plugin.settings, slotIndex, newVal);
 				} else {
-					if (!this.plugin.settings.penWidthSlots) {
-						this.plugin.settings.penWidthSlots = [1.8, 4.0];
+					this.setSlot('penWidthSlots', slotIndex, newVal);
+					if (slotIndex === (this.plugin.settings.penActiveSlotIndex ?? 0)) {
+						this.currentStyle.width = newVal;
+						this.pageCanvases.forEach((pc) => pc.setStyle({ width: newVal }));
 					}
-					this.plugin.settings.penWidthSlots[slotIndex] = newVal;
-					this.currentStyle.width = newVal;
-					this.pageCanvases.forEach((pc) => pc.setStyle({ width: newVal }));
 				}
 				void this.plugin.saveSettings();
 				this.renderSizeSlots();
+				const redrawn = this.sizeSlotsGroupEl?.children[slotIndex] as HTMLElement | undefined;
+				if (redrawn) this.sizeAdjustmentPopover?.moveTo(redrawn);
 			},
 			onClose: () => {
 				this.sizeAdjustmentPopover = null;
@@ -2289,7 +2357,7 @@ export class DrawingView extends TextFileView {
 		this.pageCanvases.forEach((pc) => pc.setStyle({ eraserMode: mode }));
 		this.plugin.settings.eraserMode = mode;
 		void this.plugin.saveSettings();
-		this.renderToolbar();
+		this.refreshToolItems?.();
 		const label = mode === 'stroke' ? t('popover_eraser_stroke') : t('popover_eraser_precision');
 		new Notice(`${t('notice_eraser_mode')} ${label}`);
 	}
@@ -2304,11 +2372,7 @@ export class DrawingView extends TextFileView {
 		this.currentStyle.eraserRadius = radius;
 		this.pageCanvases.forEach((pc) => pc.setStyle({ eraserRadius: radius }));
 		this.plugin.settings.eraserRadius = radius;
-		const activeIdx = this.plugin.settings.eraserActiveSlotIndex ?? 0;
-		if (!this.plugin.settings.eraserRadiusSlots) {
-			this.plugin.settings.eraserRadiusSlots = [12, 28];
-		}
-		this.plugin.settings.eraserRadiusSlots[activeIdx] = radius;
+		this.setSlot('eraserRadiusSlots', this.plugin.settings.eraserActiveSlotIndex ?? 0, radius);
 		void this.plugin.saveSettings();
 		this.renderSizeSlots();
 		new Notice(`${t('popover_eraser_size')}: ${Math.round(radius)} px`);
@@ -2381,7 +2445,7 @@ export class DrawingView extends TextFileView {
 	public setLassoMode(mode: LassoSelectionMode): void {
 		this.currentStyle.lassoMode = mode;
 		this.pageCanvases.forEach((pc) => pc.setStyle({ lassoMode: mode }));
-		this.renderToolbar();
+		this.refreshToolItems?.();
 		new Notice(`${t('toolbar_lasso')}: ${mode === 'rectangle' ? t('lasso_rectangle') : t('lasso_freehand')}`, 1500);
 	}
 
@@ -2459,6 +2523,7 @@ export class DrawingView extends TextFileView {
 				this.activePageId = this.engine.getPages()[0]?.id ?? null;
 			}
 			this.sidebar.refresh();
+			this.sidebar.setActivePageId(this.activePageId);
 			this.updatePageIndicator();
 		}
 		this.scheduleSave();
@@ -2807,6 +2872,7 @@ export class DrawingView extends TextFileView {
 
 	/** Inserts PDF pages after the current page (one undo step) and shows them. */
 	public insertPdfPages(path: string, pages: { page: number; size: PageDimensions }[]): void {
+		if (this.refuseUnreadable()) return;
 		const inserted = this.engine.insertPdfPages(this.activePageId, path, pages);
 		this.renderAllPages();
 		this.sidebar.refresh();
@@ -2822,7 +2888,7 @@ export class DrawingView extends TextFileView {
 
 	/** Opens the PDF import for this notebook. */
 	public openPdfImport(): void {
-		new PdfImportModal(this.plugin, this, undefined, (file) => {
+		new PdfImportModal(this.plugin, this.isReadable() ? this : null, undefined, (file) => {
 			if (file !== this.file) void this.leaf.openFile(file);
 		}).open();
 	}
@@ -3057,6 +3123,7 @@ export class DrawingView extends TextFileView {
 
 	/** Marks the notebook as changed; Obsidian writes it after a short debounce. */
 	private scheduleSave(): void {
+		if (this.unreadable !== null) return;
 		this.hasUnsavedChanges = true;
 		if (!this.isSaving) this.updateSaveStatus('dirty');
 		this.requestSave();
@@ -3064,6 +3131,11 @@ export class DrawingView extends TextFileView {
 
 	/** Shows the real save state instead of a timer-based guess. */
 	public override async save(clear?: boolean): Promise<void> {
+		// The file on disk may be whole again by now, or repairable by hand: never write over it
+		if (this.unreadable !== null) {
+			if (clear) this.clear();
+			return;
+		}
 		this.isSaving = true;
 		this.hasUnsavedChanges = false;
 		this.updateSaveStatus('saving');
@@ -3081,6 +3153,7 @@ export class DrawingView extends TextFileView {
 	}
 
 	private async saveNotebookExplicit(): Promise<void> {
+		if (this.refuseUnreadable()) return;
 		try {
 			await this.save();
 			new Notice(`${t('notice_notebook_saved')} ${this.file?.basename || ''}`);
@@ -3135,8 +3208,8 @@ export class DrawingView extends TextFileView {
 			this.intersectionObserver = null;
 		}
 
-		this.pageCanvases.forEach((pc) => pc.destroy());
-		this.pageCanvases.clear();
+		this.destroyPages();
+		this.colorDrag?.unlisten();
 
 		this.closeAllPopovers();
 

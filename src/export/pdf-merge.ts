@@ -68,6 +68,22 @@ function dropInternalLinks(page: PDFPage): void {
 	else page.node.set(PDFName.of('Annots'), page.doc.context.obj(kept));
 }
 
+/** The part of a page that PDF viewers show: the CropBox as far as it lies on the MediaBox. */
+function visibleBox(page: PDFPage): Box {
+	const media = upright(page.getMediaBox());
+	const crop = upright(page.getCropBox());
+	const x = Math.max(media.x, crop.x);
+	const y = Math.max(media.y, crop.y);
+	const width = Math.min(media.x + media.width, crop.x + crop.width) - x;
+	const height = Math.min(media.y + media.height, crop.y + crop.height) - y;
+	return width > 0 && height > 0 ? { x, y, width, height } : media;
+}
+
+/** A box may name any two opposite corners. */
+function upright({ x, y, width, height }: Box): Box {
+	return { x: Math.min(x, x + width), y: Math.min(y, y + height), width: Math.abs(width), height: Math.abs(height) };
+}
+
 /** Loads an original once per export; pdf-lib cannot decrypt, so encrypted ones are not loaded for copying. */
 function originalsReader(readPdf: (path: string) => Promise<Uint8Array>) {
 	const docs = new Map<string, Promise<PDFDocument | null>>();
@@ -113,11 +129,14 @@ export async function unreadablePdfs(
  * `annotations` has one page per entry of `pages`, in the same order. Each
  * original is read once, and pages of one original are copied together so
  * their shared fonts and images are in the file once.
+ * With `allowMissing`, a page its original does not have (a shorter PDF took
+ * its place) is taken from the annotation document too.
  */
 export async function mergeWithOriginals(
 	annotations: Uint8Array,
 	pages: NotebookPage[],
 	readPdf: (path: string) => Promise<Uint8Array>,
+	allowMissing = false,
 ): Promise<Uint8Array> {
 	const ink = await PDFDocument.load(annotations);
 	const out = await PDFDocument.create();
@@ -135,9 +154,11 @@ export async function mergeWithOriginals(
 		list.push({ index, page: p.pdf.page });
 		byPath.set(p.pdf.path, list);
 	});
-	for (const [path, uses] of byPath) {
+	for (const [path, all] of byPath) {
 		const source = await original(path);
 		if (!source) continue;
+		const count = source.getPageCount();
+		const uses = allowMissing ? all.filter(({ page: n }) => Number.isInteger(n) && n >= 1 && n <= count) : all;
 		for (const n of new Set(uses.map((u) => u.page)))
 			dropInternalLinks(source.getPage(n - 1));
 		let left = uses;
@@ -170,7 +191,7 @@ export async function mergeWithOriginals(
 		// An annotation page without content has nothing to draw
 		if (!inkPage.node.Contents()) continue;
 
-		const crop = page.getCropBox();
+		const crop = visibleBox(page);
 		const rotation = page.getRotation().angle;
 		const quarter = Math.abs(Math.round(rotation / 90)) % 2 === 1;
 		const place = annotationPlacement(crop, rotation);

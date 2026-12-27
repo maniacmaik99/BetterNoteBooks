@@ -48,7 +48,10 @@ export class PageThumbnails {
 				this.pdfThumbs.set(page.id, { key, canvas });
 				this.invalidate(page.id);
 			})
-			.catch(() => undefined);
+			.catch(() => {
+				// Not remembered: the next redraw tries again (the PDF may be synced by then)
+				if (this.pdfThumbs.get(page.id)?.key === key) this.pdfThumbs.delete(page.id);
+			});
 		return null;
 	}
 

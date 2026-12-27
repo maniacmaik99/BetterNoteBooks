@@ -14,6 +14,8 @@ import { SizeCombo } from '../text/size-combo';
 export class BaseToolPopover {
 	protected popoverEl: HTMLElement | null = null;
 	protected anchorEl: HTMLElement;
+	/** The window of the button; a notebook can be in a window of its own. */
+	private win: Window = window;
 	protected onCloseCallback: () => void;
 
 	constructor(anchorEl: HTMLElement, onClose: () => void) {
@@ -26,15 +28,16 @@ export class BaseToolPopover {
 	}
 
 	protected createContainer(extraClass?: string): HTMLElement {
-		const body = activeDocument?.body ?? document.body;
-		this.popoverEl = body.createDiv({
+		const doc = this.anchorEl.ownerDocument;
+		this.win = doc.defaultView ?? window;
+		this.popoverEl = doc.body.createDiv({
 			cls: `betternotebook-tool-popover ${extraClass || ''}`,
 			attr: { dir: isRtl() ? 'rtl' : 'ltr' },
 		});
 
-		window.addEventListener('pointerdown', this.onWindowPointerDown, true);
-		window.addEventListener('keydown', this.onWindowKeyDown, true);
-		window.addEventListener('resize', this.onWindowResize);
+		this.win.addEventListener('pointerdown', this.onWindowPointerDown, true);
+		this.win.addEventListener('keydown', this.onWindowKeyDown, true);
+		this.win.addEventListener('resize', this.onWindowResize);
 
 		this.updatePosition();
 		return this.popoverEl;
@@ -43,13 +46,18 @@ export class BaseToolPopover {
 	public close(): void {
 		if (!this.popoverEl) return;
 
-		window.removeEventListener('pointerdown', this.onWindowPointerDown, true);
-		window.removeEventListener('keydown', this.onWindowKeyDown, true);
-		window.removeEventListener('resize', this.onWindowResize);
+		this.win.removeEventListener('pointerdown', this.onWindowPointerDown, true);
+		this.win.removeEventListener('keydown', this.onWindowKeyDown, true);
+		this.win.removeEventListener('resize', this.onWindowResize);
 
 		this.popoverEl.remove();
 		this.popoverEl = null;
 		this.onCloseCallback();
+	}
+
+	/** The button was drawn anew: stay with the one now in its place. */
+	public moveTo(anchorEl: HTMLElement): void {
+		this.anchorEl = anchorEl;
 	}
 
 	private onWindowPointerDown = (e: PointerEvent): void => {
@@ -84,7 +92,7 @@ export class BaseToolPopover {
 		const popWidth = this.popoverEl.offsetWidth || 280;
 		let left = rect.left + rect.width / 2 - popWidth / 2;
 
-		const maxLeft = window.innerWidth - popWidth - 12;
+		const maxLeft = this.win.innerWidth - popWidth - 12;
 		left = Math.max(12, Math.min(maxLeft, left));
 		const top = rect.bottom + 8;
 

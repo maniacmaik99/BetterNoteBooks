@@ -4,7 +4,8 @@ import { NotebookDocument, NotebookPage, PageImage } from '../types';
 /** Longest image side kept in memory; larger images cost CPU on every redraw. */
 export const MAX_IMAGE_SIDE = 1600;
 
-const MIME_BY_EXT: Record<string, string> = {
+// Maps, not objects: the keys come from files and may be "constructor"
+const MIME_BY_EXT = new Map(Object.entries({
 	png: 'image/png',
 	jpg: 'image/jpeg',
 	jpeg: 'image/jpeg',
@@ -13,9 +14,9 @@ const MIME_BY_EXT: Record<string, string> = {
 	svg: 'image/svg+xml',
 	bmp: 'image/bmp',
 	avif: 'image/avif',
-};
+}));
 
-const EXT_BY_MIME: Record<string, string> = {
+const EXT_BY_MIME = new Map(Object.entries({
 	'image/png': 'png',
 	'image/jpeg': 'jpg',
 	'image/webp': 'webp',
@@ -23,7 +24,7 @@ const EXT_BY_MIME: Record<string, string> = {
 	'image/svg+xml': 'svg',
 	'image/bmp': 'bmp',
 	'image/avif': 'avif',
-};
+}));
 
 /** Every image of a page that may live in a file, including its paper template. */
 function pageImages(page: NotebookPage): PageImage[] {
@@ -32,7 +33,7 @@ function pageImages(page: NotebookPage): PageImage[] {
 }
 
 export function mimeForExtension(ext: string): string {
-	return MIME_BY_EXT[ext.toLowerCase()] ?? 'image/png';
+	return MIME_BY_EXT.get(ext.toLowerCase()) ?? 'image/png';
 }
 
 /**
@@ -156,11 +157,12 @@ export class ImageFiles {
 		const match = /^data:([^;,]+)(;base64)?,(.*)$/s.exec(dataUrl);
 		if (!match) return null;
 		const mime = match[1]!;
-		const ext = EXT_BY_MIME[mime];
+		const ext = EXT_BY_MIME.get(mime);
 		if (!ext) return null;
-		const bytes = match[2] ? new Uint8Array(base64ToArrayBuffer(match[3]!)) : new TextEncoder().encode(decodeURIComponent(match[3]!));
 		const name = `${sanitize(baseName)}-${timestamp()}.${ext}`;
 		try {
+			// Damaged data throws here: that picture stays in the notebook
+			const bytes = match[2] ? new Uint8Array(base64ToArrayBuffer(match[3]!)) : new TextEncoder().encode(decodeURIComponent(match[3]!));
 			const path = await this.app.fileManager.getAvailablePathForAttachment(name, sourcePath);
 			await this.app.vault.createBinary(path, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
 			this.register(path, dataUrl);
@@ -173,6 +175,7 @@ export class ImageFiles {
 
 	/** Finds the file (also after it was moved: by name) and makes a runtime URL. */
 	public async load(path: string, sourcePath: string): Promise<{ path: string; src: string } | null> {
+		if (typeof path !== 'string') return null; // damaged notebook
 		let file = this.app.vault.getAbstractFileByPath(path);
 		if (!(file instanceof TFile)) {
 			const name = path.split('/').pop() ?? path;

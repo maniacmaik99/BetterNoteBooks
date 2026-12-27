@@ -10,6 +10,7 @@ import { textBoxBounds } from '../text/text-render';
 import { placeBarElement } from '../utils/floating-bar';
 import { t } from '../i18n';
 import { invalidateStrokeCache, unionRect } from './stroke-renderer';
+import { releaseMissed } from './touch-ends';
 
 /** Pointer travel (page px) up to which a press on the label is a tap. */
 const TAP_SLOP = 4;
@@ -413,7 +414,8 @@ export class ClipLayer {
 			on.down(this.host.toPage(e));
 		});
 		el.addEventListener('pointermove', (e: PointerEvent) => {
-			if (pointer === e.pointerId) on.move(this.host.toPage(e));
+			if (releaseMissed(e)) end(e);
+			else if (pointer === e.pointerId) on.move(this.host.toPage(e));
 		});
 		const end = (e: PointerEvent) => {
 			if (pointer !== e.pointerId) return;

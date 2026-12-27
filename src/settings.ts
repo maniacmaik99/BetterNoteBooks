@@ -1,6 +1,6 @@
 import { App, ButtonComponent, Notice, PluginSettingTab, Setting } from 'obsidian';
 import type BetterNotebookPlugin from './main';
-import { PageFormat, PageOrientation, PagePattern, RenderQuality, PenButtonAction } from './types';
+import { DEFAULT_SETTINGS, PageFormat, PageOrientation, PagePattern, RenderQuality, PenButtonAction } from './types';
 import { patternOptions } from './ui/page-patterns';
 import { SUPPORTED_LANGUAGES, setLanguage, t } from './i18n';
 import { createPenButtonDetector, DetectedPenButton } from './ui/pen-button-detector';
@@ -305,10 +305,10 @@ export class BetterNotebookSettingTab extends PluginSettingTab {
 			.setDesc(t('settings_notebooks_folder_desc'))
 			.addText((text) =>
 				text
-					.setPlaceholder('notebooks')
-					.setValue(this.plugin.settings.notebooksFolder || 'notebooks')
+					.setPlaceholder(DEFAULT_SETTINGS.notebooksFolder)
+					.setValue(this.plugin.settings.notebooksFolder || DEFAULT_SETTINGS.notebooksFolder)
 					.onChange(async (val) => {
-						this.plugin.settings.notebooksFolder = val.trim() || 'notebooks';
+						this.plugin.settings.notebooksFolder = val.trim() || DEFAULT_SETTINGS.notebooksFolder;
 						await this.plugin.saveSettings();
 					}),
 			);

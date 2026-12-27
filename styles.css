@@ -1097,6 +1097,21 @@
 	background-color: #141414;
 }
 
+.betternotebook-unreadable {
+	position: absolute;
+	inset-inline: 0;
+	top: 15%;
+	max-width: 440px;
+	margin: 0 auto;
+	padding: 0 24px;
+	text-align: center;
+	color: var(--text-normal);
+}
+
+.betternotebook-unreadable p {
+	color: var(--text-muted);
+}
+
 .betternotebook-zoom-sizer {
 	position: relative;
 	min-width: 100%;
