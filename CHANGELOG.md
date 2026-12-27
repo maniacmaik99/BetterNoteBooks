@@ -2,6 +2,13 @@
 
 All notable changes to BetterNoteBooks. Releases: https://github.com/maniacmaik99/BetterNoteBooks/releases
 
+## Unreleased
+
+- **Study tape** – cover answers with strips of pastel tape and tap a strip to look underneath; a button above the page uncovers or covers all. You can write on the tape: the writing hides with it, and the eraser takes only what you see. Two widths, your own colours, and a bar (long press or right click) to recolour, clear or delete a strip. Pages embedded in Obsidian notes and exported as PDF or image show without tape; "Include tape" in the export dialog keeps it.
+- **Shapes** – a shape held with a trembling pen keeps its form and size, short lines and small circles are recognised, dragging the end of a straight line keeps it straight, diamonds and trapezoids are edited corner by corner, and a hand resting on the page no longer moves a handle.
+- **Undo** – undoing while you still erase or drag no longer mixes up the history. Touching a handle or just opening "Edit shape" leaves no empty step.
+- **Text boxes** – italic text right before bold text survives copy and paste.
+
 ## 1.10.0
 
 - **Excerpts in notes** – circle a part of a page with the lasso and choose "Embed in note": the link shows just that part in a Markdown note, without the paper's lines. A frame on the page shows what the note displays; it moves together with its contents, can be resized, renamed and removed, and the lasso menu can hide the frames while you write. Links stay valid when you reorder pages.
