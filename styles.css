@@ -1231,9 +1231,15 @@
 	pointer-events: none;
 }
 
-/* Uncovered: only a hint of where the strip is */
-.betternotebook-tape-strip.is-open {
-	opacity: 0.18;
+/* Uncovered: a tint under the writing. Multiplied like the highlighter, the ink stays as dark as on
+   paper while the strip can still be seen clearly. */
+.betternotebook-tape-overlay.is-open {
+	mix-blend-mode: multiply;
+	opacity: 0.6;
+}
+
+.betternotebook-tape-overlay.is-open:empty {
+	display: none;
 }
 
 /* The stroke being drawn may lie on a strip */

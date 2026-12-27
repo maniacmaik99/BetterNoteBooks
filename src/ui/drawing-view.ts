@@ -433,7 +433,7 @@ export class DrawingView extends TextFileView {
 			cancelActiveStrokes: () => {
 				this.cancelActiveStrokes();
 			},
-			isUnderTape: (e) => [...this.pageCanvases.values()].some((pc) => pc.isHiddenPress(e)),
+			isUnderTape: (e) => [...this.pageCanvases.values()].some((pc) => pc.isPagePress(e)),
 		});
 
 		this.scrollContainerEl.addEventListener(

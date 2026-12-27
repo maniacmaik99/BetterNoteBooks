@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { watchTouchEnds } from '../src/engine/touch-ends';
+import { releaseMissed, watchTouchEnds } from '../src/engine/touch-ends';
 
 type L = (e: Partial<PointerEvent>) => void;
 
@@ -112,5 +112,19 @@ describe('zoom controller: a finger on a handle drags the handle, not the view',
 		assert.equal(await scrolled('.betternotebook-image-wrapper', false, () => true), 0);
 		assert.equal(await scrolled('.betternotebook-image-wrapper', true, () => true), 80);
 		assert.equal(await scrolled('.betternotebook-page-label', false, () => false), 80);
+	});
+});
+
+describe('releaseMissed', () => {
+	const move = (o: Partial<PointerEvent>) => releaseMissed({ pointerType: 'pen', buttons: 0, pressure: 0, ...o } as PointerEvent);
+	it('a pen or mouse moving without contact has been let go', () => {
+		assert.equal(move({}), true);
+		assert.equal(move({ pointerType: 'mouse' }), true);
+	});
+	it('a pen that presses but reports no button (some drivers) is still writing', () => {
+		assert.equal(move({ pressure: 0.6 }), false);
+	});
+	it('a finger never counts', () => {
+		assert.equal(move({ pointerType: 'touch' }), false);
 	});
 });

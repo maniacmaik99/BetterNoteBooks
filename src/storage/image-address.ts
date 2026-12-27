@@ -1,7 +1,7 @@
 import type { NotebookDocument, NotebookPage, PageImage } from '../types';
 
 /** Addresses that never leave the device: embedded data, runtime URLs and Obsidian's own vault URLs. */
-const LOCAL_ADDRESS = /^(data:|blob:|app:|capacitor:|http:\/\/localhost\/_capacitor_file_\/)/i;
+const LOCAL_ADDRESS = /^(data:|blob:|app:|capacitor:|https?:\/\/localhost\/_capacitor_file_\/)/i;
 
 /**
  * Refused addresses of an image. A symbol key keeps them away from everything

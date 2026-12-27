@@ -1754,7 +1754,8 @@ describe('tape: hiding and closing a page', () => {
 		assert.equal(strips(r).length, 0);
 		assert.ok(old.every((c) => c.width === 0 && c.height === 0), 'their pixels are freed');
 		r.pc.setVisibility(true);
-		assert.deepEqual(strips(r).map((s) => s.hasClass('is-open')), [false, true]);
+		assert.deepEqual(strips(r).filter((s) => s.hasClass('is-open')).map((s) => s.getAttribute('data-tape-id')), ['b']);
+		assert.equal(strips(r).length, 2);
 	});
 	it('a page scrolled out of view does not allocate strips when it changes', () => {
 		const r = taped([strip('a')]);
@@ -1821,5 +1822,31 @@ describe('tape: hiding and closing a page', () => {
 		Notice.shown.length = 0;
 		r.drag([[100, 200], [300, 200]]);
 		assert.deepEqual(Notice.shown, []);
+	});
+});
+
+// ---------------------------------------------------------------- what the final review found
+
+describe('tape: starting on something that can be moved', () => {
+	for (const device of ['pen', 'mouse', 'touch'] as const) {
+		it(`a strip that starts on an unlocked picture covers it (${device})`, () => {
+			const r = pageRig({ tool: 'tape', page: { images: [picture(150, 60, 100, 80, { id: 'pic' })] } });
+			r.drag([[170, 100], [230, 100], [300, 100]], { device });
+			assert.equal(r.page.tapes?.length, 1);
+			assert.deepEqual([r.page.images![0]!.x, r.page.images![0]!.y], [150, 60]);
+		});
+	}
+	for (const device of ['mouse', 'touch'] as const) {
+		it(`a strip that starts inside an unlocked shape covers it (${device})`, () => {
+			const r = pageRig({ tool: 'tape', page: { strokes: [rectShape(50, 50, 400, 300)] } });
+			r.drag([[100, 150], [200, 150], [300, 150]], { device });
+			assert.equal(r.page.tapes?.length, 1);
+			assert.equal(handles(r), 0);
+		});
+	}
+	it('a finger on a picture makes no strip in stylus-only mode', () => {
+		const r = pageRig({ tool: 'tape', stylusOnly: true, page: { images: [picture(150, 60, 100, 80)] } });
+		r.drag([[170, 100], [300, 100]], { device: 'touch' });
+		assert.equal(r.page.tapes?.length ?? 0, 0);
 	});
 });

@@ -26,7 +26,7 @@ const drawStrip: Draw = (canvas, tape, box, scale, open) => {
 	const ctx = canvas.getContext('2d');
 	if (!ctx) return;
 	ctx.setTransform(scale, 0, 0, scale, -box.minX * scale, -box.minY * scale);
-	// An open strip is only hinted at (see .is-open): what is written on it goes with it
+	// An open strip only tints the page: what is written on it goes with it
 	for (const stroke of open ? [tapeBody(tape)] : tapeStrokes(tape)) drawStroke(ctx, stroke);
 };
 
@@ -44,6 +44,8 @@ interface Shown {
  */
 export class TapeLayer {
 	private rootEl: HTMLElement;
+	/** Uncovered strips: a tint under the writing (multiplied with the page), below the covered ones. */
+	private openEl: HTMLElement;
 	/** Bar and colour choice: not cut off at the edge of the page. */
 	private chromeEl: HTMLElement;
 	private allBtn: HTMLElement | null = null;
@@ -59,6 +61,7 @@ export class TapeLayer {
 		private readonly host: TapeLayerHost,
 		private readonly draw: Draw = drawStrip,
 	) {
+		this.openEl = parent.createDiv({ cls: 'betternotebook-tape-overlay is-open' });
 		this.rootEl = parent.createDiv({ cls: 'betternotebook-tape-overlay' });
 		this.chromeEl = parent.createDiv({ cls: 'betternotebook-tape-chrome' });
 	}
@@ -88,8 +91,12 @@ export class TapeLayer {
 			seen.add(tape.id);
 			const open = this.host.open.has(tape.id);
 			let entry = this.shown.get(tape.id);
+			if (entry && entry.open !== open) {
+				this.drop(tape.id, entry.el);
+				entry = undefined;
+			}
 			if (!entry) {
-				const el = this.rootEl.createEl('canvas', { cls: 'betternotebook-tape-strip', attr: { 'data-tape-id': tape.id } });
+				const el = (open ? this.openEl : this.rootEl).createEl('canvas', { cls: 'betternotebook-tape-strip', attr: { 'data-tape-id': tape.id } });
 				entry = { el, tape, open, scale: 0 };
 				this.shown.set(tape.id, entry);
 			}
@@ -110,14 +117,18 @@ export class TapeLayer {
 			this.draw(el, tape, box, scale, open);
 		});
 		for (const [id, { el }] of this.shown) {
-			if (seen.has(id)) continue;
-			el.width = 0;
-			el.height = 0;
-			el.remove();
-			this.shown.delete(id);
+			if (!seen.has(id)) this.drop(id, el);
 		}
 		this.renderAllButton();
 		if (this.barId !== null) this.openBar(this.barId);
+	}
+
+	private drop(id: string, el: HTMLCanvasElement): void {
+		// Frees the pixels at once, not when the browser gets to it
+		el.width = 0;
+		el.height = 0;
+		el.remove();
+		this.shown.delete(id);
 	}
 
 	public setZoom(zoom: number): void {
@@ -127,6 +138,7 @@ export class TapeLayer {
 
 	public destroy(): void {
 		this.hideBar();
+		this.openEl.remove();
 		this.rootEl.remove();
 		this.chromeEl.remove();
 		this.allBtn?.remove();

@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { parseRules } from './helpers/css-rules';
 import { TapeLayer } from '../src/engine/tape-layer';
 import { NotebookEngine } from '../src/engine/notebook-engine';
 import { createTape } from '../src/tape/page-tapes';
@@ -75,6 +77,23 @@ describe('tape layer', () => {
 		r.setScale(2);
 		r.layer.render();
 		assert.deepEqual(r.all(STRIP).map((c) => c.hasClass('is-open')), [true, false]);
+	});
+	it('puts an uncovered strip on the layer that tints the page, a covered one back on top', () => {
+		const r = rig();
+		const id = r.page.tapes![0]!.id;
+		const layerOf = () => r.all('betternotebook-tape-overlay').find((l) => l.children.some((c) => c.getAttribute('data-tape-id') === id))!;
+		assert.equal(layerOf().hasClass('is-open'), false);
+		r.layer.toggle(id);
+		assert.equal(layerOf().hasClass('is-open'), true);
+		r.layer.toggle(id);
+		assert.equal(layerOf().hasClass('is-open'), false);
+		assert.equal(r.all(STRIP).length, 2);
+	});
+	it('an uncovered strip stays easy to see and the writing on the page dark', () => {
+		const rule = parseRules(readFileSync(new URL('../styles.css', import.meta.url), 'utf8')).find((x) => x.selector === '.betternotebook-tape-overlay.is-open')!;
+		assert.equal(rule.decls.get('mix-blend-mode'), 'multiply');
+		const opacity = Number(rule.decls.get('opacity'));
+		assert.ok(opacity >= 0.45 && opacity <= 0.8, `opacity ${opacity}`);
 	});
 	it('uncovers and covers without an undo step and says when something gets covered', () => {
 		const r = rig();

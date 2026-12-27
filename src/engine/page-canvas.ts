@@ -157,7 +157,7 @@ function imageRect(img: PageImage): Rect {
 }
 
 /** Embedded data, runtime URLs, Obsidian's own vault URLs and plain names: nothing that leaves the device. */
-const LOCAL_PICTURE = /^((data|blob|app|capacitor):|http:\/\/localhost\/_capacitor_file_\/|[^:/\\]+$)/i;
+const LOCAL_PICTURE = /^((data|blob|app|capacitor):|https?:\/\/localhost\/_capacitor_file_\/|[^:/\\]+$)/i;
 
 /** How far a pen held after the snap may wander before it changes the size (screen px). */
 const SNAP_SLOP = 5;
@@ -1230,15 +1230,28 @@ export class PageCanvas {
 		return this.imageOverlayEl.contains(node) || this.shapeLockOverlayEl.contains(node);
 	}
 
+	/** A press the page takes instead of the image under it: hidden by a strip, or the start of a new one. */
+	public isPagePress(e: PointerEvent): boolean {
+		return this.isTapingImage(e) || this.isHiddenPress(e);
+	}
+
+	/** The tape tool covers images too. A selected image keeps its handles; in stylus-only mode fingers scroll. */
+	private isTapingImage(e: PointerEvent): boolean {
+		if (this.currentStyle.tool !== 'tape' || e.button !== 0) return false;
+		if (this.stylusOnlyMode && e.pointerType === 'touch') return false;
+		const el = (e.target as HTMLElement | null)?.closest?.('.betternotebook-image-wrapper');
+		return !!el && this.imageOverlayEl.contains(el) && !el.classList.contains('is-selected');
+	}
+
 	/** A press on an image or badge that a covered strip hides: it belongs to the page. */
-	public isHiddenPress(e: MouseEvent): boolean {
+	private isHiddenPress(e: MouseEvent): boolean {
 		if (!this.page.tapes?.length || !this.isUnderTape(e.target)) return false;
 		const { x, y } = this.getCanvasPoint(e);
 		return this.isCovered(x, y);
 	}
 
 	private onPressOverImage = (e: PointerEvent): void => {
-		if (this.isHiddenPress(e)) {
+		if (this.isPagePress(e)) {
 			// The page takes the press and everything that follows, as if the image were not there
 			e.stopPropagation();
 			try {
@@ -1419,7 +1432,8 @@ export class PageCanvas {
 
 		// 2. Tap on an unlocked shape (finger, mouse or shape tool) selects it
 		const canSelectShape =
-			e.pointerType === 'touch' || e.pointerType === 'mouse' || this.currentStyle.tool === 'shape';
+			this.currentStyle.tool !== 'tape' &&
+			(e.pointerType === 'touch' || e.pointerType === 'mouse' || this.currentStyle.tool === 'shape');
 		if (canSelectShape) {
 			const hitShape = this.findShapeAt(x, y, false);
 			if (hitShape) {

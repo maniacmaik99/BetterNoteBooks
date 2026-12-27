@@ -13,9 +13,9 @@ export default async function run(ctx) {
 	};
 	const state = () => ev(`(()=>{ const p=__fc.page(); return { strokes:p.strokes.length, tapes:(p.tapes??[]).map(t=>({id:t.id,color:t.color,width:t.width,ink:t.strokes.length,x:t.points[0].x,y:t.points[0].y})), open:document.querySelectorAll('.betternotebook-tape-strip.is-open').length } })()`);
 	const at = (x, y) => ev(`(()=>{ const q=__demo.toClient({x:${x},y:${y}}); return { x:q.x, y:q.y } })()`);
-	const mouse = async (points, button = 'left') => {
+	const mouse = async (points, button = 'left', pointerType = 'mouse') => {
 		const bit = button === 'right' ? 2 : 1;
-		const send = (type, p, buttons) => s.send('Input.dispatchMouseEvent', { type, x: p.x, y: p.y, button, buttons, clickCount: 1 });
+		const send = (type, p, buttons) => s.send('Input.dispatchMouseEvent', { type, x: p.x, y: p.y, button, buttons, clickCount: 1, pointerType, force: buttons ? 0.5 : 0 });
 		await send('mouseMoved', points[0], 0);
 		await send('mousePressed', points[0], bit);
 		for (const p of points.slice(1)) await send('mouseMoved', p, bit);
@@ -193,6 +193,19 @@ export default async function run(ctx) {
 		return (await state()).tapes.length === 1 ? null : 'undo did not bring the strip back';
 	}));
 
+	await step('study tape covers a picture instead of moving it', onTape(async () => {
+		await ev(`(()=>{ const c=document.createElement('canvas'); c.width=c.height=8; const g=c.getContext('2d'); g.fillStyle='#2266cc'; g.fillRect(0,0,8,8); __fc.page().images=[{ id:'fc-pic', src:c.toDataURL(), x:180, y:290, width:120, height:80 }]; __demo.pc().refresh(); return true })()`);
+		await sleep(400);
+		const pic = () => ev(`(()=>{ const p=__fc.page(); return { x:p.images[0].x, y:p.images[0].y, tapes:p.tapes.length } })()`);
+		await mouse([await at(200, 330), await at(280, 332), await at(380, 330)]);
+		let r = await pic();
+		if (r.tapes !== 2 || r.x !== 180 || r.y !== 290) return `mouse: ${js(r)}`;
+		// Real pen input: made-up events cannot be captured by the page
+		await mouse([await at(200, 352), await at(280, 354), await at(380, 352)], 'left', 'pen');
+		r = await pic();
+		if (r.tapes !== 3 || r.x !== 180) return `pen: ${js(r)}`;
+		return null;
+	}));
 	await step('study tape stays out of notes', onTape(async () => {
 		await ev(`(async()=>{ await __fc.v().saveNotebookExplicit(); const o=app.vault.getAbstractFileByPath(${js(NOTE)}); if(o) await app.vault.delete(o); await app.vault.create(${js(NOTE)}, ${js(`![[${PATH}#1]]\n`)}); return true })()`);
 		try {
