@@ -1,9 +1,12 @@
 import { App, Modal, Notice } from 'obsidian';
-import { t } from '../i18n';
+import { t, TranslationDict } from '../i18n';
 
-export const PRESET_COLOR_PALETTES: { name: string; colors: string[] }[] = [
+/** #rgb, #rgba, #rrggbb or #rrggbbaa. */
+const HEX_COLOR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+
+export const PRESET_COLOR_PALETTES: { nameKey: keyof TranslationDict; colors: string[] }[] = [
 	{
-		name: 'GoodNotes Pastell',
+		nameKey: 'color_picker_pastel',
 		colors: [
 			'#fecaca', // Rosé
 			'#fed7aa', // Pfirsich
@@ -15,7 +18,7 @@ export const PRESET_COLOR_PALETTES: { name: string; colors: string[] }[] = [
 		],
 	},
 	{
-		name: 'Klassische Notizfarben',
+		nameKey: 'color_picker_classic',
 		colors: [
 			'#111827', // Tiefschwarz
 			'#1e3a8a', // Marineblau
@@ -27,7 +30,7 @@ export const PRESET_COLOR_PALETTES: { name: string; colors: string[] }[] = [
 		],
 	},
 	{
-		name: t('color_picker_vivid'),
+		nameKey: 'color_picker_vivid',
 		colors: [
 			'#ef4444', // Korallrot
 			'#f97316', // Orange
@@ -94,10 +97,8 @@ export class ColorPickerModal extends Modal {
 
 		const updateFromHex = (raw: string) => {
 			let val = raw.trim();
-			if (!val.startsWith('#') && /^[0-9a-fA-F]{3,8}$/.test(val)) {
-				val = `#${val}`;
-			}
-			if (/^#[0-9a-fA-F]{3,8}$/.test(val)) {
+			if (!val.startsWith('#')) val = `#${val}`;
+			if (HEX_COLOR.test(val)) {
 				this.currentColor = val;
 				this.previewSwatchEl.style.backgroundColor = val;
 			}
@@ -132,7 +133,7 @@ export class ColorPickerModal extends Modal {
 			const groupContainer = contentEl.createDiv({
 				cls: 'betternotebook-color-group',
 			});
-			groupContainer.createEl('h4', { text: palette.name });
+			groupContainer.createEl('h4', { text: t(palette.nameKey) });
 
 			const swatchesGrid = groupContainer.createDiv({
 				cls: 'betternotebook-color-swatches-grid',
@@ -170,7 +171,7 @@ export class ColorPickerModal extends Modal {
 		confirmBtn.addEventListener('click', () => {
 			let finalHex = this.hexInputEl.value.trim();
 			if (!finalHex.startsWith('#')) finalHex = `#${finalHex}`;
-			if (!/^#[0-9a-fA-F]{3,8}$/.test(finalHex)) {
+			if (!HEX_COLOR.test(finalHex)) {
 				new Notice(t('color_picker_invalid'));
 				return;
 			}

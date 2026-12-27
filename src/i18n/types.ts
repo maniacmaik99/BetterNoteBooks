@@ -322,6 +322,8 @@ export interface TranslationDict {
 	shape_opt_fill_opacity: string;
 	shape_opt_fill_opacity_desc: string;
 	shape_opt_lock_desc: string;
+	color_picker_pastel: string;
+	color_picker_classic: string;
 	color_picker_vivid: string;
 	color_picker_title: string;
 	color_picker_eyedropper: string;
@@ -349,6 +351,8 @@ export interface TranslationDict {
 	diag_hint: string;
 	notebook_new_name: string;
 	notebook_name: string;
+	notebook_unreadable: string;
+	notebook_unreadable_desc: string;
 	page_copy_suffix: string;
 	notebook_rename: string;
 	notebook_pick: string;
@@ -491,4 +495,17 @@ export interface TranslationDict {
 	text_callout_example: string;
 	text_callout_warning: string;
 	text_callout_quote: string;
+
+	// Study tape
+	toolbar_tape: string;
+	toolbar_tape_banner: string;
+	tape_width: string;
+	lasso_filter_tapes: string;
+	tape_uncover_all: string;
+	tape_cover_all: string;
+	tape_color: string;
+	tape_clear_ink: string;
+	tape_delete: string;
+	export_tape: string;
+	export_tape_desc: string;
 }

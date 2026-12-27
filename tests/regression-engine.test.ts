@@ -105,7 +105,7 @@ describe('regression: serialize and deserialize', () => {
 		assert.deepEqual(a.images, []);
 		assert.equal(a.pageNumber, 1);
 		assert.equal(b.id, 'keep');
-		assert.equal(b.pageNumber, 9);
+		assert.equal(b.pageNumber, 2, 'numbered by position');
 	});
 
 	it('gives images stored as files an empty src', () => {

@@ -164,34 +164,41 @@ export const scenes = {
 
 	/** The pen's side button opens the radial menu: hold, slide to a colour, let go. */
 	async radial(s, frame) {
-		await notebook(s, 'History/French Revolution');
-		await writeQuietly(s, 'The French Revolution', 60, 90, { size: 32 });
-		await writeQuietly(s, '1789  Storming of the Bastille', 60, 165, { seed: 5 });
-		await frame(6);
-		const side = { buttons: 2, button: 2 };
-		// Pick blue: the menu opens under the pen, colours sit on the outer ring
-		const at = { x: 420, y: 300 };
-		await s.evaluate(`__demo.hover(${JSON.stringify(at)})`);
-		await frame(5);
-		await drag(s, frame, at, { x: at.x + 58, y: at.y - 58 }, { ...side, steps: 10, hold: 6 });
-		await frame(4);
-		await write(s, frame, 'Declaration of the Rights of Man', 60, 217, { seed: 6, perFrame: 16 });
-		// Pick the highlighter from the inner ring
-		const at2 = { x: 470, y: 330 };
-		await s.evaluate(`__demo.hover(${JSON.stringify(at2)})`);
-		await frame(5);
-		await drag(s, frame, at2, { x: at2.x + 38, y: at2.y - 29 }, { ...side, steps: 10, hold: 6 });
-		await frame(3);
-		// …and yellow from the outer ring
-		const at3 = { x: 500, y: 250 };
-		await s.evaluate(`__demo.hover(${JSON.stringify(at3)})`);
-		await frame(4);
-		await drag(s, frame, at3, { x: at3.x, y: at3.y + 82 }, { ...side, steps: 10, hold: 6 });
-		await frame(3);
-		const w = textWidth('1789  Storming of the Bastille', 26);
-		await drag(s, frame, { x: 54, y: 156 }, { x: 66 + w, y: 157 }, { steps: 14, hold: 2 });
-		await s.evaluate(`__demo.cursor(-50, -50, 'hide'); true`);
-		await frame(22);
+		// The side button may be set to another tool in the demo vault
+		const setBarrel = (v) => s.evaluate(`(() => { const c = app.plugins.plugins.betternotebooks.settings, old = c.penBarrelAction; c.penBarrelAction = ${JSON.stringify(v)}; return old; })()`);
+		const old = await setBarrel('radial');
+		try {
+			await notebook(s, 'History/French Revolution');
+			await writeQuietly(s, 'The French Revolution', 60, 90, { size: 32 });
+			await writeQuietly(s, '1789  Storming of the Bastille', 60, 165, { seed: 5 });
+			await frame(6);
+			const side = { buttons: 2, button: 2 };
+			// Pick blue: the menu opens under the pen, colours sit on the outer ring
+			const at = { x: 420, y: 300 };
+			await s.evaluate(`__demo.hover(${JSON.stringify(at)})`);
+			await frame(5);
+			await drag(s, frame, at, { x: at.x + 58, y: at.y - 58 }, { ...side, steps: 10, hold: 6 });
+			await frame(4);
+			await write(s, frame, 'Declaration of the Rights of Man', 60, 217, { seed: 6, perFrame: 16 });
+			// Pick the highlighter from the inner ring
+			const at2 = { x: 470, y: 330 };
+			await s.evaluate(`__demo.hover(${JSON.stringify(at2)})`);
+			await frame(5);
+			await drag(s, frame, at2, { x: at2.x + 38, y: at2.y - 29 }, { ...side, steps: 10, hold: 6 });
+			await frame(3);
+			// …and yellow from the outer ring
+			const at3 = { x: 500, y: 250 };
+			await s.evaluate(`__demo.hover(${JSON.stringify(at3)})`);
+			await frame(4);
+			await drag(s, frame, at3, { x: at3.x, y: at3.y + 82 }, { ...side, steps: 10, hold: 6 });
+			await frame(3);
+			const w = textWidth('1789  Storming of the Bastille', 26);
+			await drag(s, frame, { x: 54, y: 156 }, { x: 66 + w, y: 157 }, { steps: 14, hold: 2 });
+			await s.evaluate(`__demo.cursor(-50, -50, 'hide'); true`);
+			await frame(22);
+		} finally {
+			await setBarrel(old);
+		}
 	},
 
 	/** A worksheet PDF becomes notebook pages: fill it in, then export it again. */
@@ -473,6 +480,98 @@ export const scenes = {
 			await chrome(false);
 			await install(s);
 			await s.evaluate(`(() => { const { clipboard } = require('electron'); const c = window.__clipSaved; if (c) { if (!c.image.isEmpty()) clipboard.writeImage(c.image); else clipboard.writeText(c.text); } __demo.keys(''); return true; })()`);
+		}
+	},
+
+	/** Study tape: cover the answers, write a hint on the strip, tap to look; an embedded page shows no tape. */
+	async tape(s, frame) {
+		s.viewport = { width: 1040, height: 640 };
+		const NOTE = 'Cell biology - handout.md';
+		const FILE = 'Notebooks/Biology/Cell biology.bnp';
+		const caption = (text) => s.evaluate(`(() => { __demo.caption(${JSON.stringify(text)}); const el = document.getElementById('bnb-demo-caption'); if (el) { el.style.top = 'auto'; el.style.bottom = '20px'; el.style.fontSize = '20px'; el.style.padding = '9px 22px'; } return true; })()`);
+		/** Obsidian's tabs and file list, which the demo vault hides for the other recordings. */
+		const chrome = (on) => s.evaluate(`(async () => {
+			app.customCss.setCssEnabledStatus('demo', ${!on});
+			document.getElementById('bnb-embed-style')?.remove();
+			if (${on}) {
+				document.head.createEl('style', { attr: { id: 'bnb-embed-style' } }).textContent = '.status-bar, .workspace-ribbon, .titlebar { display: none !important; }';
+				app.workspace.leftSplit.expand();
+				app.workspace.leftSplit.setSize(210);
+				const files = app.workspace.getLeavesOfType('file-explorer')[0];
+				if (files) app.workspace.revealLeaf(files);
+			} else app.workspace.leftSplit.collapse();
+			await new Promise((r) => setTimeout(r, 500));
+			return true;
+		})()`);
+		const strip = (x0, x1, y) => Array.from({ length: 31 }, (_, k) => ({ x: x0 + ((x1 - x0) * k) / 30, y: y + Math.sin(k / 6), pressure: 0.5 }));
+		const rows = [['Makes energy:', 'mitochondria'], ['Holds the DNA:', 'nucleus'], ['Builds proteins:', 'ribosomes']];
+		const Y = (i) => 170 + i * 75;
+		const colour = async (n) => {
+			await s.evaluate(`(() => { const b = document.querySelectorAll('.betternotebook-toolbar .betternotebook-color-btn')[${n}]; const r = b.getBoundingClientRect(); __demo.cursor(r.left + r.width / 2, r.top + r.height / 2, 'press'); b.click(); return true; })()`);
+			await frame(5);
+		};
+		const hide = () => s.evaluate(`__demo.cursor(-50, -50, 'hide'); true`);
+		try {
+			await notebook(s, 'Biology/Cell biology', { zoom: 1.15 });
+			await s.evaluate(`(() => { __demo.quiet(true); const c = app.plugins.plugins.betternotebooks.settings; c.tapeWidthSlots = [38, 60]; c.tapeActiveSlotIndex = 0; return true; })()`);
+			await writeQuietly(s, 'The cell', 60, 90, { size: 36 });
+			for (const [i, [q, a]] of rows.entries()) {
+				await writeQuietly(s, q, 60, Y(i), { seed: i + 2, size: 28 });
+				await s.evaluate(`__demo.view().selectColor('#1a56db'); true`);
+				await writeQuietly(s, a, 330, Y(i), { seed: i + 7, size: 28 });
+				await s.evaluate(`__demo.view().selectColor('${INK}'); true`);
+			}
+			await caption('Your notes with the answers');
+			await frame(16);
+
+			await caption('Cover the answers with study tape');
+			await tapButton(s, frame, 'Study tape');
+			for (const i of [0, 1, 2]) {
+				await colour(i);
+				await drawStrokes(s, [strip(325, 540, Y(i) - 11)], frame, { perFrame: 3 });
+				await frame(3);
+			}
+
+			await caption('Write a hint on the tape');
+			await tapButton(s, frame, 'Pen');
+			await write(s, frame, 'starts with m', 345, Y(0), { size: 22, seed: 4, perFrame: 8 });
+			await hide();
+			await sleep(1600);
+			await frame(8);
+
+			await caption('Tap to check yourself, tap again to cover');
+			await tapAt(s, frame, { x: 440, y: Y(0) - 8 }, { linger: 18 });
+			await tapAt(s, frame, { x: 440, y: Y(0) - 8 }, { linger: 10 });
+			await tapAt(s, frame, { x: 420, y: Y(2) - 8 }, { linger: 14 });
+			await tapAt(s, frame, { x: 420, y: Y(2) - 8 }, { linger: 6 });
+
+			await caption('Or uncover the whole page at once');
+			await s.evaluate(`__demo.hover(document.querySelector('.betternotebook-tape-all')); true`);
+			await frame(6);
+			await s.evaluate(`__demo.tap(document.querySelector('.betternotebook-tape-all')); true`);
+			await frame(18);
+			await s.evaluate(`__demo.tap(document.querySelector('.betternotebook-tape-all')); __demo.cursor(-50, -50, 'hide'); true`);
+			await frame(8);
+
+			// An ordinary note with the same page: the tape stays in the notebook
+			await s.evaluate(`(async () => { await __demo.view().saveNotebookExplicit(); return true; })()`);
+			await chrome(true);
+			await s.evaluate(`(async () => {
+				const text = 'This page is from my notebook:\\n\\n![[${FILE}#1]]\\n';
+				const old = app.vault.getAbstractFileByPath(${JSON.stringify(NOTE)});
+				if (old) await app.vault.modify(old, text); else await app.vault.create(${JSON.stringify(NOTE)}, text);
+				await __demo.show(null, { type: 'markdown', state: { file: ${JSON.stringify(NOTE)}, mode: 'preview' } });
+				await new Promise((r) => setTimeout(r, 1500));
+				return true;
+			})()`);
+			await caption('In Obsidian notes and exports: no tape');
+			await frame(42);
+		} finally {
+			s.viewport = null;
+			await caption('');
+			await s.evaluate(`__demo.quiet(false); true`);
+			await chrome(false);
+			await install(s);
 		}
 	},
 

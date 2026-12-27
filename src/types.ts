@@ -1,4 +1,4 @@
-export type DrawingTool = 'pen' | 'highlighter' | 'eraser' | 'shape' | 'lasso' | 'text';
+export type DrawingTool = 'pen' | 'highlighter' | 'eraser' | 'shape' | 'lasso' | 'text' | 'tape';
 
 export type LassoSelectionMode = 'freehand' | 'rectangle';
 
@@ -10,6 +10,8 @@ export interface LassoFilterSettings {
 	images: boolean;
 	/** Missing in settings saved before 1.9.1: counts as on. */
 	texts?: boolean;
+	/** Missing in settings saved before 1.11: counts as on. */
+	tapes?: boolean;
 }
 
 export const DEFAULT_LASSO_FILTER: LassoFilterSettings = {
@@ -19,6 +21,7 @@ export const DEFAULT_LASSO_FILTER: LassoFilterSettings = {
 	shapes: true,
 	images: true,
 	texts: true,
+	tapes: true,
 };
 
 export type PageFormat = 'a4' | 'a3' | 'a5' | 'letter';
@@ -232,6 +235,19 @@ export interface PageClip {
 	height: number;
 }
 
+/**
+ * A strip of study tape. Always above everything else on the page, and only
+ * shown in the notebook itself. Page px. Immutable: every change makes a new one.
+ */
+export interface PageTape {
+	id: string;
+	points: Point[];
+	width: number;
+	color: string;
+	/** What is written on the strip, in page coordinates. */
+	strokes: Stroke[];
+}
+
 export interface NotebookPage {
 	id: string;
 	pageNumber: number;
@@ -252,6 +268,8 @@ export interface NotebookPage {
 	texts?: PageText[];
 	/** Missing = no excerpts. */
 	clips?: PageClip[];
+	/** Missing = no study tape. Later entries lie on top. */
+	tapes?: PageTape[];
 }
 
 export interface NotebookDocument {
@@ -305,6 +323,11 @@ export interface BetterNotebookSettings {
 	storeImagesAsFiles: boolean;
 	/** Show the frames of excerpts with every tool, not only with the lasso. */
 	showClips: boolean;
+	/** Colours of the study tape, separate from the pen colours. */
+	tapeColors: string[];
+	tapeColor: string;
+	tapeWidthSlots: [number, number];
+	tapeActiveSlotIndex: number;
 	/** Defaults for new text boxes (Text tool options). */
 	textDefaults: TextDefaults;
 }
@@ -328,6 +351,9 @@ export const DEFAULT_PALETTE_COLORS = [
 	'#8b5cf6', // Lila
 	'#06b6d4', // Türkis
 ];
+
+/** Pastel colours for study tape. */
+export const DEFAULT_TAPE_COLORS = ['#FDE9A9', '#F8C8DC', '#BFDDF5', '#C5EBD0', '#DCCEF5', '#FBD3B6'];
 
 export const DEFAULT_SETTINGS: BetterNotebookSettings = {
 	defaultColor: '#242424',
@@ -357,6 +383,10 @@ export const DEFAULT_SETTINGS: BetterNotebookSettings = {
 	penWidthSlots: [1.8, 4.0],
 	penActiveSlotIndex: 0,
 	eraserRadiusSlots: [12, 28],
+	tapeColors: [...DEFAULT_TAPE_COLORS],
+	tapeColor: DEFAULT_TAPE_COLORS[0]!,
+	tapeWidthSlots: [36, 60],
+	tapeActiveSlotIndex: 0,
 	eraserActiveSlotIndex: 0,
 	language: 'auto',
 	renderQuality: 'balanced',

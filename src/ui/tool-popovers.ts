@@ -14,6 +14,8 @@ import { SizeCombo } from '../text/size-combo';
 export class BaseToolPopover {
 	protected popoverEl: HTMLElement | null = null;
 	protected anchorEl: HTMLElement;
+	/** The window of the button; a notebook can be in a window of its own. */
+	private win: Window = window;
 	protected onCloseCallback: () => void;
 
 	constructor(anchorEl: HTMLElement, onClose: () => void) {
@@ -26,15 +28,16 @@ export class BaseToolPopover {
 	}
 
 	protected createContainer(extraClass?: string): HTMLElement {
-		const body = activeDocument?.body ?? document.body;
-		this.popoverEl = body.createDiv({
+		const doc = this.anchorEl.ownerDocument;
+		this.win = doc.defaultView ?? window;
+		this.popoverEl = doc.body.createDiv({
 			cls: `betternotebook-tool-popover ${extraClass || ''}`,
 			attr: { dir: isRtl() ? 'rtl' : 'ltr' },
 		});
 
-		window.addEventListener('pointerdown', this.onWindowPointerDown, true);
-		window.addEventListener('keydown', this.onWindowKeyDown, true);
-		window.addEventListener('resize', this.onWindowResize);
+		this.win.addEventListener('pointerdown', this.onWindowPointerDown, true);
+		this.win.addEventListener('keydown', this.onWindowKeyDown, true);
+		this.win.addEventListener('resize', this.onWindowResize);
 
 		this.updatePosition();
 		return this.popoverEl;
@@ -43,13 +46,18 @@ export class BaseToolPopover {
 	public close(): void {
 		if (!this.popoverEl) return;
 
-		window.removeEventListener('pointerdown', this.onWindowPointerDown, true);
-		window.removeEventListener('keydown', this.onWindowKeyDown, true);
-		window.removeEventListener('resize', this.onWindowResize);
+		this.win.removeEventListener('pointerdown', this.onWindowPointerDown, true);
+		this.win.removeEventListener('keydown', this.onWindowKeyDown, true);
+		this.win.removeEventListener('resize', this.onWindowResize);
 
 		this.popoverEl.remove();
 		this.popoverEl = null;
 		this.onCloseCallback();
+	}
+
+	/** The button was drawn anew: stay with the one now in its place. */
+	public moveTo(anchorEl: HTMLElement): void {
+		this.anchorEl = anchorEl;
 	}
 
 	private onWindowPointerDown = (e: PointerEvent): void => {
@@ -84,7 +92,7 @@ export class BaseToolPopover {
 		const popWidth = this.popoverEl.offsetWidth || 280;
 		let left = rect.left + rect.width / 2 - popWidth / 2;
 
-		const maxLeft = window.innerWidth - popWidth - 12;
+		const maxLeft = this.win.innerWidth - popWidth - 12;
 		left = Math.max(12, Math.min(maxLeft, left));
 		const top = rect.bottom + 8;
 
@@ -664,7 +672,7 @@ export class ShapePopover extends BaseToolPopover {
 // ----------------------------------------------------
 export interface SizeAdjustmentPopoverOptions {
 	anchorEl: HTMLElement;
-	mode: 'stroke' | 'eraser';
+	mode: 'stroke' | 'eraser' | 'tape';
 	currentValue: number;
 	color?: string;
 	slotLabel: string;
@@ -693,10 +701,19 @@ export class SizeAdjustmentPopover extends BaseToolPopover {
 		this.popoverEl.empty();
 
 		const isEraser = this.options.mode === 'eraser';
-		const title = isEraser
-			? `${t('popover_eraser_size')} ${this.options.slotLabel}`
-			: `${t('toolbar_pen_slot')} ${this.options.slotLabel}`;
-		const iconName = isEraser ? 'eraser' : 'pen-tool';
+		const isTape = this.options.mode === 'tape';
+		/** Eraser and tape are measured in whole pixels. */
+		const whole = isEraser || isTape;
+		const name = isEraser ? t('popover_eraser_size') : isTape ? t('tape_width') : t('toolbar_pen_slot');
+		const title = `${name} ${this.options.slotLabel}`;
+		const iconName = isEraser ? 'eraser' : isTape ? 'sticky-note' : 'pen-tool';
+		const label = (value: number) => (whole ? `${Math.round(value)} px` : `${value.toFixed(1)} px`);
+		const diameter = (value: number) =>
+			isEraser
+				? Math.max(6, Math.min(34, Math.round(value * 0.7)))
+				: isTape
+					? Math.max(4, Math.min(34, Math.round(value * 0.28)))
+					: Math.max(3, Math.min(34, Math.round(value * 2.4)));
 
 		this.renderHeader(title, iconName);
 
@@ -717,15 +734,13 @@ export class SizeAdjustmentPopover extends BaseToolPopover {
 		}
 
 		// Calculate preview diameter (clamped to fit in wrap)
-		const previewDiameter = isEraser
-			? Math.max(6, Math.min(34, Math.round(this.value * 0.7)))
-			: Math.max(3, Math.min(34, Math.round(this.value * 2.4)));
+		const previewDiameter = diameter(this.value);
 		circle.style.width = `${previewDiameter}px`;
 		circle.style.height = `${previewDiameter}px`;
 
 		const valueBadge = previewRow.createDiv({
 			cls: 'betternotebook-size-value-badge',
-			text: isEraser ? `${Math.round(this.value)} px` : `${this.value.toFixed(1)} px`,
+			text: label(this.value),
 		});
 
 		// Slider wrap
@@ -733,9 +748,9 @@ export class SizeAdjustmentPopover extends BaseToolPopover {
 			cls: 'betternotebook-size-slider-wrap',
 		});
 
-		const minVal = isEraser ? 4 : 0.5;
-		const maxVal = isEraser ? 60 : 15.0;
-		const stepVal = isEraser ? 1 : 0.2;
+		const minVal = isEraser ? 4 : isTape ? 10 : 0.5;
+		const maxVal = isEraser ? 60 : isTape ? 120 : 15.0;
+		const stepVal = whole ? 1 : 0.2;
 
 		const slider = sliderWrap.createEl('input', {
 			type: 'range',
@@ -748,12 +763,10 @@ export class SizeAdjustmentPopover extends BaseToolPopover {
 		slider.addEventListener('input', () => {
 			const num = parseFloat(slider.value);
 			this.value = num;
-			const newDiameter = isEraser
-				? Math.max(6, Math.min(34, Math.round(this.value * 0.7)))
-				: Math.max(3, Math.min(34, Math.round(this.value * 2.4)));
+			const newDiameter = diameter(this.value);
 			circle.style.width = `${newDiameter}px`;
 			circle.style.height = `${newDiameter}px`;
-			valueBadge.textContent = isEraser ? `${Math.round(this.value)} px` : `${this.value.toFixed(1)} px`;
+			valueBadge.textContent = label(this.value);
 			this.options.onChange(this.value);
 		});
 
@@ -764,13 +777,15 @@ export class SizeAdjustmentPopover extends BaseToolPopover {
 
 		const presets = isEraser
 			? [8, 16, 26, 40]
-			: [1.0, 2.0, 3.5, 6.0];
+			: isTape
+				? [20, 36, 60, 90]
+				: [1.0, 2.0, 3.5, 6.0];
 
 		presets.forEach((p) => {
-			const isActive = Math.abs(this.value - p) < (isEraser ? 0.5 : 0.15);
+			const isActive = Math.abs(this.value - p) < (whole ? 0.5 : 0.15);
 			const pBtn = presetsWrap.createEl('button', {
 				cls: `betternotebook-size-preset-btn ${isActive ? 'is-active' : ''}`,
-				text: isEraser ? `${p}px` : `${p.toFixed(1)}`,
+				text: whole ? `${p}px` : `${p.toFixed(1)}`,
 			});
 			pBtn.addEventListener('click', (e) => {
 				e.stopPropagation();

@@ -119,6 +119,15 @@ describe('an excerpt in a note', () => {
 		assert.equal(pdfRenderScale(1.05, a4), 1.125);
 	});
 
+	it('a page far higher than wide keeps its shape on a canvas browsers can show', async () => {
+		const doc = notebook([]);
+		doc.getPages()[0]!.size = { width: 100, height: 50_000 };
+		const r = await embed('#1', { doc });
+		r.show();
+		assert.ok(r.canvas.height <= 16_384 && r.canvas.width * r.canvas.height <= 12_000_000);
+		assert.ok(Math.abs(r.canvas.height / r.canvas.width - 500) < 20);
+	});
+
 	it('a whole page keeps its caption', async () => {
 		const r = await embed('#1');
 		assert.equal(r.caption.textContent, 'Mathe · Page 1');

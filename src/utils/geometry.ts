@@ -352,6 +352,15 @@ export function isPointNearStroke(
 /** CSS px per PDF point (96 dpi vs. 72 dpi). */
 const PX_PER_PT = 1 / 0.75;
 
+/** Longest page side that is still shown, in CSS px; the longest a PDF page can have is 19200. */
+const MAX_PAGE_SIDE = 50_000;
+
+/** Whether a page size from a file or PDF can be shown at all. */
+export function isUsableSize(size: PageDimensions | null | undefined): size is PageDimensions {
+	const ok = (side: unknown) => typeof side === 'number' && side >= 1 && side <= MAX_PAGE_SIDE;
+	return !!size && ok(size.width) && ok(size.height);
+}
+
 /** Size of a page: its own size if it has one (PDF pages), else its format. */
 export function pageDimensions(page: Pick<NotebookPage, 'format' | 'orientation' | 'size'>): PageDimensions {
 	if (page.size) return { width: page.size.width, height: page.size.height };
@@ -394,7 +403,9 @@ export function getPageDimensions(
 	format: PageFormat,
 	orientation: PageOrientation,
 ): { width: number; height: number } {
-	const base = PAGE_FORMAT_DIMENSIONS[format] ?? PAGE_FORMAT_DIMENSIONS.a4;
+	// Own keys only: the format comes from the file and may be "constructor"
+	const known = Object.prototype.hasOwnProperty.call(PAGE_FORMAT_DIMENSIONS, format);
+	const base = PAGE_FORMAT_DIMENSIONS[known ? format : 'a4'];
 	if (orientation === 'landscape') {
 		return { width: base.height, height: base.width };
 	}

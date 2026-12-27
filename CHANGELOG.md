@@ -2,6 +2,18 @@
 
 All notable changes to BetterNoteBooks. Releases: https://github.com/maniacmaik99/BetterNoteBooks/releases
 
+## 1.11.0
+
+- **Study tape** – cover answers with strips of pastel tape and tap a strip to look underneath; a button above the page uncovers or covers all. You can write on the tape: the writing hides with it, and the eraser takes only what you see. An uncovered strip stays visible as a tint under the writing. It is in the toolbar and in the radial menu. Two widths, your own colours, and a bar (long press or right click) to recolour, clear or delete a strip. Pages embedded in Obsidian notes and exported as PDF or image show without tape; "Include tape" in the export dialog keeps it.
+- **Damaged files are never overwritten** – a notebook cut off by a sync, or with a conflict marker in it, used to open as an empty notebook that was then saved over the file. Now a message says that it cannot be read, the file stays as it is, and the notebook comes back as soon as the file is whole again. Single damaged entries are repaired instead of making the whole notebook unreadable.
+- **No contact with the internet** – picture addresses in a notebook that point outside the vault are not loaded. Names and folders from a file cannot lead outside the export or notebooks folder.
+- **Pictures and lasso** – a resting hand or a second finger no longer disturbs a loop, a drag or undo; a drag ends when its release got lost; small drawings and dots can be moved; long loops on full pages are fast.
+- **Fingers** – the pen writes at once after a pinch, and dragging a picture no longer scrolls the page as well. With "pen only", a finger on a picture scrolls.
+- **Own windows** – tool options and the colour row work when a notebook is in a window of its own.
+- **Shapes** – a shape held with a trembling pen keeps its form and size, short lines and small circles are recognised, dragging the end of a straight line keeps it straight, diamonds and trapezoids are edited corner by corner, and a hand resting on the page no longer moves a handle.
+- **Undo** – undoing while you still erase or drag no longer mixes up the history. Touching a handle or just opening "Edit shape" leaves no empty step.
+- **Text boxes** – italic text right before bold text survives copy and paste.
+
 ## 1.10.0
 
 - **Excerpts in notes** – circle a part of a page with the lasso and choose "Embed in note": the link shows just that part in a Markdown note, without the paper's lines. A frame on the page shows what the note displays; it moves together with its contents, can be resized, renamed and removed, and the lasso menu can hide the frames while you write. Links stay valid when you reorder pages.

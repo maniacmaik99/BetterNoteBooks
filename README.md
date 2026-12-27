@@ -61,6 +61,21 @@ Circle any part of the page (handwriting, shapes, images and text boxes together
   <img src="docs/media/lasso.gif" alt="Selecting handwriting and a drawing with the lasso, moving and rotating them" width="800">
 </p>
 
+### Study tape: cover and quiz yourself
+
+Stick a strip of tape over an answer, a formula or a label in a drawing, and quiz yourself later:
+
+- **Tape** like you use the highlighter: draw over what you want to hide. Hold the pen still at the end for a straight strip. Pick a pastel colour or your own, and one of two widths.
+- **Tap** a strip to see what is underneath, tap again to cover it. A button above the page uncovers or covers all strips at once.
+- **Write on the tape**, for example a hint. The writing disappears with the tape when you uncover it. The eraser only takes what you see: the writing on a covered strip, or the page under an open one.
+- **Long-press or right-click** a strip to change its colour, clear the writing on it or delete it. The lasso moves strips together with what they cover.
+
+Tape is for studying in the notebook. When you embed a page in an Obsidian note, or export it as a PDF or image, it shows without tape. To keep the tape in an export, for a quiz to hand out, switch on **Include tape** in the export dialog.
+
+<p align="center">
+  <img src="docs/media/tape.gif" alt="Covering three answers with pastel tape, writing a hint on a strip, tapping it to see the answer, uncovering all, and the same page in an Obsidian note without tape" width="800">
+</p>
+
 ### The pen's side button opens a tool menu
 
 Hold the button on the side of your pen and a round menu opens under the tip. Slide to a colour or a tool and let go. No trip to the toolbar. Without a pen button, hold a finger still on the page or right-click with the mouse to open the same menu. The eraser end of a pen erases while you hold it.
@@ -146,13 +161,15 @@ English, German, Spanish, French, Portuguese, Russian, Chinese, Hindi, Bengali, 
 
 BetterNoteBooks works entirely offline. Notebooks (`.bnp`) and the images you add are stored in your vault. Files you import from your computer are read only when you pick them, and exports go where you choose to save them. It sends nothing anywhere and contains no telemetry.
 
-## Roadmap
-
-- **Study tape**: cover parts of a page with a strip of tape and tap it to reveal what is underneath.
+## Ideas and bugs
 
 Ideas and bug reports are welcome in the [issues](https://github.com/maniacmaik99/BetterNoteBooks/issues).
 
 ## What's new
+
+**1.11.0**: study tape to cover answers and quiz yourself; a damaged notebook file is never overwritten; pictures from outside your vault are not loaded; many fixes for the lasso, shapes, pictures and fingers.
+
+**1.10.0**: a marked part of a page in any Markdown note, always up to date and included in the PDF export.
 
 **1.9.1**: the radial tool menu on the right mouse button; a finger long press that works every time; selected options visible again in the tool menus; every dialog in your language; iPad menus fixed; many smaller fixes, each found by the new check of every function.
 

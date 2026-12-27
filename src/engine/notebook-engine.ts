@@ -1,3 +1,4 @@
+import { sanitizeStrokes } from '../utils/stroke-sanitize';
 import {
 	NotebookDocument,
 	NotebookPage,
@@ -5,6 +6,7 @@ import {
 	PageImage,
 	PageText,
 	PageClip,
+	PageTape,
 	PageFormat,
 	PageOrientation,
 	PageBackground,
@@ -12,8 +14,10 @@ import {
 	PdfPageRef,
 } from '../types';
 import { t } from '../i18n';
-import { closestFormat } from '../utils/geometry';
+import { closestFormat, isUsableSize } from '../utils/geometry';
+import { keepRefusedAddresses, refuseOutsideAddresses } from '../storage/image-address';
 import { copyClips, sanitizeClips } from '../clips/page-clips';
+import { copyTapes, sanitizeTapes } from '../tape/page-tapes';
 import { sanitizeTexts } from '../text/text-sanitize';
 
 export function getPageDisplayName(page: NotebookPage): string {
@@ -42,6 +46,7 @@ export interface PageSnapshot {
 	images: PageImage[];
 	texts: PageText[];
 	clips: PageClip[];
+	tapes: PageTape[];
 }
 
 export type NotebookAction =
@@ -56,6 +61,18 @@ function sameItems<T>(a: T[], b: T[]): boolean {
 		if (a[i] !== b[i]) return false;
 	}
 	return true;
+}
+
+const isObject = <T>(value: T): value is T & object => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Makes the addresses of an image from a file safe to use. */
+function repairImage(img: PageImage): void {
+	// Images stored as files get their src at runtime
+	if (typeof img.src !== 'string') img.src = '';
+	for (const key of ['originalSrc', 'vaultPath', 'originalVaultPath'] as const) {
+		if (img[key] !== undefined && typeof img[key] !== 'string') delete img[key];
+	}
+	refuseOutsideAddresses(img);
 }
 
 export class NotebookEngine {
@@ -210,6 +227,7 @@ export class NotebookEngine {
 				id: `text_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
 			})),
 			...(page.clips ? { clips: copyClips(page.clips) } : {}),
+			...(page.tapes ? { tapes: copyTapes(page.tapes) } : {}),
 			...(page.pdf ? { pdf: { ...page.pdf } } : {}),
 			...(page.size ? { size: { ...page.size } } : {}),
 			id: `page_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -251,7 +269,7 @@ export class NotebookEngine {
 				orientation,
 				background: 'pdf',
 				pdf: { path, page },
-				size: { width: size.width, height: size.height },
+				...(isUsableSize(size) ? { size: { width: size.width, height: size.height } } : {}),
 				strokes: [],
 				images: [],
 			};
@@ -285,6 +303,7 @@ export class NotebookEngine {
 			images: page.images.slice(),
 			texts: (page.texts ?? []).slice(),
 			clips: (page.clips ?? []).slice(),
+			tapes: (page.tapes ?? []).slice(),
 		};
 	}
 
@@ -296,7 +315,8 @@ export class NotebookEngine {
 			sameItems(before.strokes, after.strokes) &&
 			sameItems(before.images, after.images) &&
 			sameItems(before.texts, after.texts) &&
-			sameItems(before.clips, after.clips)
+			sameItems(before.clips, after.clips) &&
+			sameItems(before.tapes, after.tapes)
 		) {
 			return false;
 		}
@@ -328,6 +348,7 @@ export class NotebookEngine {
 		page.images = snap.images.slice();
 		page.texts = snap.texts.slice();
 		if (page.clips || snap.clips.length > 0) page.clips = snap.clips.slice();
+		if (page.tapes || snap.tapes.length > 0) page.tapes = snap.tapes.slice();
 	}
 
 	// ----------------------------------------------------
@@ -458,7 +479,7 @@ export class NotebookEngine {
 	}
 
 	public serialize(pretty = false, replacer?: (this: unknown, key: string, value: unknown) => unknown): string {
-		return JSON.stringify(this.document, replacer, pretty ? 2 : undefined);
+		return JSON.stringify(this.document, keepRefusedAddresses(this.document, replacer), pretty ? 2 : undefined);
 	}
 
 	public static deserialize(rawJson: string): NotebookDocument {
@@ -469,23 +490,35 @@ export class NotebookEngine {
 		if (!parsed.groups || !Array.isArray(parsed.groups) || parsed.groups.length === 0) {
 			parsed.groups = ['Standard'];
 		}
-		for (let i = 0; i < parsed.pages.length; i++) {
-			const p = parsed.pages[i];
-			if (!p) continue;
-			if (!p.id) p.id = `page_${Date.now()}_${i}`;
+		parsed.groups = parsed.groups.filter((g) => typeof g === 'string');
+		parsed.pages = parsed.pages.filter(isObject);
+		const ids = new Set<string>();
+		parsed.pages.forEach((p, i) => {
+			// Two pages with one id would be edited and deleted together
+			if (typeof p.id !== 'string' || !p.id || ids.has(p.id)) {
+				p.id = `page_${Date.now()}_${i}_${Math.random().toString(36).substring(2, 6)}`;
+			}
+			ids.add(p.id);
+			for (const key of ['title', 'group'] as const) {
+				const text: unknown = p[key];
+				if (text !== undefined && typeof text !== 'string') p[key] = typeof text === 'number' ? String(text) : '';
+			}
 			if (!p.format) p.format = 'a4';
 			if (!p.orientation) p.orientation = 'portrait';
 			if (!p.background) p.background = 'ruled';
-			if (!p.strokes) p.strokes = [];
-			if (!p.images) p.images = [];
-			// Images stored as files get their src at runtime
-			for (const img of p.images) if (typeof img.src !== 'string') img.src = '';
-			if (p.backgroundImage && typeof p.backgroundImage.src !== 'string') p.backgroundImage.src = '';
+			p.strokes = sanitizeStrokes(p.strokes);
+			p.images = Array.isArray(p.images) ? p.images.filter(isObject) : [];
+			p.images.forEach(repairImage);
+			if (isObject(p.backgroundImage)) repairImage(p.backgroundImage);
+			else delete p.backgroundImage;
+			if (p.pdf !== undefined && typeof p.pdf?.path !== 'string') delete p.pdf;
+			if (p.size !== undefined && !isUsableSize(p.size)) delete p.size;
 			// A crafted or damaged box must not break rendering or the export
 			if (p.texts !== undefined) p.texts = sanitizeTexts(p.texts);
 			if (p.clips !== undefined) p.clips = sanitizeClips(p.clips);
-			if (!p.pageNumber) p.pageNumber = i + 1;
-		}
+			if (p.tapes !== undefined) p.tapes = sanitizeTapes(p.tapes);
+			p.pageNumber = i + 1;
+		});
 		return parsed;
 	}
 }

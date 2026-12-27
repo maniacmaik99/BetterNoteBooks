@@ -10,6 +10,8 @@ import { pdfSourceFor } from '../pdf/pdf-source';
 
 /** Never render an embed wider than this (device px): plenty for reading, cheap on CPU. */
 const MAX_RENDER_WIDTH = 1600;
+/** Longest side of an embed canvas: browsers show nothing beyond it. */
+const MAX_CANVAS_SIDE = 16_384;
 /** Device px per page px on paper. */
 const PRINT_SCALE = 2;
 
@@ -30,12 +32,23 @@ export interface EmbedContext {
 	linktext?: string;
 }
 
+/** Decodes %-codes in a link; a plain percent sign ("50% off") stays as it is. */
+function decodeLink(text: string): string {
+	return text.replace(/(?:%[0-9a-f]{2})+/gi, (codes) => {
+		try {
+			return decodeURIComponent(codes);
+		} catch {
+			return codes;
+		}
+	});
+}
+
 /**
  * Finds the page a link points to: `#3` (page number), `#Seite 3`/`#page 3`,
  * or a page title. No subpath = first page.
  */
 export function findEmbeddedPage(doc: NotebookDocument, subpath: string): NotebookPage | null {
-	const ref = decodeURIComponent(subpath.replace(/^#/, '')).trim();
+	const ref = decodeLink(subpath.replace(/^#/, '')).trim();
 	if (!ref) return doc.pages[0] ?? null;
 	// Before page numbers: `clip-12` is not page 12
 	const clip = findClip(doc, ref);
@@ -68,6 +81,7 @@ export class NotebookPageEmbed extends Component {
 	private imageFiles: ImageFiles;
 	private imageEls = new Map<string, HTMLImageElement>();
 	private visible = false;
+	private unloaded = false;
 	private renderedWidth = 0;
 	/** Rendered PDF page for a 'pdf' background, keyed by what it shows. */
 	private pdfRender: { key: string; canvas: HTMLCanvasElement | null } | null = null;
@@ -86,6 +100,7 @@ export class NotebookPageEmbed extends Component {
 	}
 
 	public override onload(): void {
+		this.unloaded = false;
 		this.containerEl.addClass('betternotebook-embed');
 		const frame = this.containerEl.createDiv({ cls: 'betternotebook-embed-frame' });
 		this.canvas = frame.createEl('canvas', { cls: 'betternotebook-embed-canvas' });
@@ -128,12 +143,20 @@ export class NotebookPageEmbed extends Component {
 	public override onunload(): void {
 		for (const o of this.observers) o.disconnect();
 		this.observers = [];
-		this.imageFiles.dispose();
-		this.imageEls.clear();
+		this.unloaded = true;
+		// A PDF page still being rendered must not bring the canvas back
+		this.page = null;
+		this.pdfRender = null;
+		this.releaseImages();
 		if (this.canvas) {
 			this.canvas.width = 0;
 			this.canvas.height = 0;
 		}
+	}
+
+	private releaseImages(): void {
+		this.imageFiles.dispose();
+		this.imageEls.clear();
 	}
 
 	/** Called by Obsidian when the embed is shown. */
@@ -153,7 +176,9 @@ export class NotebookPageEmbed extends Component {
 			return;
 		}
 		await this.imageFiles.loadDocument(doc, this.file.path);
-		await this.loadImages(page);
+		if (!this.unloaded) await this.loadImages(page);
+		// The note was closed meanwhile
+		if (this.unloaded) return this.releaseImages();
 		this.page = page;
 		this.clip = clip;
 		this.containerEl.removeClass('is-error');
@@ -166,6 +191,7 @@ export class NotebookPageEmbed extends Component {
 			this.captionEl?.setText(`${this.file.basename} · ${t('sidebar_page')} ${page.pageNumber}`);
 		}
 		await this.prepareForPrint(page);
+		if (this.unloaded) return;
 		this.renderedWidth = 0; // content changed: force a redraw
 		this.render();
 	}
@@ -235,8 +261,10 @@ export class NotebookPageEmbed extends Component {
 
 		const cssH = (cssW * dims.height) / dims.width;
 		const dpr = printing ? PRINT_SCALE : Math.min(2, canvas.ownerDocument.defaultView?.devicePixelRatio ?? 1);
-		const w = Math.min(MAX_RENDER_WIDTH, Math.round(cssW * dpr));
-		const h = Math.round((w * dims.height) / dims.width);
+		const ratio = dims.height / dims.width;
+		const limit = Math.min(MAX_RENDER_WIDTH, Math.sqrt(MAX_PDF_PIXELS / ratio), MAX_CANVAS_SIDE / ratio);
+		const w = Math.max(1, Math.floor(Math.min(limit, Math.round(cssW * dpr))));
+		const h = Math.max(1, Math.round(w * ratio));
 		canvas.width = w;
 		canvas.height = h;
 		if (printing) {

@@ -4,16 +4,17 @@ import { readFileSync } from 'node:fs';
 import { DEFAULT_PALETTE_COLORS, DEFAULT_SETTINGS, BetterNotebookSettings, Stroke, PageImage } from '../src/types';
 import { parsePageRange } from '../src/export/page-range';
 import { freeName } from '../src/export/export-target';
+import { checkSettings } from '../src/settings-check';
 import { cloneImage, cloneStroke } from '../src/utils/clone';
 
 describe('regression: settings defaults and loading', () => {
 	// main.ts cannot be imported in tests (it pulls in the whole UI), so this is
-	// the same merge it does in loadSettings(); the source check keeps it honest.
-	const load = (stored: unknown): BetterNotebookSettings => Object.assign({}, DEFAULT_SETTINGS, stored as Partial<BetterNotebookSettings>);
+	// the call it makes in loadSettings(); the source check keeps it honest.
+	const load = checkSettings;
 
-	it('merges stored data over DEFAULT_SETTINGS in main.ts the way this test does', () => {
+	it('loads settings in main.ts the way this test does', () => {
 		const source = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
-		assert.match(source, /this\.settings = Object\.assign\(\s*\{\},\s*DEFAULT_SETTINGS,\s*\(await this\.loadData\(\)\) as Partial<BetterNotebookSettings>,?\s*\);/);
+		assert.match(source, /this\.settings = checkSettings\(await this\.loadData\(\)\);/);
 	});
 
 	it('loading nothing or {} gives the defaults', () => {
@@ -70,6 +71,10 @@ describe('regression: settings defaults and loading', () => {
 			penWidthSlots: [1.8, 4.0],
 			penActiveSlotIndex: 0,
 			eraserRadiusSlots: [12, 28],
+			tapeColors: ['#FDE9A9', '#F8C8DC', '#BFDDF5', '#C5EBD0', '#DCCEF5', '#FBD3B6'],
+			tapeColor: '#FDE9A9',
+			tapeWidthSlots: [36, 60],
+			tapeActiveSlotIndex: 0,
 			eraserActiveSlotIndex: 0,
 			language: 'auto',
 			renderQuality: 'balanced',

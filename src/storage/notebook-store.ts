@@ -66,7 +66,9 @@ export class NotebookStore {
 	 * Checks existing 'Notebooks' or 'notebooks' folder to preserve vault organization.
 	 */
 	public getFolder(): string {
-		const configured = this.plugin?.settings?.notebooksFolder?.trim();
+		let configured = this.plugin?.settings?.notebooksFolder?.trim();
+		// Settings can come from another device; the folder must stay inside the vault
+		if (configured?.split(/[\\/]/).includes('..')) configured = undefined;
 		if (configured) {
 			const folderAbstract = this.app.vault.getAbstractFileByPath(
 				normalizePath(configured),
@@ -273,10 +275,11 @@ export class NotebookStore {
 	 */
 	public async rewritePdfReferences(oldPath: string, newPath: string, skip?: Set<string>): Promise<number> {
 		let changed = 0;
+		const inJson = JSON.stringify(oldPath).slice(1, -1);
 		for (const file of await this.listNotebookFiles()) {
 			if (skip?.has(file.path)) continue;
 			// Cheap check first: most notebooks do not mention the path at all
-			if (!(await this.app.vault.cachedRead(file)).includes(oldPath)) continue;
+			if (!(await this.app.vault.cachedRead(file)).includes(inJson)) continue;
 			await this.app.vault.process(file, (raw) => {
 				let doc: NotebookDocument;
 				try {

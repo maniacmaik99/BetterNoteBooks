@@ -3,6 +3,7 @@ import { drawWholePage } from '../engine/page-thumbnail';
 import { drawBackgroundPattern, drawStroke, fitToPage } from '../engine/stroke-renderer';
 import { mimeForExtension } from '../storage/image-files';
 import { NotebookPage, PageImage, PageText } from '../types';
+import { tapeStrokes } from '../tape/page-tapes';
 import { boxLayout } from '../text/layout-cache';
 import { canvasMeasure, defaultFontStack, drawTextBox } from '../text/text-render';
 import { pageDimensions } from '../utils/geometry';
@@ -21,6 +22,8 @@ export interface ExportOptions {
 	wholeNotebook: boolean;
 	/** Include lines, grid or template; images used as paper are always included. */
 	withPattern: boolean;
+	/** Keep the places under study tape covered; without it the tape and what is written on it are left out. */
+	withTapes: boolean;
 	onProgress?: (done: number, total: number) => void;
 }
 
@@ -69,13 +72,13 @@ export async function exportPages(app: App, notebook: TFile, options: ExportOpti
 			const pictures = usesPdf ? await unreadablePdfs(options.pages, read) : new Set<string>();
 			let data = await buildPdf(app, notebook.basename, images, options, pictures);
 			// PDF pages: the original page goes under the annotations
-			if (usesPdf) data = await mergeWithOriginals(data, options.pages, read);
+			if (usesPdf) data = await mergeWithOriginals(data, options.pages, read, true);
 			await target.write(`${exportName(notebook, options)}.pdf`, toArrayBuffer(data));
 			return;
 		}
 		let done = 0;
 		for (const page of options.pages) {
-			const data = await renderPng(app, page, images, options.withPattern);
+			const data = await renderPng(app, page, images, options);
 			await target.write(`${notebook.basename} - ${pageLabel([page])}.png`, data);
 			options.onProgress?.(++done, options.pages.length);
 			await nextTask();
@@ -118,7 +121,7 @@ async function buildPdf(
 			const image = await images.forPdf(at, at.width);
 			if (image) placed.push({ image, at });
 		}
-		drawPdfPage(out, page, placed, options.withPattern, await rasteriseTexts(page.texts ?? []));
+		drawPdfPage(out, page, placed, options.withPattern, await rasteriseTexts(page.texts ?? []), options.withTapes);
 		options.onProgress?.(++done, options.pages.length);
 		await nextTask();
 	}
@@ -134,7 +137,7 @@ export interface PdfTextBox {
 
 /**
  * Same layer order as on screen: paper, images behind, text behind,
- * highlighter, ink, images in front, text in front.
+ * highlighter, ink, images in front, text in front, study tape (if wanted).
  */
 export function drawPdfPage(
 	out: PdfPage,
@@ -142,6 +145,7 @@ export function drawPdfPage(
 	images: { image: PdfImage; at: PageImage }[],
 	withPattern: boolean,
 	texts: PdfTextBox[] = [],
+	withTapes = false,
 ): void {
 	const { width, height } = out;
 	if (withPattern) drawBackgroundPattern(out, page.background, width, height, { minX: 0, minY: 0, maxX: width, maxY: height });
@@ -161,6 +165,10 @@ export function drawPdfPage(
 	}
 	for (const { image, at } of front) out.drawImage(image, at.x, at.y, at.width, at.height, at.rotation ?? 0);
 	drawTexts(true);
+	if (!withTapes) return;
+	for (const tape of page.tapes ?? []) {
+		for (const stroke of tapeStrokes(tape)) drawStroke(out, stroke, false, false);
+	}
 }
 
 /**
@@ -207,7 +215,12 @@ async function rasteriseTexts(texts: PageText[]): Promise<PdfTextBox[]> {
 	return result;
 }
 
-async function renderPng(app: App, page: NotebookPage, images: ExportImages, withPattern: boolean): Promise<ArrayBuffer> {
+async function renderPng(
+	app: App,
+	page: NotebookPage,
+	images: ExportImages,
+	{ withPattern, withTapes }: Pick<ExportOptions, 'withPattern' | 'withTapes'>,
+): Promise<ArrayBuffer> {
 	const dims = pageDimensions(page);
 	const elements = new Map<string, HTMLImageElement>();
 	for (const img of [...page.images, ...(page.backgroundImage ? [page.backgroundImage] : [])]) {
@@ -223,7 +236,7 @@ async function renderPng(app: App, page: NotebookPage, images: ExportImages, wit
 		const keep = withPattern || page.background === 'image' || page.background === 'pdf';
 		const shown: NotebookPage = keep ? page : { ...page, background: 'blank' };
 		const pdf = page.background === 'pdf' && page.pdf ? await pdfSourceFor(app).render(page.pdf, PNG_SCALE, { cache: false }) : null;
-		drawWholePage(ctx, shown, PNG_SCALE, (img) => elements.get(img.id) ?? null, false, pdf);
+		drawWholePage(ctx, shown, PNG_SCALE, (img) => elements.get(img.id) ?? null, false, pdf, undefined, withTapes);
 		return await (await canvasBlob(canvas, 'image/png')).arrayBuffer();
 	} finally {
 		canvas.width = 0;
@@ -250,11 +263,13 @@ class ExportImages {
 	}
 
 	forPdf(img: PageImage, shownWidth: number): Promise<PdfImage | null> {
-		const key = img.vaultPath ?? img.src;
+		const isSvg = /\.svg$/i.test(img.vaultPath ?? '') || img.src.startsWith('data:image/svg');
+		// A vector picture is drawn for the size it is shown at, so each size is its own picture
+		const width = Math.min(shownWidth * 3, MAX_EXPORT_SIDE);
+		const key = (img.vaultPath ?? img.src) + (isSvg ? `@${width}` : '');
 		let image = this.encoded.get(key);
 		if (!image) {
-			const isSvg = /\.svg$/i.test(img.vaultPath ?? '') || img.src.startsWith('data:image/svg');
-			image = this.element(img).then((el) => (el ? encodeImage(el, isSvg ? shownWidth * 3 : el.naturalWidth) : null));
+			image = this.element(img).then((el) => (el ? encodeImage(el, isSvg ? width : el.naturalWidth) : null));
 			this.encoded.set(key, image);
 		}
 		return image;
@@ -267,11 +282,16 @@ class ExportImages {
 	private async load(img: PageImage): Promise<HTMLImageElement | null> {
 		const file = img.vaultPath ? this.app.vault.getAbstractFileByPath(img.vaultPath) : null;
 		if (file instanceof TFile) {
-			const data = await this.app.vault.readBinary(file);
-			const url = URL.createObjectURL(new Blob([data], { type: mimeForExtension(file.extension) }));
-			this.urls.push(url);
-			const el = await loadElement(url);
-			if (el) return el;
+			try {
+				const data = await this.app.vault.readBinary(file);
+				const url = URL.createObjectURL(new Blob([data], { type: mimeForExtension(file.extension) }));
+				this.urls.push(url);
+				const el = await loadElement(url);
+				if (el) return el;
+			} catch (err) {
+				// E.g. not downloaded yet: use the copy in memory
+				console.error('BetterNoteBooks: could not read image file', file.path, err);
+			}
 		}
 		return img.src ? loadElement(img.src) : null;
 	}

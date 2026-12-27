@@ -16,3 +16,13 @@ export function watchTouchEnds(win: Window, onEnd: (pointerId: number) => void):
 		win.removeEventListener('pointercancel', listener, true);
 	};
 }
+
+/**
+ * Whether a mouse or pen moves with nothing pressed. During a drag that means its release got
+ * lost (e.g. let go outside the window): the drag is over, or it would stick to the pointer.
+ * Some pen drivers report no button while the pen writes: its pressure tells that it still touches.
+ */
+export function releaseMissed(e: PointerEvent): boolean {
+	if (e.pointerType === 'touch' || e.buttons !== 0) return false;
+	return !(e.pointerType === 'pen' && e.pressure > 0);
+}

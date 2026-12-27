@@ -104,5 +104,12 @@ export function sanitizeText(raw: unknown): PageText | null {
 /** The valid boxes of a page's `texts` (anything but an array holds none). */
 export function sanitizeTexts(raw: unknown): PageText[] {
 	if (!Array.isArray(raw)) return [];
-	return raw.map(sanitizeText).filter((t): t is PageText => t !== null);
+	const ids = new Set<string>();
+	return raw.map(sanitizeText).filter((t): t is PageText => {
+		if (!t) return false;
+		// Boxes are looked up by id: editing one of two twins would change both
+		for (let n = 2; ids.has(t.id); n++) t.id = `${t.id.replace(/~\d+$/, '')}~${n}`;
+		ids.add(t.id);
+		return true;
+	});
 }

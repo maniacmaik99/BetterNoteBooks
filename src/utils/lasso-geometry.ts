@@ -15,6 +15,7 @@ import {
 	computeShapeBoundingBox,
 	lineShapePoints,
 } from './geometry';
+import { strokeBoundsPadding } from '../engine/stroke-renderer';
 import {
 	imageBounds,
 	imageCenter,
@@ -73,7 +74,7 @@ export const LASSO_MIN_SHARE = 0.6;
 type Pt = { x: number; y: number };
 
 /** The line a shape is drawn along; empty if the shape is incomplete. */
-function shapeOutline(shape: GeometricShape): Pt[] {
+export function shapeOutline(shape: GeometricShape): Pt[] {
 	if (shape.type === 'circle' && shape.center) {
 		const c = shape.center;
 		const rx = shape.radiusX ?? 30;
@@ -91,6 +92,46 @@ function shapeOutline(shape: GeometricShape): Pt[] {
 	}
 	const corners = shape.handles.filter((h) => h.role === 'corner');
 	return corners.length > 0 ? [...corners, corners[0]!] : [];
+}
+
+/** `all` without the chosen items. By object, as ids can be double in a damaged file; an item replaced meanwhile is found by its id. */
+export function withoutItems<T extends { id: string }>(all: T[], chosen: T[]): T[] {
+	const present = new Set(all);
+	const gone = new Set(chosen.map((c) => (present.has(c) ? c : all.find((a) => a.id === c.id))));
+	return all.filter((a) => !gone.has(a));
+}
+
+/**
+ * isPointInPolygon for many points and one long loop: the edges are sorted into rows, so a
+ * point is only compared with the edges at its height. The answers are the same.
+ */
+export function polygonTester(corners: Pt[]): (x: number, y: number) => boolean {
+	let minY = Infinity;
+	let maxY = -Infinity;
+	for (const c of corners) {
+		if (c.y < minY) minY = c.y;
+		if (c.y > maxY) maxY = c.y;
+	}
+	const count = Math.min(256, corners.length >> 2);
+	const height = (maxY - minY) / count;
+	if (count < 8 || !(height > 0 && height < Infinity)) return (x, y) => isPointInPolygon(corners, x, y);
+
+	const rowOf = (y: number) => Math.max(0, Math.min(count - 1, Math.floor((y - minY) / height)));
+	const rows: [Pt, Pt][][] = Array.from({ length: count }, () => []);
+	for (let i = 0, j = corners.length - 1; i < corners.length; j = i++) {
+		const a = corners[i]!;
+		const b = corners[j]!;
+		const last = rowOf(Math.max(a.y, b.y));
+		for (let r = rowOf(Math.min(a.y, b.y)); r <= last; r++) rows[r]!.push([a, b]);
+	}
+	return (x, y) => {
+		if (!(y >= minY && y <= maxY)) return false;
+		let inside = false;
+		for (const [a, b] of rows[rowOf(y)]!) {
+			if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+		}
+		return inside;
+	};
 }
 
 /** Share of a polyline's length that is inside, from evenly spaced samples. */
@@ -128,6 +169,8 @@ export function isStrokeSelectedByLasso(
 	lassoPoints: { x: number; y: number }[],
 	mode: LassoSelectionMode,
 	rectBounds?: BoundingBox,
+	/** polygonTester(lassoPoints), when many items are tested against one loop. */
+	inLoop = (x: number, y: number): boolean => isPointInPolygon(lassoPoints, x, y),
 ): boolean {
 	if (stroke.isLocked || stroke.shape?.isLocked) return false;
 	if (mode === 'rectangle' ? !rectBounds : lassoPoints.length < 3) return false;
@@ -152,7 +195,7 @@ export function isStrokeSelectedByLasso(
 	const inside = (p: Pt): boolean =>
 		mode === 'rectangle'
 			? p.x >= area.minX && p.x <= area.maxX && p.y >= area.minY && p.y <= area.maxY
-			: isPointInPolygon(lassoPoints, p.x, p.y);
+			: inLoop(p.x, p.y);
 
 	if (stroke.shape) {
 		if (shareInside(shapeOutline(stroke.shape), inside) >= LASSO_MIN_SHARE) return true;
@@ -184,6 +227,8 @@ export function isImageSelectedByLasso(
 	lassoPoints: { x: number; y: number }[],
 	mode: LassoSelectionMode,
 	rectBounds?: BoundingBox,
+	/** polygonTester(lassoPoints), when many items are tested against one loop. */
+	inLoop = (x: number, y: number): boolean => isPointInPolygon(lassoPoints, x, y),
 ): boolean {
 	if (image.isLocked) return false;
 
@@ -240,8 +285,8 @@ export function isImageSelectedByLasso(
 		return false;
 	}
 
-	const centerIn = isPointInPolygon(lassoPoints, centerX, centerY);
-	const cornersIn = corners.filter((c) => isPointInPolygon(lassoPoints, c.x, c.y)).length;
+	const centerIn = inLoop(centerX, centerY);
+	const cornersIn = corners.filter((c) => inLoop(c.x, c.y)).length;
 
 	return centerIn && cornersIn >= 2;
 }
@@ -268,7 +313,7 @@ export function computeCombinedBoundingBox(
 		const bbox =
 			s.shape
 				? computeShapeBoundingBox(s.shape, s.style.width)
-				: (s.bbox || computeBoundingBox(s.points, s.style.width));
+				: (s.bbox || computeBoundingBox(s.points, strokeBoundsPadding(s.style)));
 		if (bbox.minX < minX) minX = bbox.minX;
 		if (bbox.minY < minY) minY = bbox.minY;
 		if (bbox.maxX > maxX) maxX = bbox.maxX;
@@ -323,7 +368,7 @@ export function translateSelectedItems(
 			}
 			s.bbox = computeShapeBoundingBox(s.shape, s.style.width);
 		} else {
-			s.bbox = computeBoundingBox(s.points, s.style.width);
+			s.bbox = computeBoundingBox(s.points, strokeBoundsPadding(s.style));
 		}
 	}
 
@@ -391,7 +436,7 @@ export function scaleSelectedItems(
 			}
 			s.bbox = computeShapeBoundingBox(s.shape, s.style.width);
 		} else {
-			s.bbox = computeBoundingBox(s.points, s.style.width);
+			s.bbox = computeBoundingBox(s.points, strokeBoundsPadding(s.style));
 		}
 	}
 
@@ -434,7 +479,7 @@ export function rotateSelectedItems(
 			rotateShapeAbout(s.shape, c, delta);
 			s.bbox = computeShapeBoundingBox(s.shape, s.style.width);
 		} else {
-			s.bbox = computeBoundingBox(s.points, s.style.width);
+			s.bbox = computeBoundingBox(s.points, strokeBoundsPadding(s.style));
 		}
 	}
 	for (const img of images) rotateImageAbout(img, c, delta);
@@ -490,7 +535,7 @@ export function duplicateSelectedItems(
 		} else {
 			clonedStroke.bbox = computeBoundingBox(
 				clonedPoints,
-				clonedStroke.style.width,
+				strokeBoundsPadding(clonedStroke.style),
 			);
 		}
 

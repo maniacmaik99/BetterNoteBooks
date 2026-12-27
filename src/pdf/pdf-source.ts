@@ -151,9 +151,16 @@ export class PdfSource {
 		}
 		let job = this.pending.get(key);
 		if (!job) {
-			job = this.renderNow(ref, scale).finally(() => this.pending.delete(key));
-			job.then((canvas) => this.remember(key, canvas)).catch(() => undefined);
-			this.pending.set(key, job);
+			const started = this.renderNow(ref, scale);
+			const settle = (canvas?: HTMLCanvasElement) => {
+				// Forgotten meanwhile (the PDF changed): this is the old picture
+				if (this.pending.get(key) !== started) return;
+				this.pending.delete(key);
+				if (canvas) this.remember(key, canvas);
+			};
+			started.then(settle, () => settle());
+			this.pending.set(key, started);
+			job = started;
 		}
 		return job;
 	}
@@ -191,8 +198,10 @@ export class PdfSource {
 		const doc = this.docs.get(path);
 		this.docs.delete(path);
 		void doc?.then((d) => d.destroy()).catch(() => undefined);
-		for (const key of [...this.cache.keys()]) {
-			if (key.startsWith(`${path}#`)) this.cache.delete(key);
+		for (const pages of [this.cache, this.pending]) {
+			for (const key of [...pages.keys()]) {
+				if (key.startsWith(`${path}#`)) pages.delete(key);
+			}
 		}
 	}
 
@@ -206,6 +215,7 @@ export class PdfSource {
 	public dispose(): void {
 		for (const path of [...this.docs.keys()]) this.forget(path);
 		this.cache.clear();
+		this.pending.clear();
 	}
 }
 

@@ -21,13 +21,17 @@ function findClose(s: string, from: number, marker: string): number {
 
 /** Closing index of a single `*` marker, or -1. */
 function findItalicClose(s: string, from: number): number {
+	let inBold = false;
 	for (let i = from; i < s.length; i++) {
 		if (isEscape(s, i)) {
 			i++;
 			continue;
 		}
 		if (s[i] !== '*') continue;
-		if (s[i + 1] === '*') {
+		// "*a***b**": the first star ends the italic text, the other two begin bold text
+		const endsHere = !inBold && s[i + 2] === '*' && !/\s/.test(s[i - 1] ?? ' ');
+		if (s[i + 1] === '*' && !endsHere) {
+			inBold = !inBold;
 			i++;
 			continue;
 		}
@@ -108,10 +112,11 @@ function runToMarkdown(r: TextRun): string {
 	const text = r.text.replace(/[\\*]/g, '\\$&');
 	const marker = (r.bold ? '**' : '') + (r.italic ? '*' : '');
 	if (!marker) return text;
-	const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(text)!;
-	if (m[2] === '') return text;
+	const inner = text.trim();
+	if (inner === '') return text;
+	const lead = text.length - text.trimStart().length;
 	const close = marker.split('').reverse().join('');
-	return `${m[1]}${marker}${m[2]}${close}${m[3]}`;
+	return `${text.slice(0, lead)}${marker}${inner}${close}${text.slice(lead + inner.length)}`;
 }
 
 export function toMarkdown(blocks: TextBlock[]): string {

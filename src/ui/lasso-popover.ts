@@ -23,6 +23,8 @@ export interface LassoPopoverOptions {
 export class LassoPopover {
 	private popoverEl: HTMLElement | null = null;
 	private options: LassoPopoverOptions;
+	/** The window it opened in: a popout window hears its own events only. */
+	private win: Window = window;
 	private currentMode: LassoSelectionMode;
 	private currentFilter: LassoFilterSettings;
 
@@ -41,8 +43,9 @@ export class LassoPopover {
 	public open(): void {
 		if (this.popoverEl) return;
 
-		// Attach to activeDocument.body or document.body
-		const body = activeDocument?.body ?? document.body;
+		const doc = this.options.anchorEl.ownerDocument;
+		this.win = doc.defaultView ?? window;
+		const body = doc.body;
 		this.popoverEl = body.createDiv({
 			cls: 'betternotebook-lasso-popover',
 			attr: { dir: isRtl() ? 'rtl' : 'ltr' },
@@ -52,17 +55,17 @@ export class LassoPopover {
 		this.updatePosition();
 
 		// Event listeners for closing
-		window.addEventListener('pointerdown', this.onWindowPointerDown, true);
-		window.addEventListener('keydown', this.onWindowKeyDown, true);
-		window.addEventListener('resize', this.onWindowResize);
+		this.win.addEventListener('pointerdown', this.onWindowPointerDown, true);
+		this.win.addEventListener('keydown', this.onWindowKeyDown, true);
+		this.win.addEventListener('resize', this.onWindowResize);
 	}
 
 	public close(): void {
 		if (!this.popoverEl) return;
 
-		window.removeEventListener('pointerdown', this.onWindowPointerDown, true);
-		window.removeEventListener('keydown', this.onWindowKeyDown, true);
-		window.removeEventListener('resize', this.onWindowResize);
+		this.win.removeEventListener('pointerdown', this.onWindowPointerDown, true);
+		this.win.removeEventListener('keydown', this.onWindowKeyDown, true);
+		this.win.removeEventListener('resize', this.onWindowResize);
 
 		this.popoverEl.remove();
 		this.popoverEl = null;
@@ -98,7 +101,7 @@ export class LassoPopover {
 		const popWidth = 270;
 		let left = rect.left + rect.width / 2 - popWidth / 2;
 
-		const maxLeft = window.innerWidth - popWidth - 12;
+		const maxLeft = this.win.innerWidth - popWidth - 12;
 		left = Math.max(12, Math.min(maxLeft, left));
 		const top = rect.bottom + 8;
 
@@ -194,6 +197,7 @@ export class LassoPopover {
 				this.currentFilter.shapes = true;
 				this.currentFilter.images = true;
 				this.currentFilter.texts = true;
+				this.currentFilter.tapes = true;
 			}
 			this.options.onFilterChange({ ...this.currentFilter });
 			this.render();
@@ -205,7 +209,7 @@ export class LassoPopover {
 		});
 
 		const filters: {
-			key: 'handwriting' | 'highlighter' | 'shapes' | 'images' | 'texts';
+			key: 'handwriting' | 'highlighter' | 'shapes' | 'images' | 'texts' | 'tapes';
 			label: string;
 			icon: string;
 		}[] = [
@@ -214,6 +218,7 @@ export class LassoPopover {
 			{ key: 'shapes', label: t('lasso_filter_shapes'), icon: 'shapes' },
 			{ key: 'images', label: t('lasso_filter_images'), icon: 'image' },
 			{ key: 'texts', label: t('lasso_filter_texts'), icon: 'type' },
+			{ key: 'tapes', label: t('lasso_filter_tapes'), icon: 'sticky-note' },
 		];
 
 		for (const item of filters) {

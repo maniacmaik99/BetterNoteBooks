@@ -1,6 +1,7 @@
-import type { BoundingBox, NotebookDocument, NotebookPage, PageClip, PageDimensions, PageImage, PageText, Stroke } from '../types';
+import type { BoundingBox, NotebookDocument, NotebookPage, PageClip, PageDimensions, PageImage, PageTape, PageText, Stroke } from '../types';
 import type { Layout } from '../text/text-layout';
 import { computeBoundingBox, computeShapeBoundingBox } from '../utils/geometry';
+import { tapeBox } from '../tape/page-tapes';
 import { imageCenter } from '../utils/rotation';
 
 /**
@@ -98,7 +99,7 @@ export function itemsInClip(
 	page: NotebookPage,
 	clip: PageClip,
 	layoutOf: (t: PageText) => Layout,
-): { strokes: Stroke[]; images: PageImage[]; texts: PageText[] } {
+): { strokes: Stroke[]; images: PageImage[]; texts: PageText[]; tapes: PageTape[] } {
 	const has = (x: number, y: number) => x >= clip.x && x <= clip.x + clip.width && y >= clip.y && y <= clip.y + clip.height;
 	return {
 		strokes: page.strokes.filter((s) => {
@@ -114,6 +115,10 @@ export function itemsInClip(
 			if (t.isLocked) return false;
 			const l = layoutOf(t);
 			return has(t.x + l.width / 2, t.y + l.height / 2);
+		}),
+		tapes: (page.tapes ?? []).filter((t) => {
+			const b = tapeBox(t);
+			return has((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2);
 		}),
 	};
 }

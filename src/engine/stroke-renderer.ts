@@ -305,7 +305,7 @@ export function applyStrokeStyle(
 	const opacity = shape?.opacity ?? style.opacity ?? 1.0;
 	if (style.tool === 'highlighter') {
 		ctx.globalCompositeOperation = forLiveLayer ? 'source-over' : 'multiply';
-		ctx.globalAlpha = HIGHLIGHTER_ALPHA * opacity;
+		ctx.globalAlpha = HIGHLIGHTER_ALPHA * Math.max(0, Math.min(1, opacity));
 	} else {
 		ctx.globalCompositeOperation = 'source-over';
 		ctx.globalAlpha = Math.max(0.05, Math.min(1.0, opacity));
@@ -328,7 +328,7 @@ export function drawFreehandStroke(
 	if (pts.length === 1) {
 		const p = pts[0]!;
 		ctx.beginPath();
-		ctx.arc(p.x, p.y, stroke.style.width / 2, 0, Math.PI * 2);
+		ctx.arc(p.x, p.y, Math.max(0, stroke.style.width / 2), 0, Math.PI * 2);
 		ctx.fill();
 		ctx.restore();
 		return;
@@ -483,7 +483,11 @@ export function drawBackgroundPattern(
 		}
 		ctx.stroke();
 	} else if (background === 'dotted') {
-		const spacing = 24;
+		let spacing = 24;
+		// Real pages have a few thousand dots; a page size from a damaged file must not mean millions
+		const w = Math.max(0, Math.min(width, region.maxX) - region.minX);
+		const h = Math.max(0, Math.min(height, region.maxY) - region.minY);
+		while (w * h > 50_000 * spacing * spacing) spacing *= 2;
 		const r = 1;
 		ctx.fillStyle = '#cbd5e1';
 		ctx.beginPath();

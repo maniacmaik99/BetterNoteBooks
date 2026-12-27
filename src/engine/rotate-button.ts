@@ -1,5 +1,6 @@
 import { setIcon } from 'obsidian';
 import { t } from '../i18n';
+import { releaseMissed } from './touch-ends';
 import { RotateGesture, RotateGestureTarget } from './rotate-gesture';
 
 type P = { x: number; y: number };
@@ -10,6 +11,8 @@ export const ROTATE_BUTTON_OFFSET = 28;
 export interface RotateDrag extends RotateGestureTarget {
 	/** Page point of a pointer event. */
 	toPage(e: PointerEvent): P;
+	/** A press that must not turn anything (a resting hand, a finger in stylus-only mode). */
+	ignores?(e: PointerEvent): boolean;
 }
 
 /** A round button that turns an object while dragged; shows the angle meanwhile. */
@@ -21,6 +24,7 @@ export function createRotateButton(parent: HTMLElement, drag: RotateDrag): HTMLE
 
 	button.addEventListener('pointerdown', (e: PointerEvent) => {
 		if (e.button !== 0 && e.pointerType === 'mouse') return;
+		if (drag.ignores?.(e)) return;
 		e.stopPropagation();
 		e.preventDefault();
 		const win = button.win ?? window;
@@ -33,6 +37,10 @@ export function createRotateButton(parent: HTMLElement, drag: RotateDrag): HTMLE
 		}
 		const onMove = (ev: PointerEvent) => {
 			if (ev.pointerId !== e.pointerId) return;
+			if (releaseMissed(ev)) {
+				onUp(ev);
+				return;
+			}
 			const angle = gesture.move(drag.toPage(ev));
 			if (angle === null) return;
 			label ??= parent.createDiv({ cls: 'betternotebook-rotate-angle' });
