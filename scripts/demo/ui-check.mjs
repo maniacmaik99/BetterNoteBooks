@@ -322,12 +322,18 @@ async function checkRightClick(mode) {
 
 const PAGE_COUNTS = `(()=>{ const p=__demo.pc().page; return [p.strokes.length, p.texts?.length ?? 0, p.shapes?.length ?? 0, p.images?.length ?? 0].join('/') })()`;
 const before = {};
+// A copy without study tape: strips somebody left on the demo page would cover what is checked here
+const COPY = 'Notebooks/UI check (temporary).bnp';
+const removeCopy = () => ev(`(async()=>{ const f=app.vault.getAbstractFileByPath('${COPY}'); if (!f) return true;
+	app.workspace.getLeavesOfType('drawing-view').filter(l=>l.view.file===f).forEach(l=>l.detach()); await new Promise(r=>setTimeout(r,300)); await app.vault.delete(f); return true })()`);
 try {
+	await removeCopy();
+	await ev(`(async()=>{ const f=app.vault.getFiles().find(f=>/Geometry\\.bnp$/.test(f.path)); const d=JSON.parse(await app.vault.read(f)); d.pages.forEach(p=>delete p.tapes); await app.vault.create('${COPY}', JSON.stringify(d)); return true })()`);
 	for (const mode of ['desktop', 'tablet']) {
 		await ev(`app.emulateMobile(${mode === 'tablet'}); true`);
 		await sleep(2500);
 		if (mode === 'tablet') await ev(`document.body.classList.add('is-tablet'); document.body.classList.remove('is-phone'); true`);
-		await ev(`(async()=>{ const f=app.vault.getFiles().find(f=>/Geometry\\.bnp$/.test(f.path)); const leaf=app.workspace.getLeaf(false); await leaf.openFile(f);
+		await ev(`(async()=>{ const f=app.vault.getAbstractFileByPath('${COPY}'); const leaf=app.workspace.getLeaf(false); await leaf.openFile(f);
 			// A recording can leave a split view behind, too narrow for these checks: keep one pane
 			const rest=[]; app.workspace.iterateAllLeaves(l=>{ if (l!==leaf && l.getRoot()===app.workspace.rootSplit) rest.push(l) }); rest.forEach(l=>l.detach());
 			return app.workspace.rootSplit.children.length })()`);
@@ -349,6 +355,8 @@ try {
 	}
 } finally {
 	await ev(`document.getElementById('bn-ui-check-no-motion')?.remove(); app.emulateMobile(false); true`).catch(() => undefined);
+	await sleep(1500);
+	await removeCopy().catch(() => undefined);
 }
 
 if (failures.length) {
